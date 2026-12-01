@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
 import 'package:dacx/playback/cli_args_policy.dart';
+import 'package:dacx/services/bookmark_service.dart';
 import 'package:dacx/services/headless_player_service.dart';
 import 'package:dacx/services/instance_mode_service.dart';
 import 'package:dacx/services/open_file_bridge.dart';
@@ -398,7 +399,8 @@ void main() {
       await _realIoDelay(tester);
       await _settle(tester);
       expect(env.player.openCalls.map((c) => c.path), [song]);
-      expect(bookmarks, [song]);
+      // Security-scoped bookmarks exist only on macOS.
+      expect(bookmarks, BookmarkService.isSupported ? [song] : isEmpty);
       report.pass('M18.1');
     });
 
@@ -441,7 +443,10 @@ void main() {
           'a.mp3',
           'b.mp3',
         ]);
-        expect(bookmarks, containsAll([a, b, c]));
+        expect(
+          bookmarks,
+          BookmarkService.isSupported ? containsAll([a, b, c]) : isEmpty,
+        );
         report.pass('M18.2');
       },
     );

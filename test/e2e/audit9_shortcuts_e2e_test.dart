@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -563,8 +565,13 @@ void main() {
         );
         expect(title, findsOneWidget);
         final tile = find.ancestor(of: title, matching: find.byType(ListTile));
+        // The dialog shows macOS symbols (⇧, ⌘) on macOS.
+        final shown = PlayerShortcutsService.formatAcceleratorForDisplay(
+          entry.value,
+          useMacSymbols: Platform.isMacOS,
+        );
         expect(
-          find.descendant(of: tile, matching: find.text(entry.value)),
+          find.descendant(of: tile, matching: find.text(shown)),
           findsOneWidget,
           reason: 'default accelerator shown for ${entry.key}',
         );

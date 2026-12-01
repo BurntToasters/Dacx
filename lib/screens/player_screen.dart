@@ -651,6 +651,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
     final trimmed = raw?.trim();
     if (trimmed == null || trimmed.isEmpty) return trimmed;
     if (PlayableSource.isSupportedUrl(trimmed)) return trimmed;
+    // UNC is absolute on every host; validation refuses it later.
+    if (PlayerPathUtils.isUncPath(trimmed)) return trimmed;
     if (RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*://').hasMatch(trimmed)) {
       return trimmed;
     }

@@ -10,6 +10,7 @@ import '../../playback/m3u_playlist.dart';
 import '../../playback/media_folder_scanner.dart';
 import '../../playback/source_load_validation_policy.dart';
 import '../../services/debug_log_service.dart';
+import '../../services/path_probe.dart';
 import '../../services/playlist_service.dart';
 import '../../services/settings_service.dart';
 import 'player_file_pickers.dart';
@@ -140,6 +141,16 @@ class PlayerOpenActions {
       final strings = l10n();
       settings.lastOpenDirectory = folder.trim();
       await sourceLoad.captureBookmarkFor(folder.trim());
+      // A missing or unreachable folder is a scan failure, not an empty one.
+      if (!await PathProbe.directoryExists(folder.trim())) {
+        log('folder_picker_missing', severity: DebugSeverity.warn);
+        if (isMounted()) {
+          showMessage(
+            strings.snackFolderScanFailed(strings.folderScanMissingDetail),
+          );
+        }
+        return;
+      }
       final scan = await MediaFolderScanner.scan(
         folder,
         maxItems: PlaylistService.maxQueueItems,

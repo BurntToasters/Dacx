@@ -203,6 +203,8 @@
   "@snackFolderScanFailed": {
     "placeholders": { "detail": { "type": "String", "example": "Permission denied" } }
   },
+  "folderScanMissingDetail": "The folder is missing or unreachable.",
+  "@folderScanMissingDetail": { "description": "Detail for the folder scan failure message when the picked folder does not exist or cannot be reached." },
   "snackFolderScanSkipped": "Skipped {count} unsupported or unreadable item(s).",
   "@snackFolderScanSkipped": {
     "placeholders": { "count": { "type": "int", "example": "4" } }

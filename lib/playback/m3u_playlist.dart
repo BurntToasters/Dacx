@@ -191,7 +191,10 @@ abstract final class M3uPlaylist {
       } catch (_) {
         return null;
       }
-    } else if (!p.isAbsolute(path) && baseDir != null && baseDir.isNotEmpty) {
+    } else if (!p.isAbsolute(path) &&
+        !PlayerPathUtils.isUncPath(path) &&
+        baseDir != null &&
+        baseDir.isNotEmpty) {
       path = p.normalize(p.join(baseDir, path));
     }
     if (PlayerPathUtils.isUnsafeOpenPath(path)) return null;

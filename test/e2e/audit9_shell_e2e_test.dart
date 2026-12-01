@@ -29,6 +29,10 @@ class _Native {
   static const _windowManager = MethodChannel('window_manager');
   static const _acrylic = MethodChannel('com.alexmercerind/flutter_acrylic');
   static const _windowMethods = MethodChannel('run.rosie.dacx/window/methods');
+  // flutter_acrylic routes through macos_window_utils on macOS.
+  static const _macosWindowUtils = MethodChannel(
+    'macos_window_utils/window_manipulator',
+  );
 
   TestDefaultBinaryMessenger get _messenger =>
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -80,13 +84,20 @@ class _Native {
       windowMethodCalls.add(call);
       return true;
     });
+    _messenger.setMockMethodCallHandler(_macosWindowUtils, (call) async {
+      return null;
+    });
   }
 
   void uninstall() {
     _messenger.setMockMethodCallHandler(_windowManager, null);
     _messenger.setMockMethodCallHandler(_acrylic, null);
     _messenger.setMockMethodCallHandler(_windowMethods, null);
+    // The macOS window-utils mock stays: acrylic calls it without awaiting.
   }
+
+  void uninstallMacosWindowUtils() =>
+      _messenger.setMockMethodCallHandler(_macosWindowUtils, null);
 
   void clearCalls() {
     windowManagerCalls.clear();
@@ -412,6 +423,8 @@ void main() {
     await Window.initialize();
     native.uninstall();
   });
+
+  tearDownAll(native.uninstallMacosWindowUtils);
 
   setUp(() {
     native

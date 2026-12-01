@@ -916,6 +916,12 @@ abstract class AppLocalizations {
   /// **'Could not scan folder. {detail}'**
   String snackFolderScanFailed(String detail);
 
+  /// Detail for the folder scan failure message when the picked folder does not exist or cannot be reached.
+  ///
+  /// In en, this message translates to:
+  /// **'The folder is missing or unreachable.'**
+  String get folderScanMissingDetail;
+
   /// No description provided for @snackFolderScanSkipped.
   ///
   /// In en, this message translates to:

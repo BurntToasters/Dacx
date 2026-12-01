@@ -21,16 +21,25 @@ import '../support/audit9_report.dart';
 import '../support/player_screen_harness.dart';
 
 const _acrylicChannel = MethodChannel('com.alexmercerind/flutter_acrylic');
+// flutter_acrylic routes through macos_window_utils on macOS.
+const _macosWindowUtilsChannel = MethodChannel(
+  'macos_window_utils/window_manipulator',
+);
 
 TestDefaultBinaryMessenger get _messenger =>
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
 void _installAcrylic() {
   _messenger.setMockMethodCallHandler(_acrylicChannel, (call) async => null);
+  _messenger.setMockMethodCallHandler(
+    _macosWindowUtilsChannel,
+    (call) async => null,
+  );
 }
 
 void _uninstallAcrylic() {
   _messenger.setMockMethodCallHandler(_acrylicChannel, null);
+  // The macOS window-utils mock stays: acrylic calls it without awaiting.
 }
 
 final class _ThrowingFilePicker extends FilePickerPlatform {
@@ -289,6 +298,10 @@ void main() {
     _uninstallAcrylic();
     PlayerScreenHarness.uninstallChannelMocks();
   });
+
+  tearDownAll(
+    () => _messenger.setMockMethodCallHandler(_macosWindowUtilsChannel, null),
+  );
 
   setUp(() {
     PlayerScreenHarness.installChannelMocks();

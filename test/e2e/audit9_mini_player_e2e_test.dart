@@ -610,6 +610,9 @@ void main() {
     testWidgets('M19.15 dragging the surface starts a window drag', (
       tester,
     ) async {
+      // Window drag is skipped on Linux; force the other path on every host.
+      PlayerWindowController.debugLinuxOverride = false;
+      addTearDown(() => PlayerWindowController.debugLinuxOverride = null);
       final rig = await _pump(tester, source: _clip);
       await _toggleMini(tester);
 
@@ -632,7 +635,6 @@ void main() {
       expect(rig.win.of('startDragging'), hasLength(2));
 
       PlayerWindowController.debugLinuxOverride = true;
-      addTearDown(() => PlayerWindowController.debugLinuxOverride = null);
       await tester.dragFrom(_surfaceCenter, const Offset(100, 20));
       await _settle(tester);
       expect(rig.win.of('startDragging'), hasLength(2));

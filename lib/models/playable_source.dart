@@ -1,5 +1,7 @@
 import 'package:path/path.dart' as p;
 
+import '../playback/player_path_utils.dart';
+
 enum PlayableSourceType { file, url }
 
 class PlayableSource {
@@ -49,7 +51,9 @@ class PlayableSource {
 
   String get displayName {
     if (isFile) {
-      final name = p.basename(value).trim();
+      // UNC paths keep Windows separators on every host.
+      final context = PlayerPathUtils.isUncPath(value) ? p.windows : p.context;
+      final name = context.basename(value).trim();
       return name.isEmpty ? value : name;
     }
     final uri = Uri.tryParse(value);

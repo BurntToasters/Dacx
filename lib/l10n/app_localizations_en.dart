@@ -502,6 +502,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get folderScanMissingDetail => 'The folder is missing or unreachable.';
+
+  @override
   String snackFolderScanSkipped(int count) {
     return 'Skipped $count unsupported or unreadable item(s).';
   }
