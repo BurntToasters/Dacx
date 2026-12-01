@@ -1016,6 +1016,6 @@ Modes:
 - M48.2: on Windows, the mini-player window is not 480×320 or not always on top.
 - M48.3: after leaving the mini-player, the window size differs from the size before entering it, or always-on-top stays on although the setting is off.
 - M48.4: after `F`, the window is not fullscreen (Windows) or the `fullscreen-title-overlay` and `fullscreen-dock-overlay` keys are absent.
-- M48.5: after `Escape`, the window is still fullscreen (Windows) or the overlay keys remain.
+- M48.5: after `Escape`, the window is still fullscreen (Windows) or the overlay keys remain. The test sends `Escape` as soon as the window reports fullscreen, so on macOS it lands during the enter animation, when AppKit ignores a toggle.
 - M48.6: `Ctrl+Shift+M` then `F` shows the mini-player layout in fullscreen or leaves mini-player mode on.
 - M48.7: the report is missing, has a different schema, or claims `passed` when a hard assertion failed.

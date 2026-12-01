@@ -25,6 +25,18 @@ import 'package:dacx/theme/window_visuals.dart';
 /// Shared harness for [PlayerScreen] widget tests.
 abstract final class PlayerScreenHarness {
   static const windowManagerChannel = MethodChannel('window_manager');
+
+  static Future<void> _emitWindowEvent(String eventName) {
+    return TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .handlePlatformMessage(
+          windowManagerChannel.name,
+          windowManagerChannel.codec.encodeMethodCall(
+            MethodCall('onEvent', {'eventName': eventName}),
+          ),
+          (_) {},
+        );
+  }
+
   static bool _fullscreen = false;
   static final List<bool> fullscreenCalls = <bool>[];
   static Size _windowSize = const Size(1200, 800);
@@ -120,8 +132,17 @@ abstract final class PlayerScreenHarness {
               ? args
               : (args as Map<Object?, Object?>)['isFullScreen'] as bool? ??
                     false;
+          final changed = _fullscreen != enabled;
           _fullscreen = enabled;
           fullscreenCalls.add(enabled);
+          // The real plugin reports the finished transition as an event.
+          if (changed) {
+            scheduleMicrotask(
+              () => _emitWindowEvent(
+                enabled ? 'enter-full-screen' : 'leave-full-screen',
+              ),
+            );
+          }
           return null;
         case 'getBounds':
           return {

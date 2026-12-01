@@ -282,7 +282,11 @@ void main() {
 
     test('M4.4 strips matching quotes and converts file: URIs as before', () {
       final spaced = _touch('a b.mp3');
-      expect(_parse([Uri.file(spaced).toString()]), [spaced]);
+      // file: URIs decode per host, as main.dart passes Platform.isWindows.
+      expect(
+        _parse([Uri.file(spaced).toString()], isWindows: Platform.isWindows),
+        [spaced],
+      );
       expect(_parse(['"$spaced"']), [spaced]);
       expect(_parse(["'$spaced'"]), [spaced]);
       report.pass('M4.4');

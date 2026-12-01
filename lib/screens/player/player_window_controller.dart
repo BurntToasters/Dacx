@@ -51,6 +51,10 @@ class PlayerWindowController extends ChangeNotifier {
   int _pointersDownInChrome = 0;
   bool _waitingForHoldRelease = false;
   bool _fullscreenToggleInFlight = false;
+  // macOS ignores toggleFullScreen while the enter animation runs, and
+  // styleMask reports fullscreen as soon as it starts. Completed on enter.
+  Completer<void>? _enterFullscreenTransition;
+  static const _enterTransitionLimit = Duration(seconds: 3);
   bool _isFullscreen = false;
   bool _fullscreenChromeVisible = true;
 
@@ -123,6 +127,7 @@ class PlayerWindowController extends ChangeNotifier {
   }
 
   void onEnterFullScreen() {
+    _finishEnterTransition();
     if (!isMounted()) return;
     final leavingCompact = _compactMode;
     if (leavingCompact) {
@@ -137,6 +142,7 @@ class PlayerWindowController extends ChangeNotifier {
   }
 
   void onLeaveFullScreen() {
+    _finishEnterTransition();
     _fullscreenChromeHideTimer?.cancel();
     _resetChromeHolds();
     if (!isMounted()) {
@@ -176,7 +182,11 @@ class PlayerWindowController extends ChangeNotifier {
     _fullscreenToggleInFlight = true;
     try {
       if (_compactMode && !await _exitCompactMode()) return;
+      await _awaitEnterTransition();
       final enabled = await windowManager.isFullScreen();
+      if (!enabled && Platform.isMacOS) {
+        _enterFullscreenTransition = Completer<void>();
+      }
       await windowManager.setFullScreen(!enabled);
       // Verify state actually changed (Wayland / tiling WMs may reject).
       final actual = await windowManager.isFullScreen();
@@ -214,8 +224,23 @@ class PlayerWindowController extends ChangeNotifier {
     }
   }
 
+  Future<void> _awaitEnterTransition() async {
+    final pending = _enterFullscreenTransition;
+    if (pending == null || pending.isCompleted) return;
+    log('fullscreen_wait_for_enter', category: DebugLogCategory.ui);
+    await pending.future.timeout(_enterTransitionLimit, onTimeout: () {});
+    _finishEnterTransition();
+  }
+
+  void _finishEnterTransition() {
+    final pending = _enterFullscreenTransition;
+    _enterFullscreenTransition = null;
+    if (pending != null && !pending.isCompleted) pending.complete();
+  }
+
   Future<void> exitFullscreen() async {
     try {
+      await _awaitEnterTransition();
       if (await windowManager.isFullScreen()) {
         await windowManager.setFullScreen(false);
         if (isMounted()) {

@@ -148,7 +148,9 @@ class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
               color: colorScheme.primary.withValues(alpha: 0.92),
             ),
             const SizedBox(width: 8),
-            Flexible(
+            // Expanded, not Flexible plus a spacer: two flex children split
+            // the free space and push the window buttons off the right edge.
+            Expanded(
               child: Text(
                 widget.title,
                 maxLines: 1,
@@ -160,7 +162,6 @@ class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
                 ),
               ),
             ),
-            const Expanded(child: SizedBox.shrink()),
             if (!isMac && _customControlsConfirmed) ...[
               _WindowButton(
                 icon: Icons.minimize,
