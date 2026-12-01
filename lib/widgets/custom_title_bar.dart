@@ -10,7 +10,10 @@ import '../theme/glass_decorations.dart';
 
 /// Custom title bar for Windows and macOS. Returns [SizedBox.shrink] on Linux.
 class CustomTitleBar extends StatefulWidget {
-  const CustomTitleBar({super.key});
+  const CustomTitleBar({super.key, this.title = 'Dacx'});
+
+  /// Text shown next to the icon; long text is cut with an ellipsis.
+  final String title;
 
   @override
   State<CustomTitleBar> createState() => _CustomTitleBarState();
@@ -145,12 +148,16 @@ class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
               color: colorScheme.primary.withValues(alpha: 0.92),
             ),
             const SizedBox(width: 8),
-            Text(
-              'Dacx',
-              style: TextStyle(
-                fontSize: 12,
-                color: colorScheme.onSurface.withValues(alpha: 0.86),
-                fontWeight: FontWeight.w600,
+            Flexible(
+              child: Text(
+                widget.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: colorScheme.onSurface.withValues(alpha: 0.86),
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
             const Expanded(child: SizedBox.shrink()),

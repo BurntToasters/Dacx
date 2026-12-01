@@ -156,6 +156,9 @@ abstract final class PlayerPathUtils {
   static bool isAudioExtension(String ext) =>
       audioExtensions.contains(ext.toLowerCase());
 
+  static bool isVideoExtension(String ext) =>
+      videoExtensions.contains(ext.toLowerCase());
+
   static bool isSupportedExtension(String ext) =>
       supportedExtensions.contains(ext.toLowerCase());
 

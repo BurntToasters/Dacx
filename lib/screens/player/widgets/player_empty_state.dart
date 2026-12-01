@@ -1,11 +1,20 @@
 import 'package:flutter/material.dart';
-import 'package:path/path.dart' as p;
 
 import '../../../l10n/app_localizations.dart';
+import '../../../models/playable_source.dart';
 import '../../../playback/linux_install_kind.dart';
+import '../../../playback/player_path_utils.dart';
 import 'player_center_panel.dart';
 
 const _maxRecentRows = 5;
+
+PlayableSource _recentSource(String stored) =>
+    PlayableSource.fromStored(stored) ?? PlayableSource.file(stored);
+
+IconData _recentIcon(String stored) =>
+    PlayerPathUtils.isVideoExtension(_recentSource(stored).extension ?? '')
+    ? Icons.movie
+    : Icons.music_note;
 
 class PlayerEmptyState extends StatelessWidget {
   const PlayerEmptyState({
@@ -138,11 +147,11 @@ class PlayerEmptyState extends StatelessWidget {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.music_note, size: 16),
+                              Icon(_recentIcon(recents[i]), size: 16),
                               const SizedBox(width: 8),
                               Flexible(
                                 child: Text(
-                                  p.basename(recents[i]),
+                                  _recentSource(recents[i]).displayName,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),

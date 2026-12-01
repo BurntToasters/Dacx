@@ -269,6 +269,11 @@ class PlayerShortcutsService {
 
   static String _conflictKey(String accelerator) => _bindingKey(accelerator);
 
+  /// True when both accelerators bind the same key and modifier set, ignoring
+  /// modifier order and treating Meta as Ctrl. Matches conflict detection.
+  static bool sameAccelerator(String a, String b) =>
+      _bindingKey(a) == _bindingKey(b);
+
   /// Canonical form for comparing accelerators. Cmd (Meta) and Ctrl are the
   /// same primary modifier, duplicates collapse, and modifier order is
   /// ignored, so a stored "Meta+O" matches a live Cmd+O and "Shift+Ctrl+O"

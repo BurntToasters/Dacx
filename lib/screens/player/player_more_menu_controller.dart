@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../playback/player_controller.dart';
+import '../../playback/track_list_policy.dart';
 import '../../services/advanced_playback_controller.dart';
 import '../../services/playlist_service.dart';
 import '../../services/settings_service.dart';
@@ -89,8 +90,8 @@ class PlayerMoreMenuController {
     _menuOpen = true;
     try {
       final tracks = player.currentTracks;
-      final hasAudioOptions = tracks != null && tracks.audio.length > 1;
-      final hasSubOptions = tracks != null && tracks.subtitle.isNotEmpty;
+      final hasAudioOptions = TrackListPolicy.showAudioEntry(tracks?.audio);
+      final hasSubOptions = TrackListPolicy.showSubtitleEntry(tracks?.subtitle);
       final hasChapters = ValueNotifier<bool>(player.chapters.isNotEmpty);
       var closed = false;
       if (player.chapters.isEmpty) {

@@ -81,24 +81,53 @@ Future<void> showEqualizerDialog({
                         final label = freq < 1000
                             ? '$freq'
                             : '${(freq / 1000).toStringAsFixed(freq % 1000 == 0 ? 0 : 1)}k';
+                        final spokenBand = freq < 1000
+                            ? '$freq Hz'
+                            : '${(freq / 1000).toStringAsFixed(freq % 1000 == 0 ? 0 : 1)} kHz';
+                        void setBand(double v) {
+                          bands[i] = v.clamp(-12.0, 12.0).toDouble();
+                          settings.eqBands = bands;
+                          settings.eqPreset = 'custom';
+                          unawaited(onApply());
+                          setLocal(() {});
+                        }
+
+                        // One slider step (24 dB over 48 divisions) either way.
+                        final stepUp = (bands[i] + 0.5)
+                            .clamp(-12.0, 12.0)
+                            .toDouble();
+                        final stepDown = (bands[i] - 0.5)
+                            .clamp(-12.0, 12.0)
+                            .toDouble();
+
                         return Expanded(
                           child: Column(
                             children: [
                               Expanded(
                                 child: RotatedBox(
                                   quarterTurns: 3,
-                                  child: Slider(
-                                    min: -12,
-                                    max: 12,
-                                    divisions: 48,
-                                    value: bands[i],
-                                    onChanged: (v) {
-                                      bands[i] = v;
-                                      settings.eqBands = bands;
-                                      settings.eqPreset = 'custom';
-                                      unawaited(onApply());
-                                      setLocal(() {});
-                                    },
+                                  child: Semantics(
+                                    slider: true,
+                                    label: l10n.eqBandLabel(spokenBand),
+                                    value: l10n.eqBandValue(
+                                      _formatEqGain(bands[i]),
+                                    ),
+                                    increasedValue: l10n.eqBandValue(
+                                      _formatEqGain(stepUp),
+                                    ),
+                                    decreasedValue: l10n.eqBandValue(
+                                      _formatEqGain(stepDown),
+                                    ),
+                                    excludeSemantics: true,
+                                    onIncrease: () => setBand(stepUp),
+                                    onDecrease: () => setBand(stepDown),
+                                    child: Slider(
+                                      min: -12,
+                                      max: 12,
+                                      divisions: 48,
+                                      value: bands[i],
+                                      onChanged: setBand,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -142,6 +171,14 @@ Future<void> showEqualizerDialog({
       );
     },
   );
+}
+
+/// Gain for screen readers: one decimal and an explicit sign, e.g. +3.0.
+String _formatEqGain(double gain) {
+  final rounded = double.parse(gain.toStringAsFixed(1));
+  final shown = rounded == 0 ? 0.0 : rounded;
+  final sign = shown > 0 ? '+' : '';
+  return '$sign${shown.toStringAsFixed(1)}';
 }
 
 String eqPresetLabel(AppLocalizations l10n, String id) {

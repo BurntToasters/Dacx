@@ -19,6 +19,10 @@ abstract class IPlayerService {
   Stream<int?> get videoWidthStream;
   Stream<PlayerErrorEvent> get errorStream;
 
+  /// Engine error text from libmpv (media_kit `player.stream.error`).
+  Stream<String> get engineErrorStream;
+  Stream<bool> get bufferingStream;
+
   Tracks get currentTracks;
 
   Future<void> open(String filePath, {bool play = true, bool allowUnc = false});
@@ -75,6 +79,10 @@ class PlayerService implements IPlayerService {
   Stream<int?> get videoWidthStream => player.stream.width;
   @override
   Stream<PlayerErrorEvent> get errorStream => _errorController.stream;
+  @override
+  Stream<String> get engineErrorStream => player.stream.error;
+  @override
+  Stream<bool> get bufferingStream => player.stream.buffering;
 
   @override
   Tracks get currentTracks => player.state.tracks;

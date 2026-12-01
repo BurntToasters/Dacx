@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import '../../l10n/app_localizations.dart';
 import '../../models/playable_source.dart';
 import '../../playback/drop_path_batch_policy.dart';
+import '../../playback/engine_failure_policy.dart';
 import '../../playback/enqueue_policy.dart';
 import '../../playback/m3u_playlist.dart';
 import '../../playback/media_folder_scanner.dart';
@@ -86,8 +87,12 @@ class SourceLoadCoordinator {
 
   bool _stopInProgress = false;
   String? _activeBookmarkToken;
+  int _engineFailureStreak = 0;
 
   bool get stopInProgress => _stopInProgress;
+
+  /// Called on the first position tick above zero: playback is working.
+  void resetEngineFailureStreak() => _engineFailureStreak = 0;
 
   void releaseActiveBookmark() {
     final token = _activeBookmarkToken;
@@ -810,21 +815,82 @@ class SourceLoadCoordinator {
 
   // ── Playlist ────────────────────────────────────────
 
-  Future<void> advancePlaylist(int delta) async {
-    if (playlist.isEmpty) return;
+  /// Engine error confirmed as a failed load for [generation]: show one
+  /// message, then advance the queue or stop when nothing else can play.
+  Future<void> handleEngineLoadFailure(int generation) async {
+    if (isDisposed() || !playback.isLoadCurrent(generation)) return;
+    final source = player.currentSource;
+    if (source == null || _stopInProgress) return;
+    _engineFailureStreak++;
+    log(
+      'engine_load_failed',
+      severity: DebugSeverity.warn,
+      detailsBuilder: () => {
+        'source': source.value,
+        'streak': _engineFailureStreak,
+      },
+    );
+    if (isMounted()) {
+      final l10n = this.l10n();
+      showMessage(
+        source.isUrl
+            ? l10n.snackStreamPlaybackFailed
+            : PlayerMessenger.loadUserMessageText(
+                l10n,
+                SourceLoadUserMessageKind.openFailed,
+              ),
+      );
+    }
+    final lapDone = EngineFailurePolicy.shouldStopAfterFailure(
+      consecutiveFailures: _engineFailureStreak,
+      queueLength: playlist.length,
+    );
+    if (!lapDone &&
+        playlist.length > 1 &&
+        PlaylistAdvancePolicy.shouldAdvanceOnCompleted(settings.loopMode) &&
+        await advancePlaylist(1)) {
+      return;
+    }
+    _engineFailureStreak = 0;
+    await stopPlaybackAndResetUi();
+  }
+
+  /// Moves [delta] items in queue order and loads the first playable one.
+  /// Unplayable items are skipped, each attempt at most once per queue item,
+  /// and their messages are shown as one batch. Returns whether one loaded.
+  Future<bool> advancePlaylist(int delta) async {
+    if (playlist.isEmpty) return false;
+    var loaded = false;
     await playback.loadQueue.enqueue(
       () async {
         if (isDisposed() || playlist.isEmpty) return;
         final wrap = PlaylistAdvancePolicy.shouldWrapQueue(settings.loopMode);
-        final next = playlist.advance(delta, wrap: wrap);
-        if (next == null) return;
-        final l10n = this.l10n();
-        showOsd(delta > 0 ? l10n.osdNextInQueue : l10n.osdPreviousInQueue);
-        await _loadSourceInternal(
-          next,
-          syncPlaylist: false,
-          origin: SourceOrigin.queue,
-        );
+        final attempts = playlist.length;
+        final batch = _LoadFailureBatch();
+        var showedOsd = false;
+        try {
+          for (var attempt = 0; attempt < attempts; attempt++) {
+            if (isDisposed()) break;
+            final next = playlist.advance(delta, wrap: wrap);
+            if (next == null) break;
+            if (!showedOsd) {
+              showedOsd = true;
+              final l10n = this.l10n();
+              showOsd(
+                delta > 0 ? l10n.osdNextInQueue : l10n.osdPreviousInQueue,
+              );
+            }
+            loaded = await _loadSourceInternal(
+              next,
+              syncPlaylist: false,
+              failureBatch: batch,
+              origin: SourceOrigin.queue,
+            );
+            if (loaded) break;
+          }
+        } finally {
+          _flushLoadFailureBatch(batch);
+        }
       },
       onError: (Object e, StackTrace st) {
         log(
@@ -834,6 +900,7 @@ class SourceLoadCoordinator {
         );
       },
     );
+    return loaded;
   }
 
   void enqueue(

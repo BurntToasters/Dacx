@@ -186,6 +186,7 @@ class SettingsService extends ChangeNotifier {
   }
 
   List<double>? _eqBandsCache;
+  List<String>? _recentFilesCache;
   Map<String, List<String>>? _keybindsCache;
   Map<String, ResumeEntry>? _resumePositionsCache;
   Timer? _resumePersistTimer;
@@ -967,8 +968,11 @@ class SettingsService extends ChangeNotifier {
     _prefs.setBool(_kWindowMaximized, value);
   }
 
+  // Cached and read only. Every writer of the recents key clears it.
   List<String> get recentFiles {
-    return _readStoredRecentFiles();
+    return _recentFilesCache ??= List<String>.unmodifiable(
+      _readStoredRecentFiles(),
+    );
   }
 
   String? get lastOpenDirectory {
@@ -1027,6 +1031,7 @@ class SettingsService extends ChangeNotifier {
       files.removeRange(maxRecentFiles, files.length);
     }
     if (listEquals(files, current)) return;
+    _recentFilesCache = null;
     _prefs.setString(_kRecentFiles, jsonEncode(files));
     _pruneBookmarksToList(files);
     notifyListeners();
@@ -1139,6 +1144,7 @@ class SettingsService extends ChangeNotifier {
 
     // No await between the re-read and these writes: the in-memory prefs
     // cache updates synchronously, so the read-modify-write stays atomic.
+    _recentFilesCache = null;
     if (nextRaw == null) {
       unawaited(_prefs.remove(_kRecentFiles));
     } else {
@@ -1152,6 +1158,7 @@ class SettingsService extends ChangeNotifier {
   }
 
   void clearRecentFiles() {
+    _recentFilesCache = null;
     final hadRecents = _prefs.containsKey(_kRecentFiles);
     if (hadRecents) _prefs.remove(_kRecentFiles);
     final prunedBookmarks = _pruneBookmarksToList(const <String>[]);
@@ -1615,10 +1622,13 @@ class SettingsService extends ChangeNotifier {
     _resumeAccessCounter = 0;
     _eqBandsCache = null;
     _keybindsCache = null;
+    _recentFilesCache = null;
     _resumePositionsCache = null;
     _removedResumeKeys.clear();
     await _resumeStore.clear();
     await _prefs.clear();
+    // Restamp the schema so the next launch does not re-run migrations.
+    _runMigrationsIfNeeded();
     await syncInstanceModeFlag();
     notifyListeners();
   }

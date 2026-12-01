@@ -12,6 +12,13 @@ class Audit9Report {
   final String? reportDir;
   final Set<String> _passed = <String>{};
 
+  /// File name prefix before the area, for example `audit9` in
+  /// `audit9-<area>-report.json`. Subclasses override it.
+  String get filePrefix => 'audit9';
+
+  /// Schema id written into the report. Subclasses override it.
+  String get schemaId => schema;
+
   void pass(String id) {
     _passed.add(id);
   }
@@ -21,7 +28,7 @@ class Audit9Report {
         reportDir ??
         Platform.environment['DACX_E2E_REPORT_DIR'] ??
         'test-results/e2e/${Platform.operatingSystem}';
-    return '$dir/audit9-$area-report.json';
+    return '$dir/$filePrefix-$area-report.json';
   }
 
   Map<String, Object?> toJson() {
@@ -34,7 +41,7 @@ class Audit9Report {
       'missing': missing,
       'passed': passed,
       'platform': Platform.operatingSystem,
-      'schema': schema,
+      'schema': schemaId,
       'status': missing.isEmpty ? 'passed' : 'failed',
     };
   }

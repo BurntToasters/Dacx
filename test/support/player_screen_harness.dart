@@ -36,6 +36,9 @@ abstract final class PlayerScreenHarness {
   static final List<HarnessFilePickerCall> filePickerCalls =
       <HarnessFilePickerCall>[];
 
+  /// Extra picker entries with a null path (unreadable), appended to `pickFiles`.
+  static int filePickerUnreadableEntries = 0;
+
   /// Force the mocked window-manager fullscreen flag (without going through F).
   @visibleForTesting
   static void setFullscreenForTesting(bool value) {
@@ -95,6 +98,7 @@ abstract final class PlayerScreenHarness {
     windowMinimized = false;
     filePickerCalls.clear();
     filePickerPaths = null;
+    filePickerUnreadableEntries = 0;
     filePickerSavePath = null;
     _previousFilePicker = FilePickerPlatform.instance;
     FilePickerPlatform.instance = _HarnessFilePicker();
@@ -254,6 +258,7 @@ abstract final class PlayerScreenHarness {
     List<String>? initialDropPaths,
     PlayableSource? initialPendingLoad,
     String? initialFile,
+    List<String>? initialQueueFiles,
     ValueNotifier<String?>? osdMessageProbe,
     Completer<void>? screenshotOperationForTesting,
     StreamController<MediaSessionCommand>? mediaSessionCommandsForTesting,
@@ -282,6 +287,7 @@ abstract final class PlayerScreenHarness {
         initialDropPaths: initialDropPaths,
         initialPendingLoad: initialPendingLoad,
         initialFile: initialFile,
+        initialQueueFiles: initialQueueFiles ?? const [],
         osdMessageProbe: osdMessageProbe,
         screenshotOperationForTesting: screenshotOperationForTesting,
         mediaSessionCommandsForTesting: mediaSessionCommandsForTesting,
@@ -316,13 +322,13 @@ class HarnessFilePickerCall {
 
 base class _HarnessPlatformFile extends PlatformFile {
   _HarnessPlatformFile(this._path)
-    : name = _path
-          .split(RegExp(r'[/\\]'))
-          .where((part) => part.isNotEmpty)
-          .last,
-      uri = _uriForPath(_path);
+    : name = _path == null
+          ? 'unreadable'
+          : _path.split(RegExp(r'[/\\]')).where((part) => part.isNotEmpty).last,
+      uri = _path == null ? Uri() : _uriForPath(_path);
 
-  final String _path;
+  /// Null models a picker entry with no local path.
+  final String? _path;
 
   static Uri _uriForPath(String path) {
     final windows = path.contains(r'\') || RegExp(r'^[a-zA-Z]:').hasMatch(path);
@@ -405,9 +411,13 @@ final class _HarnessFilePicker extends FilePickerPlatform {
         allowMultiple: true,
       ),
     );
-    final paths = PlayerScreenHarness.filePickerPaths;
-    if (paths == null || paths.isEmpty) return const [];
-    return [for (final path in paths) _HarnessPlatformFile(path)];
+    final paths = PlayerScreenHarness.filePickerPaths ?? const <String>[];
+    final unreadable = PlayerScreenHarness.filePickerUnreadableEntries;
+    if (paths.isEmpty && unreadable == 0) return const [];
+    return [
+      for (final path in paths) _HarnessPlatformFile(path),
+      for (var i = 0; i < unreadable; i++) _HarnessPlatformFile(null),
+    ];
   }
 
   @override

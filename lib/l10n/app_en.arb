@@ -659,5 +659,43 @@
   "@seekMarkerSemantics": {
     "description": "Screen reader label for a playback marker tick on the seek bar.",
     "placeholders": { "label": { "type": "String", "example": "Intro" } }
-  }
+  },
+  "snackStreamPlaybackFailed": "Could not play this stream.",
+  "@snackStreamPlaybackFailed": { "description": "Snackbar shown when the engine fails to play a URL stream." },
+  "semanticsBuffering": "Buffering",
+  "@semanticsBuffering": { "description": "Screen reader label for the buffering indicator while a stream loads." },
+  "eqBandLabel": "{band} band",
+  "@eqBandLabel": {
+    "description": "Screen reader label for an equalizer band slider. The placeholder is the frequency label, for example 60 Hz.",
+    "placeholders": { "band": { "type": "String", "example": "60 Hz" } }
+  },
+  "eqBandValue": "{gain} dB",
+  "@eqBandValue": {
+    "description": "Screen reader value for an equalizer band slider. The placeholder is the gain in dB.",
+    "placeholders": { "gain": { "type": "String", "example": "+3.0" } }
+  },
+  "queueItemCount": "{count, plural, =1{1 item} other{{count} items}}",
+  "@queueItemCount": {
+    "description": "Number of items in the play queue, shown under the queue drawer title.",
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "windowTitleWithMedia": "{title} - Dacx",
+  "@windowTitleWithMedia": {
+    "description": "Window title while media is loaded. The placeholder is the media title.",
+    "placeholders": { "title": { "type": "String", "example": "Song Title" } }
+  },
+  "mediaInfoVideoCodec": "Video codec",
+  "@mediaInfoVideoCodec": { "description": "Label for the video codec row in the media info dialog." },
+  "mediaInfoAudioCodec": "Audio codec",
+  "@mediaInfoAudioCodec": { "description": "Label for the audio codec row in the media info dialog." },
+  "mediaInfoBitrate": "Bitrate",
+  "@mediaInfoBitrate": { "description": "Label for the bitrate row in the media info dialog." },
+  "mediaInfoSampleRate": "Sample rate",
+  "@mediaInfoSampleRate": { "description": "Label for the audio sample rate row in the media info dialog." },
+  "mediaInfoChannels": "Channels",
+  "@mediaInfoChannels": { "description": "Label for the audio channel count row in the media info dialog." },
+  "mediaInfoFrameRate": "Frame rate",
+  "@mediaInfoFrameRate": { "description": "Label for the video frame rate row in the media info dialog." },
+  "mediaInfoFileSize": "File size",
+  "@mediaInfoFileSize": { "description": "Label for the file size row in the media info dialog." }
 }

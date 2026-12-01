@@ -1472,4 +1472,57 @@ class AppLocalizationsEn extends AppLocalizations {
   String seekMarkerSemantics(String label) {
     return 'Playback marker: $label';
   }
+
+  @override
+  String get snackStreamPlaybackFailed => 'Could not play this stream.';
+
+  @override
+  String get semanticsBuffering => 'Buffering';
+
+  @override
+  String eqBandLabel(String band) {
+    return '$band band';
+  }
+
+  @override
+  String eqBandValue(String gain) {
+    return '$gain dB';
+  }
+
+  @override
+  String queueItemCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items',
+      one: '1 item',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String windowTitleWithMedia(String title) {
+    return '$title - Dacx';
+  }
+
+  @override
+  String get mediaInfoVideoCodec => 'Video codec';
+
+  @override
+  String get mediaInfoAudioCodec => 'Audio codec';
+
+  @override
+  String get mediaInfoBitrate => 'Bitrate';
+
+  @override
+  String get mediaInfoSampleRate => 'Sample rate';
+
+  @override
+  String get mediaInfoChannels => 'Channels';
+
+  @override
+  String get mediaInfoFrameRate => 'Frame rate';
+
+  @override
+  String get mediaInfoFileSize => 'File size';
 }

@@ -2667,6 +2667,84 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Playback marker: {label}'**
   String seekMarkerSemantics(String label);
+
+  /// Snackbar shown when the engine fails to play a URL stream.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not play this stream.'**
+  String get snackStreamPlaybackFailed;
+
+  /// Screen reader label for the buffering indicator while a stream loads.
+  ///
+  /// In en, this message translates to:
+  /// **'Buffering'**
+  String get semanticsBuffering;
+
+  /// Screen reader label for an equalizer band slider. The placeholder is the frequency label, for example 60 Hz.
+  ///
+  /// In en, this message translates to:
+  /// **'{band} band'**
+  String eqBandLabel(String band);
+
+  /// Screen reader value for an equalizer band slider. The placeholder is the gain in dB.
+  ///
+  /// In en, this message translates to:
+  /// **'{gain} dB'**
+  String eqBandValue(String gain);
+
+  /// Number of items in the play queue, shown under the queue drawer title.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 item} other{{count} items}}'**
+  String queueItemCount(int count);
+
+  /// Window title while media is loaded. The placeholder is the media title.
+  ///
+  /// In en, this message translates to:
+  /// **'{title} - Dacx'**
+  String windowTitleWithMedia(String title);
+
+  /// Label for the video codec row in the media info dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Video codec'**
+  String get mediaInfoVideoCodec;
+
+  /// Label for the audio codec row in the media info dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Audio codec'**
+  String get mediaInfoAudioCodec;
+
+  /// Label for the bitrate row in the media info dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Bitrate'**
+  String get mediaInfoBitrate;
+
+  /// Label for the audio sample rate row in the media info dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Sample rate'**
+  String get mediaInfoSampleRate;
+
+  /// Label for the audio channel count row in the media info dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Channels'**
+  String get mediaInfoChannels;
+
+  /// Label for the video frame rate row in the media info dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Frame rate'**
+  String get mediaInfoFrameRate;
+
+  /// Label for the file size row in the media info dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'File size'**
+  String get mediaInfoFileSize;
 }
 
 class _AppLocalizationsDelegate

@@ -3,8 +3,11 @@ import 'package:flutter/material.dart';
 import '../../../models/playable_source.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../services/playlist_service.dart';
+import '../../../playback/player_path_utils.dart';
 import '../../../theme/glass_decorations.dart';
 import '../../../widgets/queue_item_tile.dart';
+
+const _listPadding = 8.0;
 
 Future<bool?> showClearQueueConfirmation(BuildContext context) {
   return showDialog<bool>(
@@ -29,7 +32,7 @@ Future<bool?> showClearQueueConfirmation(BuildContext context) {
   );
 }
 
-class PlayQueueDrawer extends StatelessWidget {
+class PlayQueueDrawer extends StatefulWidget {
   const PlayQueueDrawer({
     super.key,
     required this.playlist,
@@ -60,7 +63,57 @@ class PlayQueueDrawer extends StatelessWidget {
   final VoidCallback onRemoveMissing;
 
   @override
+  State<PlayQueueDrawer> createState() => _PlayQueueDrawerState();
+}
+
+class _PlayQueueDrawerState extends State<PlayQueueDrawer> {
+  final _scrollController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    // Reveal once on open; later queue changes keep the scroll position.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _revealCurrent());
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  double _rowExtent(BuildContext context) =>
+      52 * MediaQuery.textScalerOf(context).scale(13) / 13;
+
+  void _revealCurrent() {
+    if (!mounted || !_scrollController.hasClients) return;
+    final playlist = widget.playlist;
+    final index = playlist.index;
+    if (index < 0 || index >= playlist.length) return;
+    final position = _scrollController.position;
+    final extent = _rowExtent(context);
+    final target =
+        _listPadding +
+        index * extent +
+        extent / 2 -
+        position.viewportDimension / 2;
+    _scrollController.jumpTo(target.clamp(0.0, position.maxScrollExtent));
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final playlist = widget.playlist;
+    final hasCurrentFile = widget.hasCurrentFile;
+    final onShowMediaInfo = widget.onShowMediaInfo;
+    final onSetShuffle = widget.onSetShuffle;
+    final onClearQueue = widget.onClearQueue;
+    final onActivateItem = widget.onActivateItem;
+    final onRemoveItem = widget.onRemoveItem;
+    final onAddFiles = widget.onAddFiles;
+    final onAddFolder = widget.onAddFolder;
+    final onOpenPlaylist = widget.onOpenPlaylist;
+    final onSavePlaylist = widget.onSavePlaylist;
+    final onRemoveMissing = widget.onRemoveMissing;
     final colorScheme = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context);
 
@@ -84,10 +137,25 @@ class PlayQueueDrawer extends StatelessWidget {
                           Icon(Icons.queue_music, color: colorScheme.primary),
                           const SizedBox(width: 12),
                           Expanded(
-                            child: Text(
-                              l10n.dialogPlayQueueTitle,
-                              style: Theme.of(context).textTheme.titleMedium
-                                  ?.copyWith(fontWeight: FontWeight.bold),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  l10n.dialogPlayQueueTitle,
+                                  style: Theme.of(context).textTheme.titleMedium
+                                      ?.copyWith(fontWeight: FontWeight.bold),
+                                ),
+                                if (items.isNotEmpty)
+                                  Text(
+                                    l10n.queueItemCount(items.length),
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(
+                                          color: colorScheme.onSurface
+                                              .withValues(alpha: 0.6),
+                                        ),
+                                  ),
+                              ],
                             ),
                           ),
                           IconButton(
@@ -135,6 +203,8 @@ class PlayQueueDrawer extends StatelessWidget {
                           : Semantics(
                               label: l10n.queueReorderSemantic,
                               child: ReorderableListView.builder(
+                                scrollController: _scrollController,
+                                itemExtent: _rowExtent(context),
                                 buildDefaultDragHandles: false,
                                 padding: const EdgeInsets.symmetric(
                                   vertical: 8,
@@ -153,6 +223,11 @@ class PlayQueueDrawer extends StatelessWidget {
                                     name: name,
                                     isCurrent: isCurrent,
                                     isUrl: source.isUrl,
+                                    isVideo:
+                                        source.isFile &&
+                                        PlayerPathUtils.isVideoExtension(
+                                          source.extension ?? '',
+                                        ),
                                     playLabel: l10n.actionPlay,
                                     removeLabel: l10n.actionRemove,
                                     reorderLabel: l10n.queueReorderSemantic,

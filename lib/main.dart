@@ -14,7 +14,7 @@ import 'package:window_manager/window_manager.dart';
 import 'app/window_startup.dart';
 import 'l10n/app_localizations.dart';
 import 'l10n/app_localizations_en.dart';
-import 'models/playable_source.dart';
+import 'playback/cli_args_policy.dart';
 import 'playback/native_runtime_probe.dart';
 import 'screens/player_screen.dart';
 import 'services/app_exit_hooks.dart';
@@ -24,6 +24,7 @@ import 'services/hardware_acceleration_service.dart';
 import 'services/instance_mode_service.dart';
 import 'services/player_remote.dart';
 import 'services/macos_install_location_service.dart';
+import 'services/playlist_service.dart';
 import 'services/preferences_recovery.dart';
 import 'services/resume_position_store.dart';
 import 'services/settings_service.dart';
@@ -267,7 +268,13 @@ void main(List<String> args) async {
   if (!playbackRuntimeReady) {
     runApp(MissingPlaybackRuntimeApp(onQuit: () => exit(0)));
   } else {
-    final cliFile = _parseCliFilePath(args);
+    final cliFiles = CliArgsPolicy.parse(
+      args,
+      isWindows: Platform.isWindows,
+      fileExists: (path) => File(path).existsSync(),
+      newInstanceFlag: InstanceModeService.newInstanceFlag,
+      maxItems: PlaylistService.maxQueueItems,
+    );
     final updateService = UpdateService(debugLog: debugLog, debugSource: 'app');
     await hardwareProbe;
     runApp(
@@ -275,7 +282,8 @@ void main(List<String> args) async {
         settings: settings,
         debugLog: debugLog,
         updateService: updateService,
-        initialFile: cliFile,
+        initialFile: cliFiles.isEmpty ? null : cliFiles.first,
+        initialQueueFiles: cliFiles.skip(1).toList(growable: false),
       ),
     );
   }
@@ -329,74 +337,12 @@ bool _isPositionOnScreen(Offset pos, Size windowSize) {
   return withinX && withinY;
 }
 
-/// Extracts the first CLI argument that looks like a file path.
-String? _parseCliFilePath(List<String> args) {
-  for (final rawArg in args) {
-    if (rawArg.trim().isEmpty || rawArg.startsWith('-')) continue;
-    if (rawArg == InstanceModeService.newInstanceFlag) continue;
-    final candidatePath = _normalizeCliPath(rawArg);
-    if (candidatePath == null) continue;
-    if (PlayableSource.isSupportedUrl(candidatePath)) {
-      return candidatePath;
-    }
-    if (File(candidatePath).existsSync()) {
-      return candidatePath;
-    }
-  }
-  return null;
-}
-
-String? _normalizeCliPath(String value) {
-  final trimmed = value.trim();
-  if (trimmed.isEmpty) return null;
-
-  if (trimmed.length >= 2 &&
-      ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-          (trimmed.startsWith("'") && trimmed.endsWith("'")))) {
-    return trimmed.substring(1, trimmed.length - 1);
-  }
-
-  final uri = Uri.tryParse(trimmed);
-  if (uri != null && uri.scheme == 'file') {
-    try {
-      return uri.toFilePath(windows: Platform.isWindows);
-    } catch (e) {
-      if (kDebugMode) {
-        debugPrint('Dacx: parseCliFilePath toFilePath failed: $e');
-      }
-      return null;
-    }
-  }
-
-  if (uri != null &&
-      (uri.scheme == 'http' || uri.scheme == 'https') &&
-      PlayableSource.isSupportedUrl(trimmed)) {
-    return trimmed;
-  }
-
-  if (!trimmed.contains(':')) return trimmed;
-
-  // Preserve Windows paths such as C:\music\song.mp3
-  try {
-    if (Platform.isWindows &&
-        trimmed.length > 2 &&
-        RegExp(r'^[a-zA-Z]:[\\/]').hasMatch(trimmed)) {
-      return trimmed;
-    }
-  } catch (e) {
-    if (kDebugMode) {
-      debugPrint('Dacx: parseCliFilePath windows regex failed: $e');
-    }
-  }
-
-  return null;
-}
-
 class DacxApp extends StatefulWidget {
   final SettingsService settings;
   final DebugLogService debugLog;
   final UpdateService updateService;
   final String? initialFile;
+  final List<String> initialQueueFiles;
   final bool Function() shouldWarnForInstallLocation;
   final Widget Function(BuildContext context, SettingsService settings)?
   homeBuilder;
@@ -414,6 +360,7 @@ class DacxApp extends StatefulWidget {
     required this.debugLog,
     required this.updateService,
     this.initialFile,
+    this.initialQueueFiles = const [],
     this.shouldWarnForInstallLocation =
         MacosInstallLocationService.shouldWarnForCurrentApp,
     @visibleForTesting this.homeBuilder,
@@ -1012,6 +959,7 @@ class _DacxAppState extends State<DacxApp>
               debugLog: widget.debugLog,
               updateService: widget.updateService,
               initialFile: widget.initialFile,
+              initialQueueFiles: widget.initialQueueFiles,
               onQuitRequest: _quitFromTray,
               onCompactModeChanged: _onCompactModeChanged,
               playerRemote: _playerRemote,

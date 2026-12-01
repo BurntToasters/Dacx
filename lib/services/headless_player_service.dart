@@ -31,12 +31,22 @@ class HeadlessPlayerService implements IPlayerService {
       StreamController<int?>.broadcast();
   final StreamController<PlayerErrorEvent> _errorCtrl =
       StreamController<PlayerErrorEvent>.broadcast();
+  final StreamController<String> _engineErrorCtrl =
+      StreamController<String>.broadcast();
+  final StreamController<bool> _bufferingCtrl =
+      StreamController<bool>.broadcast();
 
   late Tracks _tracksState;
   final Map<String, String> _properties = {};
   bool _disposed = false;
   bool _isPlaying = false;
   final List<({String path, bool play})> _openCalls = [];
+  final List<String> _openAttemptPaths = [];
+  int _stopCount = 0;
+
+  /// Value returned for `idle-active`; tests set `yes` to model a failed load.
+  @visibleForTesting
+  String idleActive = 'no';
   int playPauseInvocations = 0;
   final List<bool> _frameStepCalls = [];
   final List<AudioTrack> _audioTrackCalls = [];
@@ -106,6 +116,12 @@ class HeadlessPlayerService implements IPlayerService {
   Stream<PlayerErrorEvent> get errorStream => _errorCtrl.stream;
 
   @override
+  Stream<String> get engineErrorStream => _engineErrorCtrl.stream;
+
+  @override
+  Stream<bool> get bufferingStream => _bufferingCtrl.stream;
+
+  @override
   Tracks get currentTracks => _tracksState;
 
   @override
@@ -119,6 +135,7 @@ class HeadlessPlayerService implements IPlayerService {
         PlayerPathUtils.isUnsafeOpenPath(filePath, allowUnc: allowUnc)) {
       throw ArgumentError.value(filePath, 'filePath', 'Unsafe network path');
     }
+    _openAttemptPaths.add(filePath);
     if (_openError != null) throw _openError!;
     if (_failOpenPaths.contains(filePath)) {
       throw Exception('open failed: $filePath');
@@ -137,6 +154,13 @@ class HeadlessPlayerService implements IPlayerService {
   @visibleForTesting
   List<({String path, bool play})> get openCalls =>
       List.unmodifiable(_openCalls);
+
+  /// Every open attempt in order, including attempts that threw.
+  @visibleForTesting
+  List<String> get openAttemptPaths => List.unmodifiable(_openAttemptPaths);
+
+  @visibleForTesting
+  int get stopCount => _stopCount;
 
   @override
   Future<void> play() async {
@@ -166,6 +190,7 @@ class HeadlessPlayerService implements IPlayerService {
   @override
   Future<void> stop() async {
     if (_disposed) return;
+    _stopCount++;
     _isPlaying = false;
     _playingCtrl.add(false);
     _positionCtrl.add(Duration.zero);
@@ -273,6 +298,7 @@ class HeadlessPlayerService implements IPlayerService {
   @override
   Future<String?> getProperty(String name) async {
     if (_disposed) return null;
+    if (name == 'idle-active') return idleActive;
     return _properties[name];
   }
 
@@ -366,10 +392,24 @@ class HeadlessPlayerService implements IPlayerService {
     _completedCtrl.add(completed);
   }
 
+  @visibleForTesting
+  void emitEngineError(String message) {
+    if (_disposed) return;
+    _engineErrorCtrl.add(message);
+  }
+
+  @visibleForTesting
+  void emitBuffering(bool buffering) {
+    if (_disposed) return;
+    _bufferingCtrl.add(buffering);
+  }
+
   @override
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    await _engineErrorCtrl.close();
+    await _bufferingCtrl.close();
     await _positionCtrl.close();
     await _durationCtrl.close();
     await _playingCtrl.close();

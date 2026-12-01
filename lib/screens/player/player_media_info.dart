@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../../models/playable_source.dart';
+import '../../playback/media_info_format.dart';
 import '../../playback/player_controller.dart';
+import '../../playback/player_path_utils.dart';
+import '../../playback/track_list_policy.dart';
 import '../../services/player_service.dart';
 import '../../widgets/dialog_sizing.dart';
 import '../../widgets/media_info_dialog.dart';
@@ -21,6 +24,16 @@ class PlayerMediaInfoPresenter {
   final IPlayerService playerService;
   final MediaSessionCoordinator media;
   final TrackChapterController trackController;
+
+  /// Best-effort mpv read: null when missing, blank or failing.
+  Future<String?> _readProperty(String name) async {
+    try {
+      final value = (await playerService.getProperty(name))?.trim();
+      return value == null || value.isEmpty ? null : value;
+    } catch (_) {
+      return null;
+    }
+  }
 
   Future<double?> currentVideoAspectRatio() async {
     if (player.isAudioFile || !player.hasVideoOutput) return null;
@@ -58,11 +71,26 @@ class PlayerMediaInfoPresenter {
     }
     if (!context.mounted) return;
     final tracks = player.currentTracks;
-    final audioTracks =
-        tracks?.audio.where((t) => t.id != 'auto' && t.id != 'no').length ?? 0;
-    final subtitleTracks =
-        tracks?.subtitle.where((t) => t.id != 'auto' && t.id != 'no').length ??
-        0;
+    final audioTracks = TrackListPolicy.realAudioCount(tracks?.audio);
+    final subtitleTracks = TrackListPolicy.realSubtitleCount(tracks?.subtitle);
+    final audioOnly =
+        PlayerPathUtils.isAudioExtension(source.extension ?? '') ||
+        TrackListPolicy.realVideoCount(tracks?.video) == 0;
+    final videoCodec = audioOnly ? null : await _readProperty('video-format');
+    final frameRate = audioOnly
+        ? null
+        : MediaInfoFormat.frameRate(await _readProperty('container-fps'));
+    final audioCodec = await _readProperty('audio-codec-name');
+    final bitrate = MediaInfoFormat.bitrate(
+      await _readProperty('audio-bitrate') ??
+          await _readProperty('video-bitrate'),
+    );
+    final sampleRate = MediaInfoFormat.sampleRate(
+      await _readProperty('audio-params/samplerate'),
+    );
+    final channels = await _readProperty('audio-params/channel-count');
+    final fileSize = MediaInfoFormat.fileSize(await _readProperty('file-size'));
+    if (!context.mounted) return;
     final audioSelection = player.currentTrackSelection?.audio;
     final subtitleSelection = player.currentTrackSelection?.subtitle;
     final resolution =
@@ -119,6 +147,36 @@ class PlayerMediaInfoPresenter {
                 : l10n.mediaInfoUnknown,
           ),
           MediaInfoField(label: l10n.mediaInfoResolution, value: resolution),
+          if (!audioOnly)
+            MediaInfoField(
+              label: l10n.mediaInfoVideoCodec,
+              value: videoCodec ?? l10n.mediaInfoUnknown,
+            ),
+          if (!audioOnly)
+            MediaInfoField(
+              label: l10n.mediaInfoFrameRate,
+              value: frameRate ?? l10n.mediaInfoUnknown,
+            ),
+          MediaInfoField(
+            label: l10n.mediaInfoAudioCodec,
+            value: audioCodec ?? l10n.mediaInfoUnknown,
+          ),
+          MediaInfoField(
+            label: l10n.mediaInfoBitrate,
+            value: bitrate ?? l10n.mediaInfoUnknown,
+          ),
+          MediaInfoField(
+            label: l10n.mediaInfoSampleRate,
+            value: sampleRate ?? l10n.mediaInfoUnknown,
+          ),
+          MediaInfoField(
+            label: l10n.mediaInfoChannels,
+            value: channels ?? l10n.mediaInfoUnknown,
+          ),
+          MediaInfoField(
+            label: l10n.mediaInfoFileSize,
+            value: fileSize ?? l10n.mediaInfoUnknown,
+          ),
           MediaInfoField(
             label: l10n.mediaInfoAudioTracks,
             value: '$audioTracks',

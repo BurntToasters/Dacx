@@ -234,6 +234,18 @@ Tick items as you go before a stable cut. Fix failures as they surface rather th
 - [ ] Fullscreen Tab: in fullscreen, press Tab; the hidden controls appear and can be reached with the keyboard
 - [ ] Settings while a dialog is open: open Media Info, then press `Ctrl/Cmd+,`; Settings opens over the dialog
 
+## 1.1.0 Audit 10 checks
+
+- [ ] Open a text file renamed to `.mp3`: Dacx shows a message, and the player does not stay shown as loaded with nothing playing
+- [ ] Queue three files, delete the middle one from disk, then press Next: Dacx skips it and shows one message
+- [ ] Launch Dacx from a terminal with several files, including one named `Show: Ep 1.mp3` (macOS or Linux): every file opens, the first plays and the rest are queued in order
+- [ ] Open File: select several files; the first plays and the rest are queued. Select a playlist with other files; the playlist is skipped
+- [ ] Open an http stream and watch for the buffering spinner over the video; it clears once playback resumes and does not appear for a local file
+- [ ] Tab through the queue drawer: each row shows a visible focus outline when it has keyboard focus
+- [ ] Window title: while a file plays, the taskbar (Windows), Mission Control (macOS) and the Linux title bar show the media title; after Stop they show `Dacx`
+- [ ] Hover the seek bar on a file with chapters: chapter ticks are visible, and the hover label names the chapter under the pointer
+- [ ] Open Media info on an audio file and on a video file: the audio file shows no video rows, and the video file shows its video codec and frame rate
+
 ## Trust smoke
 
 - [ ] Unsupported / unsafe paths (e.g. credential URLs) are refused with feedback

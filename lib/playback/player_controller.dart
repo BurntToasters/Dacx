@@ -74,6 +74,9 @@ class PlayerController {
   String? lastAppliedAfChain;
   bool fileOpenInProgress = false;
 
+  /// True while a URL stream reports buffering. Never true for local files.
+  bool isBuffering = false;
+
   Tracks? currentTracks;
   Track? currentTrackSelection;
   List<ChapterInfo> chapters = const [];
@@ -108,6 +111,14 @@ class PlayerController {
 
   void onVolume(double vol) {
     volume = vol;
+  }
+
+  /// Returns true when [isBuffering] changed. Only URL sources buffer.
+  bool onBuffering(bool buffering) {
+    final next = buffering && (currentSource?.isUrl ?? false);
+    if (next == isBuffering) return false;
+    isBuffering = next;
+    return true;
   }
 
   /// Returns true when [hasVideoOutput] changed.
@@ -149,6 +160,7 @@ class PlayerController {
     albumArtTrackId = null;
     position = Duration.zero;
     duration = Duration.zero;
+    isBuffering = false;
     return SourceLoadBeginState(
       source: source,
       isAudioByExtension: isAudioFile,
@@ -157,6 +169,7 @@ class PlayerController {
 
   void clearSourceOnLoadFailure() {
     currentSource = null;
+    isBuffering = false;
     isAudioFile = false;
     albumArtTrackId = null;
     resumePathInProgress = null;
@@ -171,6 +184,7 @@ class PlayerController {
   /// Clears loaded media surface state after user presses Stop.
   void clearMediaSurface() {
     currentSource = null;
+    isBuffering = false;
     isAudioFile = false;
     hasVideoOutput = false;
     hasAlbumArtTrack = false;

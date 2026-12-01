@@ -51,16 +51,18 @@ class PlayerFilePickers {
     }
   }
 
-  Future<PlatformFile?> pickMediaFile() async {
+  /// Picked paths in pick order. A null entry has no local path. Empty = cancel.
+  Future<List<String?>> pickMediaFiles() async {
     final initialDirectory = await existingLastOpenDirectory();
-    return pickWithFocusRestore(
-      () => FilePicker.pickFile(
+    final files = await pickWithFocusRestore(
+      () => FilePicker.pickFiles(
         type: FileType.any,
         windowsOptions: _filePickerWindowsOptions,
         linuxOptions: _filePickerLinuxOptions,
         initialDirectory: initialDirectory,
       ),
     );
+    return [for (final file in files) file.path];
   }
 
   Future<String?> pickFolder() async {

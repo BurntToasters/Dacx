@@ -85,6 +85,9 @@ class PlayerBottomDock extends StatelessWidget {
       builder: (context, _) {
         final remaining = sleepTimer.remaining;
         final queue = playlist;
+        // Tabular figures keep the seek bar from shifting as digits change.
+        final timeStyle = Theme.of(context).textTheme.bodySmall
+            ?.copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
         return GlassChrome(
           borderOnTop: true,
           child: Column(
@@ -116,7 +119,7 @@ class PlayerBottomDock extends StatelessWidget {
                           children: [
                             Text(
                               PlayerController.formatDuration(player.position),
-                              style: Theme.of(context).textTheme.bodySmall,
+                              style: timeStyle,
                             ),
                             Expanded(
                               child: SeekSliderWithHover(
@@ -148,6 +151,7 @@ class PlayerBottomDock extends StatelessWidget {
                                 rangeEnd: settings.advancedPlaybackToolsEnabled
                                     ? advancedPlayback.b
                                     : null,
+                                chapters: player.chapters,
                                 onSeekStart: onSeekStart,
                                 onSeekChange: onSeekChange,
                                 onSeekEnd: onSeekEnd,
@@ -160,7 +164,7 @@ class PlayerBottomDock extends StatelessWidget {
                               showRemaining: settings.showRemainingTime,
                               onToggle: () => settings.showRemainingTime =
                                   !settings.showRemainingTime,
-                              style: Theme.of(context).textTheme.bodySmall,
+                              style: timeStyle,
                             ),
                           ],
                         ),

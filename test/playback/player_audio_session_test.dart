@@ -22,6 +22,12 @@ class _FakePlayerService implements IPlayerService {
   Future<String?> getProperty(String name) async => null;
 
   @override
+  Stream<String> get engineErrorStream => const Stream<String>.empty();
+
+  @override
+  Stream<bool> get bufferingStream => const Stream<bool>.empty();
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => null;
 }
 

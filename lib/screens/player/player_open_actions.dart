@@ -48,13 +48,16 @@ class PlayerOpenActions {
   Future<void> openFile() async {
     log('file_picker_open_requested');
     try {
-      final file = await pickers.pickMediaFile();
-
-      if (file == null) {
+      final picked = await pickers.pickMediaFiles();
+      if (picked.isEmpty) {
         log('file_picker_cancelled');
         return;
       }
-      final path = FilePickerPath.fromPlatformFilePath(file.path);
+      if (picked.length > 1) {
+        await _openPickedFiles(picked);
+        return;
+      }
+      final path = FilePickerPath.fromPlatformFilePath(picked.first);
       if (path == null) {
         log('file_picker_invalid_path', severity: DebugSeverity.warn);
         if (isMounted()) {
@@ -91,6 +94,38 @@ class PlayerOpenActions {
         showMessage(l10n().snackUnableToOpenFilePicker);
       }
     }
+  }
+
+  /// Several picked files: playlists and unreadable entries are skipped, the
+  /// rest play first-to-last in pick order (same as a multi-file drop).
+  Future<void> _openPickedFiles(List<String?> picked) async {
+    final paths = <String>[];
+    for (final raw in picked) {
+      final path = FilePickerPath.fromPlatformFilePath(raw);
+      if (path == null) {
+        log('file_picker_invalid_path', severity: DebugSeverity.warn);
+        continue;
+      }
+      if (M3uPlaylist.isPlaylistPath(path)) {
+        log(
+          'file_picker_playlist_skipped',
+          detailsBuilder: () => {'path': path},
+        );
+        continue;
+      }
+      paths.add(path);
+    }
+    if (paths.isEmpty) {
+      if (isMounted()) {
+        showMessage(l10n().snackCouldNotReadSelectedFile);
+      }
+      return;
+    }
+    pickers.rememberLastOpenDirectory(paths.first);
+    for (final path in paths) {
+      await sourceLoad.captureBookmarkFor(path);
+    }
+    sourceLoad.enqueue(paths, playNow: true, origin: SourceOrigin.fileDialog);
   }
 
   Future<void> openFolder({bool playNow = true}) async {

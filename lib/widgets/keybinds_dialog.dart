@@ -101,10 +101,8 @@ Future<void> showKeybindsDialog({
                                                   const <String>[])
                                               .where(
                                                 (x) =>
-                                                    PlayerShortcutsService.normalizeAccelerator(
+                                                    !PlayerShortcutsService.sameAccelerator(
                                                       x,
-                                                    ) !=
-                                                    PlayerShortcutsService.normalizeAccelerator(
                                                       accel,
                                                     ),
                                               )

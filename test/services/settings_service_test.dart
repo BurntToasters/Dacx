@@ -284,7 +284,7 @@ void main() {
       expect(service.volume, 77.0);
       await service.resetAll();
       expect(service.volume, 100.0);
-      expect(prefs.getKeys(), isEmpty);
+      expect(prefs.getKeys(), {'settings_schema_version'});
     });
   });
 
@@ -525,7 +525,7 @@ void main() {
 
       expect(service.allowMultipleInstances, isFalse);
       expect(InstanceModeService.isAllowMultipleInstancesEnabled(), isFalse);
-      expect(prefs.getKeys(), isEmpty);
+      expect(prefs.getKeys(), {'settings_schema_version'});
     });
   });
 

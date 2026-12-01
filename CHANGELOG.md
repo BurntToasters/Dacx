@@ -30,6 +30,9 @@
 - **NEW - Formats:** Folder scans, drops and pickers now accept `m4b`, `oga`, `mka`, `ac3`, `eac3`, `dts`, `amr`, `weba`, `3gp` and `f4v` files.
 - **NEW - Playlist titles:** The play queue shows the titles stored in `.m3u` (`#EXTINF`) and `.pls` (`TitleN`) playlists. Saving the queue as a playlist keeps them.
 - **NEW - Windows taskbar:** The taskbar progress bar stays visible while paused and shows the paused state. It clears when playback stops or ends.
+- **NEW - Open File with several files:** Open File accepts several files at once. The first file plays and the rest are added to the queue. Playlist files in a multi-selection are skipped.
+- **NEW - Buffering indicator:** Streams that buffer for more than 0.4 seconds show a spinner over the video.
+- **NEW - Chapters on the seek bar:** Chapters appear as ticks on the seek bar, and hovering the bar shows the name of the chapter under the pointer.
 - **Update - Empty state:** Open File is now the main action. Reopen Last only appears when there is a recent file, and your most recent files are listed for one-click opening.
 - **Update - Audio view:** The now-playing view adapts to small windows and the mini-player instead of overflowing. It shows the album name when the file has one.
 - **Update - Transport:** Previous and Next are disabled when there is nothing to go to. The volume icon shows muted, low and high levels.
@@ -37,6 +40,12 @@
 - **Update - Playback speed:** The speed chip and on-screen message show the exact rate instead of the nearest preset.
 - **Update - Messages:** A new message now replaces the one on screen instead of waiting in a queue. Loading a folder or playlist with missing files shows one summary instead of one message per file.
 - **Update - Windows media controls:** Video files show as video, not music, in the Windows media overlay.
+- **Update - Window title:** The window title and the title bar show the playing media, and return to `Dacx` when playback stops.
+- **Update - Media info:** Media Info shows the video and audio codec, bitrate, sample rate, channels, frame rate and file size. Video rows are hidden for audio files.
+- **Update - Keyboard focus:** Queue rows show a visible outline when they have keyboard focus.
+- **Update - Equalizer labels:** Each equalizer slider tells screen readers which band it controls and its gain.
+- **Update - Queue drawer:** The queue drawer shows the item count, and it scrolls to the current item when it opens on a long queue.
+- **Update - Video icons:** Video files show a film icon in the queue and in Recents.
 - **Fix - Add files to queue:** The picker now shows audio files on Windows and Linux, opens in your last folder, and reports errors.
 - **Fix - Track title:** The audio view and Media Info show the title and artist even when system media controls are turned off. They no longer keep the previous file's title.
 - **Fix - System media controls:** Windows and macOS media overlays no longer keep the previous track's artist or album when the new track has none.
@@ -49,6 +58,14 @@
 - **Fix - Windows blur:** Focusing the window no longer re-applies blur and nudges the window size when blur is off, maximized or fullscreen.
 - **Fix - Performance:** Volume, equalizer, subtitle and appearance sliders and window moves now save settings after you stop changing them, instead of rewriting the settings file on every step. Playback position updates no longer rebuild the controls on every tick, and changing a setting no longer rebuilds the whole app.
 - **Fix - Dialogs:** Advanced playback and Media Info dialogs now fit small windows.
+- **Fix - Unplayable files:** Files and streams that libmpv cannot play now show a message instead of looking loaded. In a queue, Dacx moves on to the next item, and it stops after one full lap if every item fails.
+- **Fix - Queue skip:** Next and Previous skip queue items that cannot be opened, and show one summary message for all of them.
+- **Fix - Command line files:** Every file passed on the command line or through Open With now opens. The first file plays and the rest are queued in order.
+- **Fix - File names with colons:** File names that contain a colon, such as `Show: Ep 1.mp3`, now open on macOS and Linux.
+- **Fix - More menu tracks:** The More menu shows Audio track and Subtitle track only when the file has real choices.
+- **Fix - Seek bar jitter:** The time labels use tabular figures, so the seek bar no longer shifts as the time changes.
+- **Fix - Reset all settings:** Reset all settings no longer runs the old settings migrations again on the next launch.
+- **Fix - Shortcut reassignment:** Reassigning a shortcut now removes it from the old action even when the two differ only in modifier order, or in Cmd versus Ctrl.
 - **Codebase:** The player screen is split from one 5,400-line file into focused controllers and widgets. Light and dark themes share one builder, and unused code is removed.
 - **Testing:** Audit 9 adds documented failure modes and E2E tests for every change above, each writing a JSON report under `test-results/e2e/<os>/`. A real-window test now drives the mini-player and fullscreen on Windows, macOS and Linux and writes `window-modes.json`.
 

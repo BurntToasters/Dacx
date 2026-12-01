@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../../playback/engine_failure_policy.dart';
 import '../../playback/playback_controller.dart';
 import '../../playback/player_controller.dart';
 import '../../playback/playlist_advance_policy.dart';
@@ -53,11 +54,16 @@ class PlayerStreamBindings {
   final void Function(PlayerErrorEvent event) showPlaybackError;
 
   final _subscriptions = SubscriptionBag();
+  Timer? _engineProbeTimer;
+  int? _probedGeneration;
+  int? _completedGeneration;
+  bool _errorNearEnd = false;
 
   void attach() {
     _subscriptions.add(
       playerService.positionStream.listen((pos) {
         if (!isActive()) return;
+        if (pos > Duration.zero) sourceLoad.resetEngineFailureStreak();
         advancedPlayback.setPosition(pos);
         final uiUpdate = player.onPosition(pos);
         if (uiUpdate == PositionUiUpdate.skip) return;
@@ -172,8 +178,31 @@ class PlayerStreamBindings {
       }),
     );
     _subscriptions.add(
+      playerService.engineErrorStream.listen((message) {
+        if (!isActive()) return;
+        log('engine_error', message: message, severity: DebugSeverity.warn);
+        // One probe per load generation; a burst of errors is one check.
+        final gen = playback.loadGeneration;
+        if (_probedGeneration == gen) return;
+        _probedGeneration = gen;
+        // Captured now: the completed handler resets the position to zero.
+        _errorNearEnd = EngineFailurePolicy.isNearEnd(
+          player.position,
+          player.duration,
+        );
+        _scheduleEngineProbe(gen, allowRetry: true);
+      }),
+    );
+    _subscriptions.add(
+      playerService.bufferingStream.listen((buffering) {
+        if (!isActive()) return;
+        if (player.onBuffering(buffering)) update(() {});
+      }),
+    );
+    _subscriptions.add(
       playerService.completedStream.listen((completed) {
         if (!isActive() || !completed) return;
+        _completedGeneration = playback.loadGeneration;
         if (sourceLoad.stopInProgress || playback.loadQueue.isBusy) return;
         if (player.currentSource == null) return;
         media.onPlaybackCompleted();
@@ -200,5 +229,37 @@ class PlayerStreamBindings {
     );
   }
 
-  void dispose() => _subscriptions.cancelAll();
+  void _scheduleEngineProbe(int gen, {required bool allowRetry}) {
+    _engineProbeTimer?.cancel();
+    _engineProbeTimer = Timer(EngineFailurePolicy.settleDelay, () {
+      _engineProbeTimer = null;
+      unawaited(_probeEngine(gen, allowRetry: allowRetry));
+    });
+  }
+
+  Future<void> _probeEngine(int gen, {required bool allowRetry}) async {
+    if (!isActive()) return;
+    if (allowRetry && player.fileOpenInProgress) {
+      _scheduleEngineProbe(gen, allowRetry: false);
+      return;
+    }
+    final idle = await playerService.getProperty('idle-active');
+    if (!isActive()) return;
+    final fatal = EngineFailurePolicy.isFatal(
+      idleActive: idle,
+      hasSource: player.currentSource != null,
+      stopInProgress: sourceLoad.stopInProgress,
+      generationCurrent: playback.loadGeneration == gen,
+      completedThisLoad: _completedGeneration == gen,
+      nearEnd: _errorNearEnd,
+    );
+    if (!fatal) return;
+    await sourceLoad.handleEngineLoadFailure(gen);
+  }
+
+  void dispose() {
+    _engineProbeTimer?.cancel();
+    _engineProbeTimer = null;
+    _subscriptions.cancelAll();
+  }
 }

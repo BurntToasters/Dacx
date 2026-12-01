@@ -33,7 +33,9 @@ import '../playback/playlist_advance_policy.dart';
 import '../playback/source_load_validation_policy.dart';
 import '../playback/volume_policy.dart';
 import '../playback/subscription_bag.dart';
+import '../playback/window_title_policy.dart';
 import '../widgets/app_snackbar.dart';
+import '../widgets/buffering_indicator.dart';
 import '../widgets/custom_title_bar.dart';
 import '../widgets/keybinds_dialog.dart';
 import 'player/media_session_coordinator.dart';
@@ -72,6 +74,7 @@ class PlayerScreen extends StatefulWidget {
   final DebugLogService debugLog;
   final UpdateService updateService;
   final String? initialFile;
+  final List<String> initialQueueFiles;
   final IPlayerService? playerService;
   final VideoController? videoController;
   final bool headlessMediaSurface;
@@ -93,6 +96,7 @@ class PlayerScreen extends StatefulWidget {
     required this.debugLog,
     required this.updateService,
     this.initialFile,
+    this.initialQueueFiles = const [],
     @visibleForTesting this.playerService,
     @visibleForTesting this.videoController,
     @visibleForTesting this.headlessMediaSurface = false,
@@ -146,6 +150,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
   bool _isDragging = false;
 
   bool _isDisposed = false;
+  String? _lastWindowTitle;
+  bool _windowTitleSyncPending = false;
   final _scrollVolume = ScrollVolumeAccumulator();
   final ValueNotifier<int> _miniRevealRequests = ValueNotifier<int>(0);
   bool _settingsOpen = false;
@@ -623,25 +629,34 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
   }
 
   void _initializePlatformFileOpenBridge() {
-    final initialFile = _resolveInitialFile(widget.initialFile);
+    final requests = <OpenFileRequest>[];
+    for (final raw in [?widget.initialFile, ...widget.initialQueueFiles]) {
+      final resolved = _resolveInitialFile(raw);
+      if (resolved != null && resolved.isNotEmpty) {
+        requests.add(OpenFileRequest(path: resolved));
+      }
+    }
     unawaited(
       _openFileBridge.bootstrap(
         subscriptions: _subscriptions,
-        initial: [
-          if (initialFile != null && initialFile.isNotEmpty)
-            OpenFileRequest(path: initialFile),
-        ],
+        initial: requests,
       ),
     );
   }
 
   /// Resolves a relative CLI path against this process's working directory,
-  /// which is only valid for the process's own argv. URLs and URIs pass through.
+  /// which is only valid for the process's own argv. URLs and `file:` URIs
+  /// pass through. A relative path that contains a colon is made absolute.
   static String? _resolveInitialFile(String? raw) {
     final trimmed = raw?.trim();
     if (trimmed == null || trimmed.isEmpty) return trimmed;
     if (PlayableSource.isSupportedUrl(trimmed)) return trimmed;
-    if (RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]+:').hasMatch(trimmed)) return trimmed;
+    if (RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*://').hasMatch(trimmed)) {
+      return trimmed;
+    }
+    if (RegExp(r'^file:', caseSensitive: false).hasMatch(trimmed)) {
+      return trimmed;
+    }
     return p.normalize(p.absolute(trimmed));
   }
 
@@ -782,6 +797,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
   @override
   Widget build(BuildContext context) {
     _remote.syncAfterBuild();
+    _syncWindowTitle();
     return Focus(
       focusNode: _shortcuts.focusNode,
       autofocus: true,
@@ -818,6 +834,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
       fit: StackFit.expand,
       children: [
         _buildMediaSurface(),
+        BufferingIndicator(buffering: _player.isBuffering),
         PlayerDragOverlay(visible: _isDragging),
         Positioned(
           left: 0,
@@ -833,7 +850,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
   Widget _buildWindowedBody() {
     return Column(
       children: [
-        const CustomTitleBar(),
+        CustomTitleBar(title: _windowTitle()),
         Expanded(
           child: _buildDropTarget(
             child: Column(
@@ -894,6 +911,42 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
     return _player.osdTitle();
   }
 
+  /// Window and title bar text: the media title while a source is loaded.
+  String _windowTitle() {
+    return WindowTitlePolicy.title(
+      appName: WindowTitlePolicy.appName,
+      mediaTitle: _currentFile == null ? null : _miniPlayerTitle(),
+      format: AppLocalizations.of(context).windowTitleWithMedia,
+    );
+  }
+
+  /// Sets the native title after the frame, only when the text changed.
+  void _syncWindowTitle() {
+    if (_windowTitleSyncPending || _windowTitle() == _lastWindowTitle) return;
+    _windowTitleSyncPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _windowTitleSyncPending = false;
+      if (_isDisposed || !mounted) return;
+      final title = _windowTitle();
+      if (title == _lastWindowTitle) return;
+      _lastWindowTitle = title;
+      unawaited(_setWindowTitle(title));
+    });
+  }
+
+  Future<void> _setWindowTitle(String title) async {
+    try {
+      await windowManager.setTitle(title);
+    } catch (e) {
+      _log(
+        'window_title_failed',
+        category: DebugLogCategory.system,
+        message: e.toString(),
+        severity: DebugSeverity.warn,
+      );
+    }
+  }
+
   Widget _buildFullscreenBody() {
     final chromeVisible = _window.fullscreenChromeVisible;
     return Listener(
@@ -918,7 +971,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
                 onPointerDown: _window.pointerDownInChrome,
                 onPointerUp: _window.pointerUpInChrome,
                 onHiddenWithFocus: _restoreFocusAfterHide,
-                child: const CustomTitleBar(),
+                child: CustomTitleBar(title: _windowTitle()),
               ),
             ),
             Positioned(

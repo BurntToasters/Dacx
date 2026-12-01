@@ -896,6 +896,9 @@ void main() {
       );
       await pressCtrl(tester, LogicalKeyboardKey.keyO);
       await settle(tester);
+      final openFileDirectory = PlayerScreenHarness.filePickerCalls
+          .lastWhere((c) => c.kind == 'pickFiles')
+          .initialDirectory;
       await openQueueDrawer(tester);
       await tester.tap(find.byKey(const Key('queue-add-folder-button')));
       await settle(tester);
@@ -905,7 +908,7 @@ void main() {
           .lastWhere((c) => c.kind == kind)
           .initialDirectory;
       final result = [
-        directoryOf('pickFile'),
+        openFileDirectory,
         directoryOf('getDirectoryPath'),
         directoryOf('pickFiles'),
       ];
