@@ -106,6 +106,7 @@ class SettingsService extends ChangeNotifier {
 
   final Map<String, Object> _pendingWrites = {};
   Timer? _pendingWriteTimer;
+  Future<void>? _pendingWriteInFlight;
 
   void _deferWrite(String key, Object value) {
     _pendingWrites[key] = value;
@@ -116,40 +117,63 @@ class SettingsService extends ChangeNotifier {
     });
   }
 
-  Future<void> _writePending() async {
-    if (_pendingWrites.isEmpty) return;
-    final batch = Map<String, Object>.of(_pendingWrites);
-    _pendingWrites.clear();
-    final writes = <Future<bool>>[];
-    batch.forEach((key, value) {
-      switch (value) {
-        case final double v:
-          writes.add(_prefs.setDouble(key, v));
-        case final int v:
-          writes.add(_prefs.setInt(key, v));
-        case final String v:
-          writes.add(_prefs.setString(key, v));
-        case final bool v:
-          writes.add(_prefs.setBool(key, v));
-      }
+  Future<void> _writePending() {
+    final inFlight = _pendingWriteInFlight;
+    if (inFlight != null) return inFlight;
+    if (_pendingWrites.isEmpty) return Future<void>.value();
+    final tracked = _drainPendingWrites().whenComplete(() {
+      _pendingWriteInFlight = null;
     });
-    try {
-      await Future.wait(writes);
-    } catch (e) {
-      if (kDebugMode) {
-        debugPrint('Dacx: deferred settings write failed: $e');
+    _pendingWriteInFlight = tracked;
+    return tracked;
+  }
+
+  Future<void> _drainPendingWrites() async {
+    // Only one batch may reach the platform at a time. Changes made while it
+    // is awaiting completion belong to the same drain, not a competing write.
+    while (_pendingWrites.isNotEmpty) {
+      _pendingWriteTimer?.cancel();
+      _pendingWriteTimer = null;
+      final batch = Map<String, Object>.of(_pendingWrites);
+      _pendingWrites.clear();
+      final writes = <Future<bool>>[];
+      batch.forEach((key, value) {
+        switch (value) {
+          case final double v:
+            writes.add(_prefs.setDouble(key, v));
+          case final int v:
+            writes.add(_prefs.setInt(key, v));
+          case final String v:
+            writes.add(_prefs.setString(key, v));
+          case final bool v:
+            writes.add(_prefs.setBool(key, v));
+        }
+      });
+      try {
+        await Future.wait(writes);
+      } catch (e) {
+        if (kDebugMode) {
+          debugPrint('Dacx: deferred settings write failed: $e');
+        }
       }
     }
   }
 
   Future<void> flushPendingWrites() async {
-    _pendingWriteTimer?.cancel();
-    _pendingWriteTimer = null;
-    final pending = _writePending();
-    final resume = _resumePersistTimer != null
-        ? flushResumePositions()
-        : Future<void>.value();
-    await Future.wait([pending, resume]);
+    do {
+      _pendingWriteTimer?.cancel();
+      _pendingWriteTimer = null;
+      final pending = _writePending();
+      final resume =
+          _resumePersistTimer != null || _resumePersistInFlight != null
+          ? flushResumePositions()
+          : Future<void>.value();
+      await Future.wait([pending, resume]);
+      // Either lane can receive changes while the other is still awaiting I/O.
+    } while (_pendingWrites.isNotEmpty ||
+        _pendingWriteInFlight != null ||
+        _resumePersistTimer != null ||
+        _resumePersistInFlight != null);
   }
 
   double? _readDouble(String key) => _pendingWrites.containsKey(key)
@@ -190,6 +214,8 @@ class SettingsService extends ChangeNotifier {
   Map<String, List<String>>? _keybindsCache;
   Map<String, ResumeEntry>? _resumePositionsCache;
   Timer? _resumePersistTimer;
+  Future<void>? _resumePersistInFlight;
+  bool _resumePersistRequested = false;
   int _resumeAccessCounter = 0;
   int _lastResumeTouchWallMs = 0;
   static const Duration _resumePersistDebounce = Duration(milliseconds: 800);
@@ -1546,6 +1572,7 @@ class SettingsService extends ChangeNotifier {
   }
 
   void _scheduleResumePersist() {
+    _resumePersistRequested = true;
     _resumePersistTimer?.cancel();
     _resumePersistTimer = Timer(_resumePersistDebounce, () {
       _resumePersistTimer = null;
@@ -1553,23 +1580,40 @@ class SettingsService extends ChangeNotifier {
     });
   }
 
-  Future<void> _persistResumePositions() async {
-    final positions = _resumePositionsCache ?? _readResumePositions();
-    final removed = Set<String>.of(_removedResumeKeys);
-    _removedResumeKeys.clear();
-    try {
-      final merged = await _resumeStore.save(positions, removed: removed);
-      if (_resumePersistTimer == null &&
-          identical(_resumePositionsCache, positions)) {
-        _raiseResumeCounter(merged);
-        _resumePositionsCache = Map<String, ResumeEntry>.of(merged);
+  Future<void> _persistResumePositions() {
+    final inFlight = _resumePersistInFlight;
+    if (inFlight != null) return inFlight;
+    final tracked = _drainResumePositions().whenComplete(() {
+      _resumePersistInFlight = null;
+    });
+    _resumePersistInFlight = tracked;
+    return tracked;
+  }
+
+  Future<void> _drainResumePositions() async {
+    do {
+      _resumePersistRequested = false;
+      _resumePersistTimer?.cancel();
+      _resumePersistTimer = null;
+      final positions = _resumePositionsCache ?? _readResumePositions();
+      final removed = Set<String>.of(_removedResumeKeys);
+      _removedResumeKeys.clear();
+      try {
+        final merged = await _resumeStore.save(positions, removed: removed);
+        if (_resumePersistTimer == null &&
+            identical(_resumePositionsCache, positions)) {
+          _raiseResumeCounter(merged);
+          _resumePositionsCache = Map<String, ResumeEntry>.of(merged);
+        }
+      } catch (e) {
+        _removedResumeKeys.addAll(removed);
+        if (kDebugMode) {
+          debugPrint('Dacx: resume positions save failed: $e');
+        }
       }
-    } catch (e) {
-      _removedResumeKeys.addAll(removed);
-      if (kDebugMode) {
-        debugPrint('Dacx: resume positions save failed: $e');
-      }
-    }
+      // A newer timer may already have fired and joined this save, so the
+      // request must outlive the timer itself.
+    } while (_resumePersistRequested);
   }
 
   /// Stores [positionMs] for [path]. Pass null/0 to clear.
@@ -1605,6 +1649,7 @@ class SettingsService extends ChangeNotifier {
   void clearAllResumePositions() {
     _resumePersistTimer?.cancel();
     _resumePersistTimer = null;
+    _resumePersistRequested = false;
     _resumePositionsCache = <String, ResumeEntry>{};
     _removedResumeKeys.clear();
     _prefs.remove(_kResumePositions);
@@ -1619,6 +1664,7 @@ class SettingsService extends ChangeNotifier {
     _pendingWrites.clear();
     _resumePersistTimer?.cancel();
     _resumePersistTimer = null;
+    _resumePersistRequested = false;
     _resumeAccessCounter = 0;
     _eqBandsCache = null;
     _keybindsCache = null;

@@ -31,6 +31,7 @@ final report = Audit10Report(
     'M4.3',
     'M4.4',
     'M4.5',
+    'M4.6',
     'M18.1',
     'M18.2',
     'M18.3',
@@ -192,6 +193,38 @@ void main() {
   tearDownAll(report.write);
 
   group('CliArgsPolicy (failure modes written before the policy)', () {
+    testWidgets('M4.6 unsafe CLI paths never reach the filesystem or player', (
+      tester,
+    ) async {
+      final probes = <String>[];
+      final rejected = _parse(
+        [
+          r'\\server\share\song.mp3',
+          r'"\\server\share\song.mp3"',
+          '//server/share/song.mp3',
+          'file://server/share/song.mp3',
+          r'\\?\UNC\server\share\song.mp3',
+          r'\\?\C:\song.mp3',
+          r'\\.\pipe\dacx',
+          '//./UNC/server/share/song.mp3',
+          '//?/UNC/server/share/song.mp3',
+          r'/\server/share/song.mp3',
+          r'\/server\share\song.mp3',
+          'bad\x00name.mp3',
+        ],
+        isWindows: true,
+        fileExists: (path) {
+          probes.add(path);
+          return true;
+        },
+      );
+      expect(probes, isEmpty, reason: 'rejection must precede even a stat');
+      expect(rejected, isEmpty);
+      final env = await _pumpScreen(tester);
+      expect(env.player.openCalls, isEmpty);
+      report.pass('M4.6');
+    });
+
     test('M3.1 returns every valid argument in the order given', () {
       final a = _touch('a.mp3');
       final b = _touch('b.mp3');

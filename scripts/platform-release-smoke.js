@@ -40,14 +40,14 @@ Package options:
   --signature FILE       GPG detached signature for artifact
   --checksums FILE       sha256sum-style file containing artifact hash
   --expected-sha256 HEX  Expected artifact hash
-  --proof-metadata FILE  JSON version/hash binding for this artifact
+  --proof-metadata FILE  JSON version/hash binding (Flatpak: flatpakAppId + flatpakCommit)
   --manifest FILE        Alias for --proof-metadata
   --smoke-ms N           Keep launched app alive for N milliseconds
   --extract              Extract/install package into report staging directory
   --no-launch            Inspect artifact only; exits 2 (incomplete)
   --executable FILE      Executable path, bound to extracted artifact when possible
   --launcher COMMAND     Wrapper command (for example flatpak)
-  --launch-arg ARG       Repeated argument passed to launcher before fixture
+  --launch-arg ARG       Repeated argument before fixture (Flatpak: run app/ID/ARCH/BRANCH)
   --wrapper-arg ARG      Alias for --launch-arg
   --playback-report FILE Receipt produced by candidate app probe
   --require-path PATH    Required path next to explicit executable (repeatable)`);
@@ -293,6 +293,7 @@ function checkProofMetadata(artifact, actualHash, args) {
     executableSha256: metadata.executableSha256 ?? metadata.executable?.sha256 ?? null,
     flatpakAppId:
       artifactEntry?.flatpakAppId ?? metadata.flatpakAppId ?? metadata.appId ?? metadata.packageId ?? null,
+    flatpakCommit: artifactEntry?.flatpakCommit ?? metadata.flatpakCommit ?? null,
     reason:
       versionMatches && hashMatches
         ? undefined
@@ -506,7 +507,93 @@ function prepareTarExtraction({ artifact, staging, run }) {
   return { executable: findPackagedExecutable(staging), cleanup: staging, status: "passed" };
 }
 
-function packageBindingForExecutable({ artifact, executable, format, preparation, metadata, launchArgs }) {
+function flatpakBinding({ artifact, executable, metadata, launchArgs, log, reportPath }) {
+  const binding = {
+    status: "failed",
+    mode: "flatpak-commit",
+    launcher: executable ?? null,
+    appId: metadata?.flatpakAppId ?? null,
+    flatpakCommit: String(metadata?.flatpakCommit ?? "").toLowerCase(),
+    ref: launchArgs?.[1] ?? null,
+  };
+  const fail = (reason) => ({ ...binding, reason });
+  if (
+    typeof binding.appId !== "string" ||
+    !/^[A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*){2,}$/.test(binding.appId) ||
+    !/^[a-f0-9]{64}$/.test(binding.flatpakCommit)
+  ) {
+    return fail("Flatpak proof metadata requires flatpakAppId and a 64-hex flatpakCommit");
+  }
+  // No wrapper hash or app ID alone can identify the installed payload. Keep
+  // launch selection deliberately narrow: no options, overrides, or app args.
+  const refMatch = typeof binding.ref === "string"
+    ? /^app\/([^/]+)\/([A-Za-z0-9_]+)\/([A-Za-z0-9][A-Za-z0-9._-]*)$/.exec(binding.ref)
+    : null;
+  if (launchArgs?.length !== 2 || launchArgs[0] !== "run" || refMatch?.[1] !== binding.appId) {
+    return fail("Flatpak launcher arguments must be exactly: run app/ID/ARCH/BRANCH matching flatpakAppId");
+  }
+  if (!executable || path.basename(executable) !== "flatpak") {
+    return fail("Flatpak candidate binding requires the flatpak launcher");
+  }
+  const inspect = (command, args) => {
+    const result = runCaptured(command, args, { timeout: 120_000 });
+    log.push(result);
+    return result;
+  };
+  let repository;
+  try {
+    // `flatpak info` only inspects installed refs; it has no --file option.
+    // Import the candidate into a fresh report-local OSTree repository, never
+    // into a user/system Flatpak installation. Do not override its bundle ref.
+    ensureParent(reportPath);
+    repository = fs.mkdtempSync(path.join(path.dirname(path.resolve(reportPath)), ".flatpak-inspection-"));
+    const repoArg = `--repo=${repository}`;
+    const initialized = inspect("ostree", [repoArg, "init", "--mode=archive"]);
+    binding.repositoryInitCommand = initialized.command;
+    if (initialized.code !== 0) {
+      return fail("Flatpak candidate inspection repository initialization failed; ostree is required");
+    }
+    const imported = inspect(executable, ["build-import-bundle", repository, artifact]);
+    binding.bundleImportCommand = imported.command;
+    if (imported.code !== 0) {
+      return fail("Flatpak candidate bundle import failed");
+    }
+    const candidateRef = inspect("ostree", [repoArg, "refs"]);
+    binding.artifactRef = candidateRef.stdout.trim();
+    binding.artifactRefCommand = candidateRef.command;
+    if (candidateRef.code !== 0 || binding.artifactRef !== binding.ref) {
+      return fail("Flatpak candidate repository must contain exactly the launch ref");
+    }
+    const candidate = inspect("ostree", [repoArg, "rev-parse", binding.ref]);
+    binding.artifactCommit = candidate.stdout.trim().toLowerCase();
+    binding.artifactCommitCommand = candidate.command;
+    if (candidate.code !== 0 || !/^[a-f0-9]{64}$/.test(binding.artifactCommit)) {
+      return fail("Flatpak candidate commit inspection failed or returned missing/ambiguous output");
+    }
+    if (binding.artifactCommit !== binding.flatpakCommit) {
+      return fail("Flatpak candidate commit does not match proof metadata");
+    }
+    const installed = inspect(executable, ["info", "--show-commit", binding.ref]);
+    binding.installedCommit = installed.stdout.trim().toLowerCase();
+    binding.installedCommitCommand = installed.command;
+    if (installed.code !== 0 || !/^[a-f0-9]{64}$/.test(binding.installedCommit)) {
+      return fail("Flatpak installed commit inspection failed or returned missing/ambiguous output");
+    }
+    if (binding.installedCommit !== binding.flatpakCommit) {
+      return fail("Flatpak installed commit does not match the inspected candidate");
+    }
+    return { ...binding, status: "passed" };
+  } catch (error) {
+    return fail(`Flatpak candidate inspection failed: ${error.message}`);
+  } finally {
+    if (repository) fs.rmSync(repository, { recursive: true, force: true });
+  }
+}
+
+function packageBindingForExecutable({ artifact, executable, format, preparation, metadata, launchArgs, log, reportPath }) {
+  if (format === "flatpak") {
+    return flatpakBinding({ artifact, executable, metadata, launchArgs, log, reportPath });
+  }
   if (!executable) {
     return { status: "incomplete", mode: "missing", reason: "No executable or launcher was supplied" };
   }
@@ -515,19 +602,6 @@ function packageBindingForExecutable({ artifact, executable, format, preparation
     return { status: "passed", mode: "artifact", path: executablePath };
   }
   if (preparation.binding?.status === "passed") return preparation.binding;
-  if (
-    preparation.binding?.mode === "wrapper" &&
-    format === "flatpak" &&
-    metadata?.flatpakAppId &&
-    (launchArgs ?? []).includes(String(metadata.flatpakAppId))
-  ) {
-    return {
-      status: "passed",
-      mode: "proof-metadata-wrapper",
-      launcher: executable,
-      appId: metadata.flatpakAppId,
-    };
-  }
   if (executablePath && metadata?.executableSha256) {
     const actual = sha256File(executablePath);
     const expected = String(metadata.executableSha256).toLowerCase();
@@ -838,7 +912,30 @@ function cleanupProcessTree(child) {
   return { status, reason, signal: "SIGTERM" };
 }
 
-function readPlaybackReceipt(filePath, { runId, version, fixtureSha256, startedAt }) {
+function playbackPlatform(value) {
+  if (["win", "windows", "win32"].includes(value)) return "windows";
+  if (["mac", "macos", "darwin"].includes(value)) return "macos";
+  return value === "linux" ? "linux" : null;
+}
+
+// Release policy, not runtime compatibility. The draft verifier independently
+// checks this evidence too; a receipt's `passed` assertion alone is insufficient.
+function acceptsReleaseFfmpeg(version, platform) {
+  if (typeof version !== "string" || !version.trim()) return false;
+  const value = version.trim();
+  if (platform === "linux") return true;
+  if (platform !== "windows" && platform !== "macos") return false;
+  const git = /^N-(\d+)-g[0-9a-f]+(?:[-+][0-9A-Za-z][0-9A-Za-z.+_-]*)?$/.exec(value);
+  if (git) return Number.isSafeInteger(Number(git[1])) && Number(git[1]) >= 117622;
+  const release = /^n?(\d+)\.(\d+)(?:\.\d+)*(?:[-+][0-9A-Za-z][0-9A-Za-z.+_-]*)?$/.exec(value);
+  if (!release) return false;
+  const major = Number(release[1]);
+  const minor = Number(release[2]);
+  return Number.isSafeInteger(major) && Number.isSafeInteger(minor) &&
+    (major > 7 || (major === 7 && minor >= 1));
+}
+
+function readPlaybackReceipt(filePath, { runId, version, fixtureSha256, startedAt, platform }) {
   if (!filePath) {
     return {
       status: "incomplete",
@@ -863,6 +960,16 @@ function readPlaybackReceipt(filePath, { runId, version, fixtureSha256, startedA
   const errorText = receipt.checks?.error ?? receipt.error ?? null;
   const fixtureMatch =
     !fixtureSha256 || receipt.fixture?.sha256 === fixtureSha256 || receipt.fixtureSha256 === fixtureSha256;
+  const targetPlatform = playbackPlatform(platform);
+  const receiptPlatform = playbackPlatform(receipt.platform);
+  const platformMatch = targetPlatform !== null && receiptPlatform === targetPlatform;
+  const nativeLibraries = {
+    status: receipt.checks?.nativeLibraries?.status ?? null,
+    ffmpegVersion: receipt.checks?.nativeLibraries?.ffmpegVersion ?? null,
+    mpvVersion: receipt.checks?.nativeLibraries?.mpvVersion ?? null,
+  };
+  const nativeAccepted = nativeLibraries.status === "passed" &&
+    acceptsReleaseFfmpeg(nativeLibraries.ffmpegVersion, targetPlatform);
   const valid =
     receipt.schema === "dacx.e2e.desktop-playback.v1" &&
     receipt.version === version &&
@@ -872,21 +979,26 @@ function readPlaybackReceipt(filePath, { runId, version, fixtureSha256, startedA
     durationMs > 0 &&
     playing &&
     !errorText &&
-    fixtureMatch;
+    fixtureMatch &&
+    platformMatch &&
+    nativeAccepted;
   return {
     status: valid ? "passed" : "failed",
     schema: receipt.schema ?? null,
     version: receipt.version ?? null,
     runId: receipt.runId ?? null,
+    platform: receiptPlatform,
+    platformMatch,
+    nativeLibraries,
     durationMs,
     playing,
     error: errorText,
     fixtureMatch,
-    reason: valid ? undefined : "Playback receipt did not prove duration, playing state, version, run, and no error",
+    reason: valid ? undefined : "Playback receipt did not prove duration, playing state, version, run, target platform, release-compatible native libraries, and no error",
   };
 }
 
-function spawnForSmoke({ command, launchArgs, fixture, smokeMs, log, playbackReport, version, fixtureSha256 }) {
+function spawnForSmoke({ command, launchArgs, fixture, smokeMs, log, playbackReport, version, fixtureSha256, platform }) {
   return new Promise((resolve) => {
     const started = Date.now();
     const runId = crypto.randomUUID();
@@ -962,6 +1074,7 @@ function spawnForSmoke({ command, launchArgs, fixture, smokeMs, log, playbackRep
         version: String(version),
         fixtureSha256,
         startedAt: started,
+        platform,
       });
       const status = error
         ? "failed"
@@ -1115,6 +1228,8 @@ async function packageSmoke(args) {
     preparation,
     metadata: report.checks.proofMetadata,
     launchArgs: preparation.launchArgs,
+    log,
+    reportPath: args.report,
   });
 
   report.checks.trust = runTrustChecks(platform, artifact, executable, args, log);
@@ -1123,6 +1238,11 @@ async function packageSmoke(args) {
     report.checks.launch = {
       status: "skipped",
       reason: "--no-launch supplied; this report cannot be release proof",
+    };
+  } else if (format === "flatpak" && report.checks.executableBinding.status !== "passed") {
+    report.checks.launch = {
+      status: "failed",
+      reason: "Flatpak launch requires inspected candidate and installed commit binding",
     };
   } else if (!executable || report.checks.executable.status !== "passed") {
     report.checks.launch = {
@@ -1145,6 +1265,7 @@ async function packageSmoke(args) {
         playbackReport: args.playback_report ? path.resolve(args.playback_report) : null,
         version: String(args.version),
         fixtureSha256: report.fixture?.sha256 ?? null,
+        platform,
       },
     );
   }
@@ -1152,9 +1273,8 @@ async function packageSmoke(args) {
   const allChecks = [
     report.checks.artifact.exists,
     report.checks.format.status === "passed",
-    report.checks.hash.status !== "failed",
-    report.checks.checksums.status !== "failed",
-    report.checks.hash.status === "passed" || report.checks.checksums.status === "passed",
+    report.checks.hash.status === "passed",
+    report.checks.checksums.status === "passed",
     report.checks.version.status === "passed",
     report.checks.proofMetadata.status === "passed",
     report.checks.prepare.status !== "failed",

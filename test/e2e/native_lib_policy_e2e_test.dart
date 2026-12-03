@@ -25,6 +25,28 @@ void main() {
       expect(NativeLibPolicy.acceptsFfmpeg('n4.4', os: 'macos'), isFalse);
     });
 
+    test(
+      'release proof must not inherit the macOS compatibility exception',
+      () {
+        expect(
+          NativeLibPolicy.acceptsFfmpeg('6.0', os: 'macos', forRelease: true),
+          isFalse,
+        );
+        expect(
+          NativeLibPolicy.acceptsFfmpeg('6.0.1', os: 'macos', forRelease: true),
+          isFalse,
+        );
+        expect(
+          NativeLibPolicy.acceptsFfmpeg('7.1', os: 'macos', forRelease: true),
+          isTrue,
+        );
+        expect(
+          NativeLibPolicy.acceptsFfmpeg(null, os: 'macos', forRelease: true),
+          isFalse,
+        );
+      },
+    );
+
     test('unknown or missing versions fail on bundled platforms', () {
       expect(NativeLibPolicy.acceptsFfmpeg(null, os: 'windows'), isFalse);
       expect(NativeLibPolicy.acceptsFfmpeg('', os: 'macos'), isFalse);
@@ -37,6 +59,22 @@ void main() {
     test('Linux system libmpv is maintained by the distro', () {
       expect(
         NativeLibPolicy.acceptsFfmpeg('6.1.1-3ubuntu5', os: 'linux'),
+        isTrue,
+      );
+      expect(
+        NativeLibPolicy.acceptsFfmpeg(null, os: 'linux', forRelease: true),
+        isFalse,
+      );
+      expect(
+        NativeLibPolicy.acceptsFfmpeg(' ', os: 'linux', forRelease: true),
+        isFalse,
+      );
+      expect(
+        NativeLibPolicy.acceptsFfmpeg(
+          '6.1.1-3ubuntu5',
+          os: 'linux',
+          forRelease: true,
+        ),
         isTrue,
       );
     });

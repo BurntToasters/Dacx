@@ -54,7 +54,7 @@
 - **Fix - macOS install location:** The warning shown when Dacx runs outside `/Applications` now appears instead of failing silently.
 - **Fix - macOS screenshot folder:** A custom screenshot folder keeps its access permission after you open files or clear Recents.
 - **Fix - Scroll volume:** Trackpads and high-resolution mouse wheels now change volume by one step per notch instead of jumping to 0 or 100.
-- **Fix - Click to pause:** Clicking the video pauses or resumes immediately instead of after about half a second.
+- **Update - Click to pause:** A single click pauses or resumes after the double-click recognition interval; a double-click toggles fullscreen without toggling playback.
 - **Fix - Windows blur:** Focusing the window no longer re-applies blur and nudges the window size when blur is off, maximized or fullscreen.
 - **Fix - Performance:** Volume, equalizer, subtitle and appearance sliders and window moves now save settings after you stop changing them, instead of rewriting the settings file on every step. Playback position updates no longer rebuild the controls on every tick, and changing a setting no longer rebuilds the whole app.
 - **Fix - Dialogs:** Advanced playback and Media Info dialogs now fit small windows.

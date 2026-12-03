@@ -49,10 +49,25 @@ void main() {
     }
     if (!File(fixture).existsSync()) fail('Fixture does not exist: $fixture');
 
-    final hardGeometry = Platform.isWindows;
+    final hardGeometry =
+        Platform.isWindows ||
+        Platform.environment['DACX_E2E_HARD_GEOMETRY'] == '1';
 
+    void recordPhase(String phase) {
+      final output = _reportFile(reportPath);
+      output.parent.createSync(recursive: true);
+      output.writeAsStringSync(
+        '${jsonEncode({'schema': _schema, 'version': version, 'runId': runId, 'platform': Platform.operatingSystem, 'status': 'incomplete', 'phase': phase, 'hardGeometry': hardGeometry})}\n',
+        flush: true,
+      );
+      debugPrint('DACX_E2E_WINDOW_PHASE $phase');
+    }
+
+    recordPhase('initializing-media-kit');
     MediaKit.ensureInitialized();
+    recordPhase('initializing-window-manager');
     await windowManager.ensureInitialized();
+    recordPhase('showing-window');
     await windowManager.show();
     SharedPreferences.setMockInitialValues(<String, Object>{});
     final prefs = await SharedPreferences.getInstance();
@@ -88,6 +103,7 @@ void main() {
     var completed = false;
     var passed = false;
     try {
+      recordPhase('starting-player');
       runApp(
         MaterialApp(
           localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -109,6 +125,7 @@ void main() {
       }
       check(null, 'fixturePlaying', duration > Duration.zero && playing);
 
+      recordPhase('initial-snapshot');
       final initial = await _snapshot();
       steps['initial'] = {
         ...initial.toJson(),
@@ -117,6 +134,7 @@ void main() {
         'durationMs': duration.inMilliseconds,
       };
 
+      recordPhase('entering-mini-player');
       await _pressMiniShortcut(tester);
       final miniEnter = await _settle(
         tester,
@@ -299,6 +317,7 @@ void main() {
       );
       completed = true;
     } finally {
+      recordPhase('restoring-window');
       await _restoreWindow(tester);
       passed =
           completed &&

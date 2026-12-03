@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 
+import '../playback/native_lib_policy.dart';
 import 'player_service.dart';
 import 'update_service.dart';
 
@@ -105,6 +106,13 @@ class PackagedE2eProbe {
       subtitleSet = await _player.setProperty('sub-delay', '-0.100');
       audioRead = await _player.getProperty('audio-delay');
       subtitleRead = await _player.getProperty('sub-delay');
+      final ffmpegVersion = await _player.getProperty('ffmpeg-version');
+      final mpvVersion = await _player.getProperty('mpv-version');
+      final nativeAccepted = NativeLibPolicy.acceptsFfmpeg(
+        ffmpegVersion,
+        os: Platform.operatingSystem,
+        forRelease: true,
+      );
       final advancedRoundTrip =
           audioSet &&
           subtitleSet &&
@@ -117,6 +125,7 @@ class PackagedE2eProbe {
           fixtureExists &&
           versionMatches &&
           _error == null &&
+          nativeAccepted &&
           advancedRoundTrip;
       final report = <String, Object?>{
         'schema': 'dacx.e2e.desktop-playback.v1',
@@ -139,6 +148,11 @@ class PackagedE2eProbe {
           'error': _error,
           'installedVersion': installed,
           'versionMatches': versionMatches,
+          'nativeLibraries': {
+            'status': nativeAccepted ? 'passed' : 'failed',
+            'ffmpegVersion': ffmpegVersion,
+            'mpvVersion': mpvVersion,
+          },
           'advancedPlayback': {
             'audioDelaySet': audioSet,
             'audioDelayRead': audioRead,

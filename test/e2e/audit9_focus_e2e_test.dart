@@ -126,7 +126,7 @@ void main() {
     'focus',
     expectedIds: [
       for (var i = 1; i <= 7; i++) 'M42.$i',
-      for (var i = 1; i <= 4; i++) 'M43.$i',
+      for (var i = 1; i <= 5; i++) 'M43.$i',
     ],
   );
 
@@ -305,11 +305,45 @@ void main() {
       await _elapse(tester, const Duration(milliseconds: 400));
       expect(find.text(_coverText), findsOneWidget);
 
-      _requestSettings(tester);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.comma);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await _elapse(tester, const Duration(milliseconds: 400));
       expect(find.byType(SettingsScreen), findsOneWidget);
       report.pass('M43.1');
     });
+
+    testWidgets(
+      'M43.5 a covered player ignores playback keys and Settings repeats',
+      (tester) async {
+        final player = await _pumpPlayer(tester);
+        unawaited(
+          showDialog<void>(
+            context: tester.element(find.byType(PlayerScreen)),
+            builder: (_) => const AlertDialog(content: Text(_coverText)),
+          ),
+        );
+        await _elapse(tester, const Duration(milliseconds: 400));
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        expect(player.playPauseInvocations, 0);
+        for (var i = 0; i < 2; i++) {
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+          await tester.sendKeyEvent(LogicalKeyboardKey.comma);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+          await _elapse(tester, const Duration(milliseconds: 400));
+        }
+        expect(find.byType(SettingsScreen), findsOneWidget);
+        expect(
+          find.byType(SettingsScreen, skipOffstage: false),
+          findsOneWidget,
+        );
+        await tester.tap(find.byIcon(Icons.arrow_back));
+        await tester.pumpAndSettle();
+        expect(find.byType(SettingsScreen), findsNothing);
+        expect(find.text(_coverText), findsOneWidget);
+        report.pass('M43.5');
+      },
+    );
 
     testWidgets('M43.2 two requests in one frame open one Settings route', (
       tester,

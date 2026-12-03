@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -19,6 +21,20 @@ final _fileA = PlayableSource.file('/media/a.mp3');
 final _fileB = PlayableSource.file('/media/b.mp3');
 final _fileC = PlayableSource.file('/media/c.mp3');
 final _urlSource = PlayableSource.url('https://example.com/live.m3u8');
+
+class _HeldProbePlayer extends HeadlessPlayerService {
+  final idleReads = <Completer<String?>>[];
+  bool holdIdleReads = false;
+
+  @override
+  Future<String?> getProperty(String name) {
+    if (name != 'idle-active') return super.getProperty(name);
+    final read = Completer<String?>();
+    idleReads.add(read);
+    if (!holdIdleReads) read.complete(idleActive);
+    return read.future;
+  }
+}
 
 class EngineRig {
   EngineRig(this.player, this.debugLog);
@@ -106,6 +122,9 @@ void main() {
       'M1.12',
       'M1.13',
       'M1.14',
+      'M1.15',
+      'M1.16',
+      'M1.17',
       'M8.1',
       'M8.2',
       'M8.3',
@@ -118,6 +137,102 @@ void main() {
   tearDown(PlayerScreenHarness.uninstallChannelMocks);
 
   group('Finding 1: engine errors', () {
+    testWidgets('M1.15 nonfatal probe rearms for a later fatal burst', (
+      tester,
+    ) async {
+      final player = _HeldProbePlayer();
+      final rig = await pumpScreen(tester, player: player, pending: _fileA);
+      player.emitEngineError('recoverable packet error');
+      await pumpFor(tester, 500);
+      expect(player.idleReads.length, 1);
+      expect(rig.count('engine_load_failed'), 0);
+
+      player.idleActive = 'yes';
+      player.emitEngineError('fatal decoder error');
+      player.emitEngineError('fatal decoder error repeated');
+      final texts = await collectTexts(tester);
+
+      expect(texts, [_openFailed]);
+      expect(player.idleReads.length, 2);
+      expect(player.stopCount, 1);
+      expect(rig.count('engine_load_failed'), 1);
+      report.pass('M1.15');
+    });
+
+    testWidgets('M1.16 an outstanding probe coalesces then rearms', (
+      tester,
+    ) async {
+      final player = _HeldProbePlayer()..holdIdleReads = true;
+      final rig = await pumpScreen(tester, player: player, pending: _fileA);
+      player.emitEngineError('recoverable error');
+      await pumpFor(tester, 400);
+      expect(player.idleReads.length, 1);
+      player.emitEngineError('same burst while idle read waits');
+      await pumpFor(tester, 400);
+      expect(player.idleReads.length, 1);
+      player.idleReads[0].complete('no');
+      await tester.pump();
+
+      player.emitEngineError('later fatal error');
+      await pumpFor(tester, 400);
+      expect(player.idleReads.length, 2);
+      player.emitEngineError('duplicate while fatal read waits');
+      await pumpFor(tester, 400);
+      expect(player.idleReads.length, 2);
+      player.idleReads[1].complete('yes');
+      await collectTexts(tester);
+
+      expect(rig.count('engine_load_failed'), 1);
+      expect(player.stopCount, 1);
+      report.pass('M1.16');
+    });
+
+    testWidgets('M1.17 a stale probe cannot rearm or classify a newer probe', (
+      tester,
+    ) async {
+      final player = _HeldProbePlayer()..holdIdleReads = true;
+      final rig = await pumpScreen(
+        tester,
+        player: player,
+        pending: _fileA,
+        playlist: [_fileA, _fileB],
+      );
+      player.emitDuration(const Duration(seconds: 30));
+      player.emitPosition(const Duration(seconds: 29));
+      await tester.pump();
+      player.emitEngineError('old near-end error');
+      await pumpFor(tester, 400);
+      expect(player.idleReads.length, 1);
+
+      await tester.tap(find.byTooltip(_nextTooltip));
+      await pumpFor(tester, 100);
+      player.emitEngineError('new fatal error');
+      await pumpFor(tester, 400);
+      expect(player.idleReads.length, 2);
+      // Finish the stale read while the newer read is already in flight:
+      // clearing the newer latch here would allow a duplicate idle read.
+      player.idleReads[0].complete('yes');
+      await tester.pump();
+      player.emitEngineError('same new burst');
+      await pumpFor(tester, 400);
+      expect(player.idleReads.length, 2);
+      player.idleReads[1].complete('no');
+      await tester.pump();
+      expect(rig.count('engine_load_failed'), 0);
+      expect(player.stopCount, 0);
+
+      player.emitEngineError('new later fatal burst');
+      await pumpFor(tester, 400);
+      expect(player.idleReads.length, 3);
+      player.idleReads[2].complete('yes');
+      await collectTexts(tester);
+
+      expect(rig.openPaths, [_fileA.value, _fileB.value]);
+      expect(rig.count('engine_load_failed'), 1);
+      expect(player.stopCount, 1);
+      report.pass('M1.17');
+    });
+
     testWidgets('M1.1 the engine error text reaches the debug log', (
       tester,
     ) async {

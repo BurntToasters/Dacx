@@ -1,4 +1,5 @@
 import '../models/playable_source.dart';
+import 'player_path_utils.dart';
 
 /// Pure rules for command-line file arguments (Open With, Linux `%U`).
 abstract final class CliArgsPolicy {
@@ -55,6 +56,11 @@ abstract final class CliArgsPolicy {
     }
     if (PlayableSource.isSupportedUrl(value)) return value;
     if (_schemeUrl.hasMatch(value)) return null;
+    // Refusing playback later cannot undo the network access from a stat.
+    final safetyPath = isWindows ? value.replaceAll('/', r'\') : value;
+    if (value.contains('\x00') || PlayerPathUtils.isUncPath(safetyPath)) {
+      return null;
+    }
     if (isWindows && value.contains(':') && !_driveLetterPath.hasMatch(value)) {
       return null;
     }

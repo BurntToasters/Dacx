@@ -58,11 +58,11 @@ class PlayerShortcutDispatcher {
 
   bool _onGlobalKey(KeyEvent event) {
     if (!isActive()) return false;
-    if (!routeIsCurrent()) return false;
     if (_focusInPath()) return false;
     final primary = FocusManager.instance.primaryFocus;
     if (primary != null && _isEditableFocus(primary)) return false;
-    return handleKeyEvent(focusNode, event) == KeyEventResult.handled;
+    return handleKeyEvent(focusNode, event, settingsOnly: !routeIsCurrent()) ==
+        KeyEventResult.handled;
   }
 
   void restoreFocus({bool refocusNativeWindow = true}) {
@@ -75,8 +75,14 @@ class PlayerShortcutDispatcher {
     }
   }
 
-  KeyEventResult handleKeyEvent(FocusNode node, KeyEvent event) {
-    if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.tab) {
+  KeyEventResult handleKeyEvent(
+    FocusNode node,
+    KeyEvent event, {
+    bool settingsOnly = false,
+  }) {
+    if (!settingsOnly &&
+        event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.tab) {
       onTraversalKey?.call();
       return KeyEventResult.ignored;
     }
@@ -90,7 +96,8 @@ class PlayerShortcutDispatcher {
         hk.isShiftPressed || pressed.contains(LogicalKeyboardKey.shift);
     final altPressed =
         hk.isAltPressed || pressed.contains(LogicalKeyboardKey.alt);
-    if (event is KeyDownEvent &&
+    if (!settingsOnly &&
+        event is KeyDownEvent &&
         event.logicalKey == LogicalKeyboardKey.escape &&
         !metaPressed &&
         !controlPressed &&
@@ -98,7 +105,8 @@ class PlayerShortcutDispatcher {
         !altPressed) {
       return onEscape();
     }
-    if (event is KeyDownEvent &&
+    if (!settingsOnly &&
+        event is KeyDownEvent &&
         (event.logicalKey == LogicalKeyboardKey.f1 ||
             (event.logicalKey == LogicalKeyboardKey.question) ||
             (event.logicalKey == LogicalKeyboardKey.slash && shiftPressed))) {
@@ -126,6 +134,9 @@ class PlayerShortcutDispatcher {
     }
 
     if (shortcut == null) return KeyEventResult.ignored;
+    if (settingsOnly && shortcut != PlayerShortcutAction.openSettings) {
+      return KeyEventResult.ignored;
+    }
 
     if (isEndDrawerOpen()) {
       switch (shortcut) {

@@ -55,9 +55,8 @@ class PlayerStreamBindings {
 
   final _subscriptions = SubscriptionBag();
   Timer? _engineProbeTimer;
-  int? _probedGeneration;
+  _EngineFailureProbe? _engineProbe;
   int? _completedGeneration;
-  bool _errorNearEnd = false;
 
   void attach() {
     _subscriptions.add(
@@ -181,16 +180,20 @@ class PlayerStreamBindings {
       playerService.engineErrorStream.listen((message) {
         if (!isActive()) return;
         log('engine_error', message: message, severity: DebugSeverity.warn);
-        // One probe per load generation; a burst of errors is one check.
+        // Coalesce a burst while its probe is pending. Only a confirmed fatal
+        // result stays latched for the rest of this generation.
         final gen = playback.loadGeneration;
-        if (_probedGeneration == gen) return;
-        _probedGeneration = gen;
+        if (_engineProbe?.generation == gen) return;
         // Captured now: the completed handler resets the position to zero.
-        _errorNearEnd = EngineFailurePolicy.isNearEnd(
-          player.position,
-          player.duration,
+        final probe = _EngineFailureProbe(
+          generation: gen,
+          nearEnd: EngineFailurePolicy.isNearEnd(
+            player.position,
+            player.duration,
+          ),
         );
-        _scheduleEngineProbe(gen, allowRetry: true);
+        _engineProbe = probe;
+        _scheduleEngineProbe(probe, allowRetry: true);
       }),
     );
     _subscriptions.add(
@@ -229,37 +232,67 @@ class PlayerStreamBindings {
     );
   }
 
-  void _scheduleEngineProbe(int gen, {required bool allowRetry}) {
+  bool _isEngineProbeCurrent(_EngineFailureProbe probe) =>
+      isActive() &&
+      identical(_engineProbe, probe) &&
+      playback.isLoadCurrent(probe.generation);
+
+  void _scheduleEngineProbe(
+    _EngineFailureProbe probe, {
+    required bool allowRetry,
+  }) {
+    if (!_isEngineProbeCurrent(probe)) return;
     _engineProbeTimer?.cancel();
     _engineProbeTimer = Timer(EngineFailurePolicy.settleDelay, () {
       _engineProbeTimer = null;
-      unawaited(_probeEngine(gen, allowRetry: allowRetry));
+      unawaited(_probeEngine(probe, allowRetry: allowRetry));
     });
   }
 
-  Future<void> _probeEngine(int gen, {required bool allowRetry}) async {
-    if (!isActive()) return;
+  Future<void> _probeEngine(
+    _EngineFailureProbe probe, {
+    required bool allowRetry,
+  }) async {
+    if (!_isEngineProbeCurrent(probe)) return;
     if (allowRetry && player.fileOpenInProgress) {
-      _scheduleEngineProbe(gen, allowRetry: false);
+      _scheduleEngineProbe(probe, allowRetry: false);
       return;
     }
-    final idle = await playerService.getProperty('idle-active');
-    if (!isActive()) return;
-    final fatal = EngineFailurePolicy.isFatal(
-      idleActive: idle,
-      hasSource: player.currentSource != null,
-      stopInProgress: sourceLoad.stopInProgress,
-      generationCurrent: playback.loadGeneration == gen,
-      completedThisLoad: _completedGeneration == gen,
-      nearEnd: _errorNearEnd,
-    );
-    if (!fatal) return;
-    await sourceLoad.handleEngineLoadFailure(gen);
+    var fatal = false;
+    try {
+      final idle = await playerService.getProperty('idle-active');
+      if (!_isEngineProbeCurrent(probe)) return;
+      fatal = EngineFailurePolicy.isFatal(
+        idleActive: idle,
+        hasSource: player.currentSource != null,
+        stopInProgress: sourceLoad.stopInProgress,
+        generationCurrent: playback.isLoadCurrent(probe.generation),
+        completedThisLoad: _completedGeneration == probe.generation,
+        nearEnd: probe.nearEnd,
+      );
+      if (fatal) {
+        await sourceLoad.handleEngineLoadFailure(probe.generation);
+      }
+    } finally {
+      // A stale asynchronous read must not reset a newer generation's probe.
+      // Keep fatal probes latched even while recovery itself awaits work.
+      if (!fatal && identical(_engineProbe, probe)) {
+        _engineProbe = null;
+      }
+    }
   }
 
   void dispose() {
     _engineProbeTimer?.cancel();
     _engineProbeTimer = null;
+    _engineProbe = null;
     _subscriptions.cancelAll();
   }
+}
+
+class _EngineFailureProbe {
+  const _EngineFailureProbe({required this.generation, required this.nearEnd});
+
+  final int generation;
+  final bool nearEnd;
 }

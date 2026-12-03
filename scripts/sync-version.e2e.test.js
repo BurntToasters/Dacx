@@ -60,6 +60,17 @@ function runSync(fixtureRoot) {
   });
 }
 
+test("beta repository metadata does not advertise its unreleased stable version", () => {
+  const candidate = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version;
+  const stable = candidate.split("-")[0];
+  const metadata = fs.readFileSync(path.join(root, "run.rosie.dacx.metainfo.xml"), "utf8");
+  const passed = !candidate.includes("-") || !metadata.includes(`<release version="${stable}"`);
+  const reportDir = path.join(root, "test-results", "e2e");
+  fs.mkdirSync(reportDir, { recursive: true });
+  fs.writeFileSync(path.join(reportDir, "beta-metadata.json"), `${JSON.stringify({ candidate, stable, passed }, null, 2)}\n`);
+  assert.equal(passed, true, `beta metadata advertises unreleased stable ${stable}`);
+});
+
 test("sync-version updates complete fixture workflow safely and idempotently", () => {
   fs.rmSync(artifactDir, { recursive: true, force: true });
   fs.mkdirSync(artifactDir, { recursive: true });

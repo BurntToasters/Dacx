@@ -31,13 +31,21 @@ why the override exists. Checks:
   the SHA-256 in `scripts/check-native-libs.js` (upstream only checks MD5).
   Windows packaging runs it and fails on an unpinned or altered archive.
 - `integration_test/libmpv_contract_test.dart` reads `ffmpeg-version` from the
-  running library and fails on Windows/macOS when it is older than
-  `NativeLibPolicy` (FFmpeg 7.1 or git revision 117622).
-- macOS temporarily accepts FFmpeg 6.0 (`macosMinimumFfmpegRelease`). As of
-  2026-10-30 the newest official build, `libmpv-darwin-build` v0.7.3, still
-  ships mpv 0.36.0 with FFmpeg 6.0, and media-kit main pins v0.7.2. Restore the
-  7.1 floor when an official macOS build reaches it, or self-build with
-  media-kit's `libmpv-darwin-build` tooling. Revisit by 2027-04-30.
+  running library and applies `NativeLibPolicy`: Windows requires FFmpeg 7.1
+  or git revision 117622; macOS source builds retain the runtime exception below.
+  Package release proof does not inherit that exception.
+- macOS currently accepts FFmpeg 6.0 (`macosMinimumFfmpegRelease`) for runtime
+  compatibility. **This is not security approval for a release.** As of
+  2026-12-02 the newest official build, `libmpv-darwin-build` v0.7.3, still
+  ships FFmpeg 6.0. The pinned v0.7.2 recipe starts from upstream 6.0 and its
+  four patches do not include the RTSP fix for CVE-2023-47342, which upstream
+  lists as fixed in 6.0.1. Do not publish the candidate until a patched decoder
+  build is pinned and its source, patches, configuration, hashes, and packaged
+  contract results are recorded. Use a refreshed official build or self-build
+  with media-kit's `libmpv-darwin-build` tooling; do not merely relax the gate.
+  The packaged-app probe enforces the original 7.1 refresh floor for release
+  proof and records the running FFmpeg/mpv versions. The relaxed 6.0 floor
+  remains only for runtime compatibility and the source-build contract check.
 - After changing the pin, delete `build/windows/x64/libmpv` and old
   `mpv-dev-*.7z` files; the plugin does not re-extract over an existing folder.
 

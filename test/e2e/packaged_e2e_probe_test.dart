@@ -6,14 +6,57 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:dacx/services/headless_player_service.dart';
 import 'package:dacx/services/packaged_e2e_probe.dart';
 
+import '../support/audit10_report.dart';
+
+Future<HeadlessPlayerService> _refreshedPlayer() async {
+  final player = HeadlessPlayerService();
+  await player.setProperty('ffmpeg-version', '7.1');
+  return player;
+}
+
 void main() {
+  final summary = Audit10Report('packaged-native-gate', expectedIds: ['R1']);
+  tearDownAll(summary.write);
+
+  test('old bundled FFmpeg cannot produce release playback proof', () async {
+    final root = await Directory.systemTemp.createTemp('dacx-old-decoder-');
+    addTearDown(() => root.delete(recursive: true));
+    final fixture = File('${root.path}/fixture.wav')
+      ..writeAsBytesSync([1, 2, 3]);
+    final receipt = File('${root.path}/receipt.json');
+    final player = HeadlessPlayerService();
+    await player.setProperty('ffmpeg-version', '6.0');
+    final probe = PackagedE2eProbe(
+      player: player,
+      reportPath: receipt.path,
+      expectedVersion: '1.1.0-beta.1',
+      runId: 'old-decoder',
+      fixturePath: fixture.path,
+      installedVersion: () async => '1.1.0-beta.1',
+    );
+    await probe.recordDuration(const Duration(seconds: 6));
+    await probe.recordPlaying(true);
+    final decoded =
+        jsonDecode(receipt.readAsStringSync()) as Map<String, dynamic>;
+    final native = decoded['checks']['nativeLibraries'] as Map<String, dynamic>;
+    expect(native['ffmpegVersion'], '6.0');
+    expect(native['status'], Platform.isLinux ? 'passed' : 'failed');
+    expect(decoded['releaseProof'], Platform.isLinux);
+    final artifact = File(
+      'test-results/e2e/${Platform.operatingSystem}/packaged-native-receipt.json',
+    );
+    artifact.parent.createSync(recursive: true);
+    receipt.copySync(artifact.path);
+    summary.pass('R1');
+  });
+
   test('packaged probe writes a version-bound real playback receipt', () async {
     final root = await Directory.systemTemp.createTemp('dacx-packaged-probe-');
     addTearDown(() => root.delete(recursive: true));
     final fixture = File('${root.path}${Platform.pathSeparator}fixture.wav')
       ..writeAsBytesSync(List<int>.generate(128, (index) => index));
     final report = File('${root.path}${Platform.pathSeparator}receipt.json');
-    final player = HeadlessPlayerService();
+    final player = await _refreshedPlayer();
     final probe = PackagedE2eProbe(
       player: player,
       reportPath: report.path,
@@ -50,7 +93,7 @@ void main() {
       ..writeAsBytesSync(const [1, 2, 3]);
     final report = File('${root.path}${Platform.pathSeparator}receipt.json');
     final probe = PackagedE2eProbe(
-      player: HeadlessPlayerService(),
+      player: await _refreshedPlayer(),
       reportPath: report.path,
       expectedVersion: '1.0.0',
       runId: 'probe-version-mismatch',
@@ -79,7 +122,7 @@ void main() {
         ..writeAsBytesSync(const [1, 2, 3]);
       final report = File('${root.path}${Platform.pathSeparator}receipt.json');
       final probe = PackagedE2eProbe(
-        player: HeadlessPlayerService(),
+        player: await _refreshedPlayer(),
         reportPath: report.path,
         expectedVersion: '1.0.0-beta.1',
         runId: 'probe-late-error',

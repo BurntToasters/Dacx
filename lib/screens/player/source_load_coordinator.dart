@@ -867,12 +867,21 @@ class SourceLoadCoordinator {
         final wrap = PlaylistAdvancePolicy.shouldWrapQueue(settings.loopMode);
         final attempts = playlist.length;
         final batch = _LoadFailureBatch();
+        final priorQueue = playlist.capture();
+        var queueRevision = playlist.revision;
+        var advanced = false;
         var showedOsd = false;
         try {
           for (var attempt = 0; attempt < attempts; attempt++) {
-            if (isDisposed()) break;
+            // Only our own advances belong to this transaction. A user edit
+            // must neither be rolled back nor followed by more stale skips.
+            if (isDisposed() || playlist.revision != queueRevision) break;
             final next = playlist.advance(delta, wrap: wrap);
             if (next == null) break;
+            advanced = true;
+            queueRevision++;
+            // Listeners can also edit the queue synchronously during advance.
+            if (playlist.revision != queueRevision) break;
             if (!showedOsd) {
               showedOsd = true;
               final l10n = this.l10n();
@@ -889,6 +898,12 @@ class SourceLoadCoordinator {
             if (loaded) break;
           }
         } finally {
+          if (!loaded &&
+              advanced &&
+              !isDisposed() &&
+              playlist.revision == queueRevision) {
+            playlist.restore(priorQueue);
+          }
           _flushLoadFailureBatch(batch);
         }
       },

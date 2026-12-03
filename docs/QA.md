@@ -72,6 +72,20 @@ fvm flutter test integration_test/platform_release_smoke_test.dart -d <windows|m
 
 `integration_test/window_modes_e2e_test.dart` drives the real window through mini-player and fullscreen, writing `window-modes.json` beside `DACX_E2E_REPORT`.
 
+For **release proof on a real macOS/Linux desktop**, require strict geometry
+checks (keep the fixture/version/run/report environment above):
+
+```text
+DACX_E2E_HARD_GEOMETRY=1 fvm flutter test integration_test/window_modes_e2e_test.dart -d <macos|linux>
+```
+
+This flag makes geometry checks enforcing rather than advisory. Do not enable
+it by default for headless CI, and do not substitute advisory headless results
+for strict real-desktop release proof. The Linux timeout cause is still unknown;
+rerun CI before claiming it fixed. On a timeout, retain the incomplete
+`window-modes.json` phase receipt and raw logs to locate the last native-init or
+restoration phase reached.
+
 Run package candidate smoke only with an executable extracted or installed
 from that exact candidate. `--no-launch` is inspection only and returns exit
 code 2. It never produces release proof.
@@ -82,40 +96,62 @@ node scripts/platform-release-smoke.js package --platform <win|mac|linux> \
   --extract \
   --fixture <fixture>/release-smoke.wav \
   --expected-sha256 <64-hex-digest> \
-  --signature <detached-signature-if-required> \
+  --signature <detached-signature> \
   --checksums <sha256sum-file> \
   --proof-metadata <release-proof.json> \
   --version <version> \
-  --playback-report test-results/e2e/<os>/desktop-playback.json \
-  --report test-results/release-proof/<version>/<os>.json
+  --playback-report <app-writable-receipt>/desktop-playback.json \
+  --report test-results/release-proof/<version>/<os>-<format>.json
 ```
 
 Use `--executable` instead of `--extract` when package installation happens
-outside the harness. Use `--launcher flatpak` plus repeated `--launch-arg`
-values for a Flatpak wrapper. A supplied external executable must be bound by
+outside the harness. For Flatpak use the actual `flatpak` launcher plus repeated
+`--launch-arg` values targeting the exact candidate ref (see below), not a
+generic wrapper or app ID alone. A supplied external executable must be bound by
 the proof metadata executable hash; extracted binaries are bound to staging.
 
 Harness report records top-level version/schema, artifact bytes/hash, fixture
 hash, child command/output, process-tree cleanup, playback receipt, required
 runtime paths, and host trust commands. Windows runs PowerShell Authenticode
 validation; macOS runs `codesign` and `spctl`; Linux runs GPG validation when
-`--signature` is supplied. Missing host tools, missing trust inputs, or a
+`--signature` is supplied. Every Linux proof command must supply both
+`--signature` and `--checksums`, as well as the expected artifact hash and
+proof metadata. Missing host tools, missing trust inputs, or a
 process that merely survives the timeout leave report `incomplete`, not
 `passed`. Only a fresh receipt from the candidate app's env-gated probe, with
-duration, playing state, matching version/run ID/fixture, and no error, can
-complete playback proof.
+duration, playing state, matching version/run ID/fixture, no error, and passing
+native-library evidence can complete playback proof. The package harness and
+draft verifier also validate the reported FFmpeg version; a legacy receipt
+without `checks.nativeLibraries` is not release proof.
+
+For sandboxed macOS packages and Flatpak, the fixture must be readable and the
+playback receipt directory writable **inside the app sandbox**. Repository-local
+paths are not automatically accessible. For example, place the fixture in
+Downloads/Music and the receipt in a dedicated Pictures subdirectory (these are
+already permitted by the shipped entitlements/manifest). Keep the host harness's
+`--report` in `test-results/release-proof/<version>/`; do not relax sandbox
+permissions just to get a passing smoke result.
 
 `--extract` prepares MSI administrative installs, macOS DMG/ZIP bundles, and
 Linux tarballs and debs into report-local staging. Linux AppImage launches
-directly on Linux. Flatpak requires an explicit wrapper executable such as
-`flatpak run run.rosie.dacx`; rpm install policy stays outside harness.
+directly on Linux. Flatpak requires the exact ref and candidate/installed
+commit binding below; rpm install policy stays outside the harness.
 
-Prove every Linux artifact on a Linux host before release:
+Prove all eight shipped formats before release: Windows MSI, macOS DMG and ZIP,
+and all five Linux formats below. Use the generic command separately for macOS
+DMG and ZIP; do not reuse a DMG proof for ZIP bytes. The draft verifier requires
+each format and ignores playback receipts, not missing package proof.
+
+Prove every Linux artifact on a Linux host before release. Generate fixtures
+first and supply a fresh candidate-app receipt on each run:
 
 ```text
 node scripts/platform-release-smoke.js package --platform linux \
   --artifact release/Dacx-Linux-x86_64.AppImage \
+  --fixture <fixture>/release-smoke.wav \
   --expected-sha256 <64-hex-digest> \
+  --signature release/Dacx-Linux-x86_64.AppImage.asc \
+  --checksums release/SHA256SUMS-Linux-x86_64.txt \
   --proof-metadata <release-proof.json> \
   --version <version> \
   --playback-report test-results/release-proof/<version>/appimage-playback.json \
@@ -123,20 +159,87 @@ node scripts/platform-release-smoke.js package --platform linux \
 node scripts/platform-release-smoke.js package --platform linux \
   --artifact release/Dacx-Linux-amd64.deb \
   --extract \
+  --fixture <fixture>/release-smoke.wav \
   --expected-sha256 <64-hex-digest> \
+  --signature release/Dacx-Linux-amd64.deb.asc \
+  --checksums release/SHA256SUMS-Linux-x86_64.txt \
   --proof-metadata <release-proof.json> \
   --version <version> \
   --playback-report test-results/release-proof/<version>/deb-playback.json \
   --report test-results/release-proof/<version>/linux-deb.json
 node scripts/platform-release-smoke.js package --platform linux \
   --artifact release/Dacx-Linux-x86_64.flatpak \
-  --launcher flatpak --launch-arg run --launch-arg run.rosie.dacx \
+  --launcher flatpak --launch-arg run --launch-arg <candidate-full-ref> \
+  --fixture <sandbox-readable-fixture>/release-smoke.wav \
   --expected-sha256 <64-hex-digest> \
+  --signature release/Dacx-Linux-x86_64.flatpak.asc \
+  --checksums release/SHA256SUMS-Linux-x86_64.txt \
   --proof-metadata <release-proof.json> \
   --version <version> \
-  --playback-report test-results/release-proof/<version>/flatpak-playback.json \
+  --playback-report <sandbox-writable-receipt>/flatpak-playback.json \
   --report test-results/release-proof/<version>/linux-flatpak.json
+node scripts/platform-release-smoke.js package --platform linux \
+  --artifact release/Dacx-Linux-x86_64.tar.gz \
+  --extract \
+  --fixture <fixture>/release-smoke.wav \
+  --expected-sha256 <64-hex-digest> \
+  --signature release/Dacx-Linux-x86_64.tar.gz.asc \
+  --checksums release/SHA256SUMS-Linux-x86_64.txt \
+  --proof-metadata <release-proof.json> \
+  --version <version> \
+  --playback-report test-results/release-proof/<version>/tar-playback.json \
+  --report test-results/release-proof/<version>/linux-tar.json
+node scripts/platform-release-smoke.js package --platform linux \
+  --artifact release/Dacx-Linux-x86_64.rpm \
+  --executable <candidate-installed-dacx> \
+  --fixture <fixture>/release-smoke.wav \
+  --expected-sha256 <64-hex-digest> \
+  --signature release/Dacx-Linux-x86_64.rpm.asc \
+  --checksums release/SHA256SUMS-Linux-x86_64.txt \
+  --proof-metadata <release-proof.json> \
+  --version <version> \
+  --playback-report test-results/release-proof/<version>/rpm-playback.json \
+  --report test-results/release-proof/<version>/linux-rpm.json
 ```
+
+Install the candidate rpm outside the harness and record its installed executable
+SHA-256 in proof metadata (`executableSha256`); an unrelated executable is not
+package proof.
+
+For Flatpak, install the exact candidate bundle first and ensure both `flatpak`
+and `ostree` are available. Inspect the bundle in a **fresh isolated OSTree
+repository**, not the user/system Flatpak installation:
+
+```text
+ostree --repo=<isolated-inspection-repo> init --mode=archive
+flatpak build-import-bundle <isolated-inspection-repo> release/Dacx-Linux-x86_64.flatpak
+ostree --repo=<isolated-inspection-repo> refs
+ostree --repo=<isolated-inspection-repo> rev-parse <candidate-full-ref>
+```
+
+Use the single imported ref (for example `app/run.rosie.dacx/x86_64/stable`) as
+`<candidate-full-ref>`. Record its app ID and 64-hex commit alongside the bundle
+SHA-256 in `--proof-metadata`:
+
+```json
+{
+  "version": "<version>",
+  "artifacts": {
+    "Dacx-Linux-x86_64.flatpak": {
+      "sha256": "<64-hex-bundle-sha256>",
+      "flatpakAppId": "run.rosie.dacx",
+      "flatpakCommit": "<64-hex-candidate-commit>"
+    }
+  }
+}
+```
+
+The harness repeats this isolated import automatically, checks the single
+candidate ref and commit, compares the installed commit with
+`flatpak info --show-commit <candidate-full-ref>`, and launches that same ref.
+Its temporary inspection repository is cleaned afterward. An app ID alone,
+wrapper executable hash, stale installed commit, or architecture/branch/command
+override cannot provide this proof.
 
 Current dependency boundary: `dbus` remains on 0.7.15 because `desktop_drop`
 0.8.4 requires `dbus ^0.7.10`. Upgrade `dbus` only after a compatible
@@ -214,7 +317,7 @@ Tick items as you go before a stable cut. Fix failures as they surface rather th
 - [ ] Window geometry: quit while normal, maximized, and in mini-player; relaunch restores the last normal size, and maximized reopens maximized
 - [ ] Windows + blur: switch focus while maximized and fullscreen; window does not jump or resize
 - [ ] Scroll volume with a notched mouse wheel (one step per notch) and a trackpad (no jump to 0 / 100)
-- [ ] Click on video pauses immediately; double-click toggles fullscreen
+- [ ] Single click on video pauses after the double-click detection window; double-click toggles fullscreen without treating the first click as a pause
 - [ ] Queue drawer **Add files**: audio files are visible and selectable on Windows and Linux; picker opens in the last folder
 - [ ] Network paths: open a file from `\\server\share` by Open File and by drag-and-drop; it plays. The same path passed on the command line is refused
 - [ ] ⋯ menu opens next to its button; sleep timer and Tracks submenus work with mouse and keyboard; shortcut hints match custom keybinds

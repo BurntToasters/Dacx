@@ -185,6 +185,7 @@ jobs:
             --report "test-results/e2e/${{ matrix.os }}/fixture-report.json"
 
       - name: Run real desktop integration E2E
+        timeout-minutes: 15
         shell: bash
         env:
           DACX_E2E_FIXTURE: test-results/e2e/${{ matrix.os }}/fixtures/release-smoke.wav

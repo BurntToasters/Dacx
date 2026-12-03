@@ -35,9 +35,9 @@ const CHECKSUM_ASSETS = Object.keys(CHECKSUM_MEMBERSHIP);
 const PLATFORM_PROOFS = ['windows', 'macos', 'linux'];
 const PACKAGE_PROOF_SCHEMA = 'dacx.e2e.package.v2';
 const PLATFORM_PROOF_ASSETS = {
-  windows: 'Dacx-Windows-x64.msi',
-  macos: 'Dacx-macOS.dmg',
-  linux: 'Dacx-Linux-x86_64.AppImage',
+  windows: ['Dacx-Windows-x64.msi'],
+  macos: ['Dacx-macOS.dmg', 'Dacx-macOS.zip'],
+  linux: CHECKSUM_MEMBERSHIP['SHA256SUMS-Linux-x86_64.txt'],
 };
 
 function parseArgs(argv) {
@@ -45,6 +45,7 @@ function parseArgs(argv) {
     local: path.join(ROOT, 'release'),
     proofDir: null,
     report: null,
+    inspect: false,
     remote: false,
     remoteAssetsFile: null,
     noRemote: false,
@@ -55,6 +56,10 @@ function parseArgs(argv) {
   };
   for (let index = 0; index < argv.length; index += 1) {
     const item = argv[index];
+    if (item === '--inspect') {
+      args.inspect = true;
+      continue;
+    }
     if (item === '--remote') {
       args.remote = true;
       continue;
@@ -91,7 +96,13 @@ function reportPathHint(argv) {
   if (index >= 0 && argv[index + 1] && !argv[index + 1].startsWith('--')) {
     return path.resolve(argv[index + 1]);
   }
-  return path.join(ROOT, 'test-results', 'release-proof', 'unknown', 'report.json');
+  let version = 'unknown';
+  try {
+    version = versionFromPackage();
+  } catch {
+    // Preserve a failure report even when package metadata cannot be read.
+  }
+  return path.join(ROOT, 'test-results', 'release-proof', version, 'report.json');
 }
 
 function versionFromPackage() {
@@ -296,14 +307,21 @@ function verifyGpg(localDir, expectedFingerprint) {
       windowsHide: true,
     });
     const output = redact(`${result.stdout || ''}${result.stderr || ''}`.trim());
-    const match = String(result.stdout || '').match(/^\[GNUPG:\] VALIDSIG ([A-F0-9]+)(?:\s|$)/imu);
-    const actualFingerprint = match?.[1]?.toUpperCase() || null;
-    const fingerprintMatches = actualFingerprint === fingerprint;
-    if (!fingerprintMatches) fingerprintMismatches.push({ asset, expected: fingerprint, actual: actualFingerprint });
+    const match = String(result.stdout || '').match(/^\[GNUPG:\] VALIDSIG ([^\r\n]+)$/imu);
+    const fields = match?.[1]?.trim().split(/\s+/u) || [];
+    const actualFingerprint = fields[0]?.toUpperCase() || null;
+    // VALIDSIG's optional final field is the primary-key fingerprint when a
+    // signing subkey made the signature. Pin the primary, not an arbitrary subkey.
+    const primaryFingerprint = fields[9]?.toUpperCase() || actualFingerprint;
+    const fingerprintMatches = primaryFingerprint === fingerprint;
+    if (!fingerprintMatches) fingerprintMismatches.push({
+      asset, expected: fingerprint, actual: actualFingerprint, primaryFingerprint,
+    });
     checks.push({
       asset,
       status: result.status === 0 && Boolean(match) && fingerprintMatches ? 'passed' : 'failed',
       actualFingerprint,
+      primaryFingerprint,
       output,
     });
   }
@@ -323,14 +341,30 @@ function proofPlatform(report) {
   return null;
 }
 
-function verifyProofReport(report, platform, version, localDir) {
+// Re-evaluate release decoder evidence instead of trusting producer pass bits.
+// This intentionally excludes the older macOS runtime-compatibility allowance.
+function acceptsReleaseFfmpeg(version, platform) {
+  if (typeof version !== 'string' || !version.trim()) return false;
+  const value = version.trim();
+  if (platform === 'linux') return true;
+  if (platform !== 'windows' && platform !== 'macos') return false;
+  const git = /^N-(\d+)-g[0-9a-f]+(?:[-+][0-9A-Za-z][0-9A-Za-z.+_-]*)?$/u.exec(value);
+  if (git) return Number.isSafeInteger(Number(git[1])) && Number(git[1]) >= 117622;
+  const release = /^n?(\d+)\.(\d+)(?:\.\d+)*(?:[-+][0-9A-Za-z][0-9A-Za-z.+_-]*)?$/u.exec(value);
+  if (!release) return false;
+  const major = Number(release[1]);
+  const minor = Number(release[2]);
+  return Number.isSafeInteger(major) && Number.isSafeInteger(minor) &&
+    (major > 7 || (major === 7 && minor >= 1));
+}
+
+function verifyProofReport(report, platform, expectedArtifact, version, localDir) {
   const failures = [];
   if (report.schema !== PACKAGE_PROOF_SCHEMA) failures.push(`schema must be ${PACKAGE_PROOF_SCHEMA}`);
   if (report.status !== 'passed') failures.push('status must be passed');
   if (report.releaseProof !== true) failures.push('releaseProof must be true');
   if (report.version !== version) failures.push(`version must be ${version}`);
   if (proofPlatform(report) !== platform) failures.push(`platform must be ${platform}`);
-  const expectedArtifact = PLATFORM_PROOF_ASSETS[platform];
   const localArtifact = expectedArtifact ? path.join(localDir, expectedArtifact) : null;
   const localHash = localArtifact && fs.existsSync(localArtifact) ? sha256(localArtifact) : null;
   if (report.artifact?.name !== expectedArtifact) {
@@ -351,6 +385,20 @@ function verifyProofReport(report, platform, version, localDir) {
   if (report.checks?.executableBinding?.status !== 'passed') {
     failures.push('checks.executableBinding.status must be passed');
   }
+  if (expectedArtifact.endsWith('.flatpak')) {
+    const binding = report.checks?.executableBinding;
+    const ref = /^app\/([^/]+)\/[A-Za-z0-9_]+\/[A-Za-z0-9][A-Za-z0-9._-]*$/u.exec(String(binding?.ref || ''));
+    if (
+      binding?.mode !== 'flatpak-commit' ||
+      !/^[a-f0-9]{64}$/u.test(String(binding?.flatpakCommit || '')) ||
+      binding?.artifactCommit !== binding?.flatpakCommit ||
+      binding?.installedCommit !== binding?.flatpakCommit ||
+      !ref || !binding?.appId || ref[1] !== binding.appId ||
+      binding?.artifactRef !== binding?.ref
+    ) {
+      failures.push('Flatpak commit/ref binding must match candidate, metadata and installed payload');
+    }
+  }
   if (!Array.isArray(report.checks?.requiredPaths) || report.checks.requiredPaths.some((check) => check.status !== 'passed')) {
     failures.push('checks.requiredPaths must be an array containing no failures');
   }
@@ -361,6 +409,15 @@ function verifyProofReport(report, platform, version, localDir) {
   if (report.checks?.launch?.playback?.status !== 'passed') {
     failures.push('checks.launch.playback.status must be passed');
   }
+  const playback = report.checks?.launch?.playback;
+  if (proofPlatform(playback || {}) !== platform) {
+    failures.push(`checks.launch.playback.platform must match target ${platform}`);
+  }
+  const nativeLibraries = playback?.nativeLibraries;
+  if (nativeLibraries?.status !== 'passed' ||
+      !acceptsReleaseFfmpeg(nativeLibraries?.ffmpegVersion, platform)) {
+    failures.push('checks.launch.playback.nativeLibraries must prove release-compatible FFmpeg for the target platform');
+  }
   if (!Array.isArray(report.checks?.trust) || report.checks.trust.length === 0 || report.checks.trust.some((check) => check.status !== 'passed')) {
     failures.push('checks.trust must contain only passed checks');
   }
@@ -370,7 +427,7 @@ function verifyProofReport(report, platform, version, localDir) {
 function verifyProofs(proofDir, version, localDir) {
   const result = { directory: proofDir, reports: [], missing: [], failures: [], passed: false };
   if (!proofDir || !fs.existsSync(proofDir)) {
-    result.missing = [...PLATFORM_PROOFS];
+    result.missing = [...PRIMARY_ASSETS];
     return result;
   }
   const files = fs.readdirSync(proofDir, { withFileTypes: true })
@@ -385,16 +442,24 @@ function verifyProofs(proofDir, version, localDir) {
       result.failures.push(`${path.basename(filePath)}: invalid JSON (${error.message})`);
       continue;
     }
-    const platform = proofPlatform(report) || PLATFORM_PROOFS.find((candidate) =>
-      path.basename(filePath, '.json').toLowerCase() === candidate,
-    );
-    if (!platform) continue;
-    found.add(platform);
-    const failures = verifyProofReport(report, platform, version, localDir);
-    result.reports.push({ file: filePath, platform, version: report.version, status: report.status, releaseProof: report.releaseProof, failures });
+    // Playback receipts may share this directory and carry a platform, but are
+    // not package proof reports. Discover package proof by schema/artifact, not OS.
+    if (/^dacx\.e2e\.(?:desktop-)?playback\./u.test(String(report.schema || ''))) continue;
+    const artifact = report.artifact?.name;
+    const platform = PLATFORM_PROOFS.find((candidate) => PLATFORM_PROOF_ASSETS[candidate].includes(artifact));
+    const packageReport = String(report.schema || '').startsWith('dacx.e2e.package.') ||
+      platform || PLATFORM_PROOFS.includes(path.basename(filePath, '.json').toLowerCase());
+    if (!packageReport) continue;
+    if (!platform) {
+      result.failures.push(`${path.basename(filePath)}: unrecognized package proof artifact ${artifact || '(missing)'}`);
+      continue;
+    }
+    found.add(artifact);
+    const failures = verifyProofReport(report, platform, artifact, version, localDir);
+    result.reports.push({ file: filePath, platform, artifact, version: report.version, status: report.status, releaseProof: report.releaseProof, failures });
     result.failures.push(...failures.map((failure) => `${path.basename(filePath)}: ${failure}`));
   }
-  result.missing = PLATFORM_PROOFS.filter((platform) => !found.has(platform));
+  result.missing = PRIMARY_ASSETS.filter((artifact) => !found.has(artifact));
   result.passed = result.missing.length === 0 && result.failures.length === 0;
   return result;
 }
@@ -485,6 +550,8 @@ function createReport(version = null, local = null) {
     tag: version ? `v${version}` : null,
     status: 'failed',
     releaseProof: false,
+    mode: 'inspection',
+    publicationBlockers: [],
     local: { directory: local },
     primaryAssets: null,
     checksums: null,
@@ -503,6 +570,7 @@ async function run(argv = process.argv.slice(2)) {
   const log = [];
   try {
     const args = parseArgs(argv);
+    const publicationRequested = !args.inspect && (args.remote || args.verifySignatures);
     const version = versionFromPackage();
     const proofDir = args.proofDir || path.join(ROOT, 'test-results', 'release-proof', version);
     const expectedNames = [
@@ -518,7 +586,10 @@ async function run(argv = process.argv.slice(2)) {
     log.push(`Assets: ${report.primaryAssets.files.join(', ')}`);
     report.checksums = verifyChecksums(args.local);
     report.manifest = verifyManifest(args.local, version, args.manifestPublicKey);
-    const expectedFingerprint = args.gpgFingerprint || process.env.GPG_FINGERPRINT || process.env.RELEASE_GPG_FINGERPRINT;
+    const pinnedManifest = args.manifestPublicKey ? verifyManifest(args.local, version) : report.manifest;
+    report.manifest.pinnedStatus = pinnedManifest.status;
+    const configuredFingerprint = process.env.GPG_FINGERPRINT || process.env.RELEASE_GPG_FINGERPRINT;
+    const expectedFingerprint = args.gpgFingerprint || configuredFingerprint;
     report.signatures = args.verifySignatures
       ? verifyGpg(args.local, expectedFingerprint)
       : { status: 'not-requested', expectedFingerprint: expectedFingerprint || null };
@@ -530,7 +601,7 @@ async function run(argv = process.argv.slice(2)) {
       report.remote = { status: 'not-requested' };
     }
     const signaturePass = report.signatures.status === 'passed' || report.signatures.status === 'not-requested' || (report.signatures.status === 'skipped' && args.allowGpgSkip);
-    report.releaseProof = [
+    const inspectionPass = [
       report.primaryAssets.passed,
       report.checksums.passed,
       report.manifest.status === 'passed',
@@ -538,7 +609,18 @@ async function run(argv = process.argv.slice(2)) {
       report.platformProof.passed,
       report.remote.status === 'passed' || report.remote.status === 'not-requested',
     ].every(Boolean);
-    report.status = report.releaseProof ? 'passed' : 'failed';
+    if (!inspectionPass) report.publicationBlockers.push('inspection checks must pass');
+    if (report.signatures.status !== 'passed') report.publicationBlockers.push('GPG verification must pass');
+    if (report.remote.status !== 'passed' || !args.remote || args.noRemote || args.remoteAssetsFile) {
+      report.publicationBlockers.push('live GitHub draft verification must pass');
+    }
+    if (pinnedManifest.status !== 'passed') {
+      report.publicationBlockers.push('manifest must verify against repository-pinned keys');
+    }
+    if (args.inspect) report.publicationBlockers.push('explicit inspection mode cannot establish publication proof');
+    report.releaseProof = inspectionPass && report.publicationBlockers.length === 0;
+    report.mode = publicationRequested ? 'publication' : 'inspection';
+    report.status = inspectionPass && (!publicationRequested || report.releaseProof) ? 'passed' : 'failed';
     log.push(`Status: ${report.status}`);
   } catch (error) {
     report.error = redact(error.message || String(error));
@@ -547,7 +629,7 @@ async function run(argv = process.argv.slice(2)) {
   report.log = redact(log.join('\n'));
   writeJson(reportPath, report);
   fs.writeFileSync(`${reportPath}.log`, `${redact(log.join('\n'))}\n`, 'utf8');
-  return report.releaseProof ? 0 : 1;
+  return report.status === 'passed' ? 0 : 1;
 }
 
 if (require.main === module) {
