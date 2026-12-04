@@ -15,20 +15,6 @@ if (process.platform !== 'darwin') {
 }
 
 const repositoryRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
-const libmpvPreparation = spawnSync(process.execPath, [
-  path.join(repositoryRoot, 'scripts/mac-libmpv-prepare.js'),
-], {
-  cwd: repositoryRoot,
-  stdio: 'inherit',
-  shell: false,
-});
-if (libmpvPreparation.error) {
-  console.error(`Failed to prepare universal libmpv framework: ${libmpvPreparation.error.message}`);
-  process.exit(1);
-}
-if ((libmpvPreparation.status ?? 1) !== 0) {
-  process.exit(libmpvPreparation.status ?? 1);
-}
 
 loadLocalDotEnv();
 
@@ -61,6 +47,23 @@ if (effectiveDeveloperDir) {
   console.log(`Using DEVELOPER_DIR=${effectiveDeveloperDir} (source: ${sourceLabel}).`);
 } else {
   console.log('Using active xcode-select developer directory.');
+}
+
+// After DEVELOPER_DIR is resolved: preparation runs xcodebuild -create-xcframework.
+const libmpvPreparation = spawnSync(process.execPath, [
+  path.join(repositoryRoot, 'scripts/mac-libmpv-prepare.js'),
+], {
+  cwd: repositoryRoot,
+  env,
+  stdio: 'inherit',
+  shell: false,
+});
+if (libmpvPreparation.error) {
+  console.error(`Failed to prepare universal libmpv framework: ${libmpvPreparation.error.message}`);
+  process.exit(1);
+}
+if ((libmpvPreparation.status ?? 1) !== 0) {
+  process.exit(libmpvPreparation.status ?? 1);
 }
 
 const teamId = (env.APPLE_TEAM_ID ?? '').trim();
