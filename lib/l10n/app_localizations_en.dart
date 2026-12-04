@@ -142,7 +142,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get missingLibmpvBody =>
-      'Dacx needs libmpv. Official AppImage, tar, and Flatpak builds bundle it — this screen means that copy is missing or unloadable. For deb/rpm or a source build, install your distro package (Debian/Ubuntu: libmpv2, Fedora: mpv-libs, Arch: mpv) and launch again.';
+      'Dacx needs libmpv. Official Linux builds bundle the pinned library; this copy is missing or unloadable. Older DEB/RPM installs without a bundled copy may need your distro package (Debian/Ubuntu: libmpv2, Fedora: mpv-libs, Arch: mpv); install it and launch again.';
 
   @override
   String get missingLibmpvQuit => 'Quit';
@@ -575,7 +575,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get linuxUpdateGuidanceDebRpm =>
-      'Install the new package (.deb / .rpm) from the release page.';
+      'This legacy DEB/RPM package is no longer published. Remove it with your distro package manager, then install the AppImage or Flatpak from the release page.';
 
   @override
   String get linuxUpdateGuidancePortable =>

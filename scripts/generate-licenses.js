@@ -6,15 +6,14 @@
  * Usage: node scripts/generate-licenses.js
  * Output: build/licenses.json
  *
- * Reads `flutter pub deps --json`, resolves each package's LICENSE file
- * from the pub cache, and writes a JSON array.
+ * Reads the resolved Dart package graph and package locations, resolves each
+ * package's LICENSE file from its installed root, and writes a JSON array.
  */
 
 import fs from "fs";
 import path from "path";
 import os from "os";
-import { execSync } from "child_process";
-import { fileURLToPath } from "url";
+import { fileURLToPath, pathToFileURL } from "url";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -28,39 +27,98 @@ function getPubCacheDir() {
   return path.join(os.homedir(), ".pub-cache");
 }
 
-// ── Get dependency list ──────────────────────────────────────
+// ── Get resolved dependency metadata ─────────────────────────
 
 function getDependencies() {
-  // flutter pub deps --json gives structured output
-  const raw = execSync("fvm flutter pub deps --style=list", {
-    cwd: root,
-    encoding: "utf-8",
-    stdio: ["pipe", "pipe", "pipe"],
-  });
-
-  // Parse "- <package> <version>" lines
-  const deps = [];
-  for (const line of raw.split("\n")) {
-    const match = line.match(/^- (\S+) (\S+)/);
-    if (match) {
-      deps.push({ name: match[1], version: match[2] });
-    }
+  const graphPath = path.join(root, ".dart_tool", "package_graph.json");
+  let graph;
+  try {
+    graph = JSON.parse(fs.readFileSync(graphPath, "utf-8"));
+  } catch (error) {
+    throw new Error(
+      `Cannot read resolved package graph at ${graphPath}; run fvm flutter pub get first. ${error.message}`,
+    );
   }
-  return deps;
+
+  if (!Array.isArray(graph.packages)) {
+    throw new Error(`Invalid package graph at ${graphPath}: expected a packages array.`);
+  }
+
+  return graph.packages.map((pkg) => {
+    if (typeof pkg.name !== "string" || typeof pkg.version !== "string") {
+      throw new Error(`Invalid package entry in ${graphPath}: expected name and version strings.`);
+    }
+    return { name: pkg.name, version: pkg.version };
+  });
+}
+
+// ── Resolve installed package roots ─────────────────────────
+
+function getPackageRoots() {
+  const configPath = path.join(root, ".dart_tool", "package_config.json");
+  let config;
+  try {
+    config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+  } catch (error) {
+    throw new Error(
+      `Cannot read package locations at ${configPath}; run fvm flutter pub get first. ${error.message}`,
+    );
+  }
+
+  if (!Array.isArray(config.packages)) {
+    throw new Error(`Invalid package config at ${configPath}: expected a packages array.`);
+  }
+
+  const configUrl = pathToFileURL(configPath);
+  const roots = new Map();
+  for (const pkg of config.packages) {
+    if (typeof pkg.name !== "string" || typeof pkg.rootUri !== "string") {
+      throw new Error(`Invalid package entry in ${configPath}: expected name and rootUri strings.`);
+    }
+    if (roots.has(pkg.name)) {
+      throw new Error(`Duplicate package location for ${pkg.name} in ${configPath}.`);
+    }
+
+    let rootUrl;
+    try {
+      rootUrl = new URL(pkg.rootUri, configUrl);
+    } catch (error) {
+      throw new Error(`Invalid rootUri for ${pkg.name} in ${configPath}: ${error.message}`);
+    }
+    if (rootUrl.protocol !== "file:") {
+      throw new Error(`Unsupported rootUri protocol for ${pkg.name}: ${rootUrl.protocol}`);
+    }
+    roots.set(pkg.name, fileURLToPath(rootUrl));
+  }
+  return roots;
 }
 
 // ── Find LICENSE file for a package ──────────────────────────
 
-function findLicenseText(name, version, pubCache) {
+function findLicenseText(name, version, packageRoots, pubCache) {
+  // package_config.json is authoritative for path dependencies and also
+  // handles hosted packages whose cache location differs from the default.
+  const candidates = ["LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "COPYING"];
+  const packageRoot = packageRoots.get(name);
+  if (packageRoot) {
+    for (const candidate of candidates) {
+      const filePath = path.join(packageRoot, candidate);
+      if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
+        return fs.readFileSync(filePath, "utf-8").trim();
+      }
+    }
+    // Do not accidentally report a stale hosted cache license for a local
+    // package with the same name and version.
+    return null;
+  }
+
   const hostedDir = path.join(pubCache, "hosted", "pub.dev");
   const pkgDir = path.join(hostedDir, `${name}-${version}`);
 
   // Try common license filenames
-  const candidates = ["LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "COPYING"];
-
   for (const candidate of candidates) {
     const filePath = path.join(pkgDir, candidate);
-    if (fs.existsSync(filePath)) {
+    if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
       return fs.readFileSync(filePath, "utf-8").trim();
     }
   }
@@ -70,7 +128,7 @@ function findLicenseText(name, version, pubCache) {
   if (fs.existsSync(altDir)) {
     for (const candidate of candidates) {
       const filePath = path.join(altDir, candidate);
-      if (fs.existsSync(filePath)) {
+      if (fs.existsSync(filePath) && fs.statSync(filePath).isFile()) {
         return fs.readFileSync(filePath, "utf-8").trim();
       }
     }
@@ -124,7 +182,7 @@ function writeThirdPartyNotices(licenses, outDir) {
     if (entry.text) {
       lines.push(entry.text);
     } else {
-      lines.push("(License text not found in pub cache.)");
+      lines.push("(License text not found in the resolved package or pub cache.)");
     }
     lines.push("");
   }
@@ -142,6 +200,7 @@ function main() {
   const pubCache = getPubCacheDir();
   console.log(`Pub cache: ${pubCache}`);
 
+  const packageRoots = getPackageRoots();
   const deps = getDependencies();
   console.log(`Found ${deps.length} dependencies.\n`);
 
@@ -172,7 +231,7 @@ function main() {
       continue;
     }
 
-    const text = findLicenseText(name, version, pubCache);
+    const text = findLicenseText(name, version, packageRoots, pubCache);
     const type = detectLicenseType(text);
 
     if (text) {

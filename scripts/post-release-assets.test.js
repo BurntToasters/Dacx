@@ -105,6 +105,36 @@ test("mirrors, verifies, and removes conflicting destination artifacts", () => {
   );
 });
 
+test("retired DEB/RPM files and signatures are removed from staging and mirror paths", () => {
+  const root = makeTemporaryDirectory();
+  const releaseDir = path.join(root, "release");
+  const destination = path.join(root, "mirror");
+  fs.mkdirSync(releaseDir);
+  fs.mkdirSync(destination);
+  fs.writeFileSync(path.join(releaseDir, "Dacx-Windows-x64.msi"), "installer");
+  for (const name of [
+    "Dacx-Linux-amd64.deb",
+    "Dacx-Linux-amd64.deb.asc",
+    "Dacx-Linux-x86_64.rpm",
+    "Dacx-Linux-x86_64.rpm.asc",
+  ]) {
+    fs.writeFileSync(path.join(releaseDir, name), "retired");
+  }
+  fs.writeFileSync(path.join(destination, "old-Dacx.deb"), "stale");
+  fs.writeFileSync(path.join(destination, "old-Dacx.rpm"), "stale");
+
+  const result = run({
+    releaseDir,
+    env: { AFTER_PACK_LOC: destination },
+    version: STABLE_VERSION,
+  });
+
+  assert.equal(result.mirrored, true);
+  assert.equal(result.copiedEntries, 1);
+  assert.deepEqual(fs.readdirSync(releaseDir), ["Dacx-Windows-x64.msi"]);
+  assert.deepEqual(fs.readdirSync(destination), ["Dacx-Windows-x64.msi"]);
+});
+
 test("fails instead of claiming success when release directory is missing", () => {
   const root = makeTemporaryDirectory();
   assert.throws(

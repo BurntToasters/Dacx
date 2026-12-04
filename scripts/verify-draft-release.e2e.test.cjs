@@ -16,8 +16,6 @@ const primary = [
   'Dacx-Linux-x86_64.AppImage',
   'Dacx-Linux-x86_64.flatpak',
   'Dacx-Linux-x86_64.tar.gz',
-  'Dacx-Linux-amd64.deb',
-  'Dacx-Linux-x86_64.rpm',
 ];
 const signable = primary;
 const checksums = [
@@ -32,8 +30,6 @@ const proofAssets = {
   linux: 'Dacx-Linux-x86_64.AppImage',
   'linux-flatpak': 'Dacx-Linux-x86_64.flatpak',
   'linux-tar': 'Dacx-Linux-x86_64.tar.gz',
-  'linux-deb': 'Dacx-Linux-amd64.deb',
-  'linux-rpm': 'Dacx-Linux-x86_64.rpm',
 };
 const HAS_GPG = spawnSync('gpg', ['--version'], { stdio: 'ignore' }).status === 0;
 
@@ -92,7 +88,7 @@ function createFixture(base) {
     fs.writeFileSync(
       path.join(proof, `${name}.json`),
       JSON.stringify({
-        schema: 'dacx.e2e.package.v2',
+        schema: 'dacx.e2e.package.v3',
         status: 'passed',
         releaseProof: true,
         synthetic: true,
@@ -123,10 +119,43 @@ function createFixture(base) {
             status: 'passed',
             process: { status: 'passed' },
             playback: {
+              schema: 'dacx.e2e.desktop-playback.v2',
               status: 'passed',
+              releaseProof: true,
+              version,
+              versionMatches: true,
+              fixtureMatch: true,
+              subtitleFixtureMatch: true,
+              durationMs: 6000,
+              runId: `fixture-${name}`,
               platform,
               nativeLibraries: {
-                status: 'passed', ffmpegVersion: '7.1.1', mpvVersion: 'mpv 0.39.0',
+                status: 'passed',
+                ffmpegVersion: 'n9.0.2',
+                mpvVersion: 'mpv v0.42.0',
+                executablePath: {
+                  windows: 'C:\\Dacx\\dacx.exe',
+                  macos: '/Dacx.app/Contents/MacOS/dacx',
+                  linux: '/Dacx/dacx',
+                }[platform],
+                loadedLibraryPath: {
+                  windows: 'C:\\Dacx\\libmpv-2.dll',
+                  macos: '/Dacx.app/Contents/Frameworks/Mpv.framework/Mpv',
+                  linux: '/Dacx/lib/libmpv.so.2',
+                }[platform],
+                librarySha256: 'a'.repeat(64),
+                libraryBytes: 4096,
+                pathStatus: 'passed',
+                architectures: platform === 'macos' ? ['arm64', 'x86_64'] : undefined,
+                architectureCheck: platform === 'macos' ? { status: 'passed' } : undefined,
+              },
+              videoFrame: {
+                status: 'passed', sha256: 'b'.repeat(64), bytes: 1024, width: 64, height: 48,
+              },
+              seek: { status: 'passed', requestedPositionMs: 1000, actualPositionMs: 1000 },
+              subtitles: {
+                status: 'passed', active: true, text: 'Dacx release smoke fixture',
+                fixtureMatch: true,
               },
             },
           },
@@ -180,7 +209,7 @@ test('draft verifier audits complete local release and emits repeatable report',
   assert.match(parsed.log, /Dacx-Windows-x64\.msi/);
 });
 
-test('draft verifier accepts the current package proof v2 schema', () => {
+test('draft verifier accepts the current package proof v3 schema', () => {
   const base = fixtureRoot();
   const { release, proof, manifestPublicKey } = createFixture(base);
   const report = path.join(base, 'report.json');
@@ -196,10 +225,109 @@ test('draft verifier accepts the current package proof v2 schema', () => {
   assert.equal(JSON.parse(fs.readFileSync(report, 'utf8')).releaseProof, false);
 });
 
+test('1.1.0 retirement rejects stale DEB/RPM assets and proofs with repeatable evidence', (t) => {
+  const evidencePath = path.join(
+    root,
+    'test-results',
+    'e2e',
+    'release-retirement',
+    `deb-rpm-retirement-${version}.json`,
+  );
+  const evidence = {
+    schema: 'dacx.release-retirement.e2e.v1',
+    version,
+    status: 'running',
+    cases: [],
+  };
+  fs.mkdirSync(path.dirname(evidencePath), { recursive: true });
+  const writeEvidence = () => fs.writeFileSync(evidencePath, `${JSON.stringify(evidence, null, 2)}\n`);
+  writeEvidence();
+
+  function verify(fixture, { remote = false } = {}) {
+    const reportPath = path.join(path.dirname(fixture.remoteAssetsPath), 'retirement-report.json');
+    const args = [
+      '--local', fixture.release,
+      '--proof-dir', fixture.proof,
+      '--report', reportPath,
+      '--manifest-public-key', fixture.manifestPublicKey,
+      '--inspect',
+    ];
+    if (remote) args.push('--remote', '--remote-assets-file', fixture.remoteAssetsPath);
+    const result = run(args);
+    return { result, report: JSON.parse(fs.readFileSync(reportPath, 'utf8')) };
+  }
+
+  const validFixture = createFixture(fixtureRoot());
+  const valid = verify(validFixture, { remote: true });
+  assert.equal(valid.result.status, 0, valid.result.stderr || valid.result.stdout);
+  assert.equal(
+    valid.report.primaryAssets.required.filter((name) => primary.includes(name)).length,
+    6,
+  );
+  assert.deepEqual(valid.report.remote.unexpected, []);
+  evidence.cases.push({ name: 'six-supported-artifacts-pass', status: 'passed' });
+  writeEvidence();
+
+  const staleRemoteFixture = createFixture(fixtureRoot());
+  const remoteAssets = JSON.parse(fs.readFileSync(staleRemoteFixture.remoteAssetsPath, 'utf8'));
+  for (const name of ['Dacx-Linux-amd64.deb', 'Dacx-Linux-x86_64.rpm']) {
+    remoteAssets.push({ name, size: 1, digest: `sha256:${'0'.repeat(64)}` });
+  }
+  fs.writeFileSync(staleRemoteFixture.remoteAssetsPath, `${JSON.stringify(remoteAssets, null, 2)}\n`);
+  const staleRemote = verify(staleRemoteFixture, { remote: true });
+  assert.notEqual(staleRemote.result.status, 0, 'remote DEB/RPM assets must fail verification');
+  assert.deepEqual(staleRemote.report.remote.unexpected.sort(), [
+    'Dacx-Linux-amd64.deb',
+    'Dacx-Linux-x86_64.rpm',
+  ]);
+  evidence.cases.push({
+    name: 'remote-retired-formats-rejected',
+    status: 'passed',
+    unexpected: staleRemote.report.remote.unexpected,
+  });
+  writeEvidence();
+
+  const staleLocalFixture = createFixture(fixtureRoot());
+  for (const name of ['Dacx-Linux-amd64.deb', 'Dacx-Linux-x86_64.rpm']) {
+    fs.writeFileSync(path.join(staleLocalFixture.release, name), 'retired artifact');
+  }
+  const staleLocal = verify(staleLocalFixture);
+  assert.notEqual(staleLocal.result.status, 0, 'stale local DEB/RPM files must fail verification');
+  assert.ok(staleLocal.report.primaryAssets.unrecognizedArtifacts.includes('Dacx-Linux-amd64.deb'));
+  assert.ok(staleLocal.report.primaryAssets.unrecognizedArtifacts.includes('Dacx-Linux-x86_64.rpm'));
+  evidence.cases.push({
+    name: 'local-retired-formats-rejected',
+    status: 'passed',
+    unrecognized: staleLocal.report.primaryAssets.unrecognizedArtifacts,
+  });
+  writeEvidence();
+
+  const legacyProofFixture = createFixture(fixtureRoot());
+  fs.writeFileSync(path.join(legacyProofFixture.proof, 'linux-deb.json'), JSON.stringify({
+    schema: 'dacx.e2e.package.v2',
+    status: 'passed',
+    releaseProof: true,
+    version,
+    platform: 'linux',
+    artifact: { name: 'Dacx-Linux-amd64.deb', sha256: 'a'.repeat(64) },
+  }));
+  const legacyProof = verify(legacyProofFixture);
+  assert.notEqual(legacyProof.result.status, 0, 'retired-format proof reports must fail verification');
+  assert.match(legacyProof.report.platformProof.failures.join('\n'), /unrecognized package proof artifact/);
+  evidence.cases.push({ name: 'retired-format-proof-rejected', status: 'passed' });
+
+  evidence.status = 'passed';
+  writeEvidence();
+  assert.equal(evidence.cases.length, 4);
+  assert.equal(evidence.cases.every((entry) => entry.status === 'passed'), true);
+  assert.ok(fs.existsSync(evidencePath));
+  t.diagnostic(`DEB/RPM retirement E2E evidence: ${evidencePath}`);
+});
+
 // CLI-only regression inventory (written before verifier changes):
 // - local success must not certify missing GPG, remote, or pinned-key checks;
 // - offline remote inventories and alternate keys must never certify publication;
-// - all eight shipped formats need byte-bound proof, not one report per OS;
+// - all six shipped formats need byte-bound proof, not one report per OS;
 // - playback receipts must not be mistaken for Linux package reports;
 // - successful and failed default-path runs must use the candidate version;
 // - a signing subkey must bind to the expected primary fingerprint.
@@ -255,6 +383,26 @@ test('draft verifier discovers per-format reports and ignores playback receipts'
   assert.deepEqual(parsed.platformProof.failures, []);
 });
 
+test('every one of the six artifact proofs rejects stale native playback evidence', () => {
+  for (const [name, artifact] of Object.entries(proofAssets)) {
+    const base = fixtureRoot();
+    const { release, proof, manifestPublicKey } = createFixture(base);
+    const proofPath = path.join(proof, `${name}.json`);
+    const proofData = JSON.parse(fs.readFileSync(proofPath, 'utf8'));
+    proofData.checks.launch.playback.nativeLibraries.ffmpegVersion = 'n7.1.1';
+    fs.writeFileSync(proofPath, JSON.stringify(proofData));
+    const reportPath = path.join(base, 'report.json');
+    const result = run([
+      '--local', release, '--proof-dir', proof, '--report', reportPath,
+      '--manifest-public-key', manifestPublicKey,
+    ]);
+    assert.notEqual(result.status, 0, `${artifact} accepted stale playback proof`);
+    const report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+    assert.equal(report.platformProof.passed, false, `${artifact}`);
+    assert.ok(report.platformProof.failures.some((failure) => failure.includes(`${name}.json`)));
+  }
+});
+
 test('draft verifier rejects stale Flatpak app-ID-only or mismatched commit/ref proof', () => {
   // A status-only legacy binding, missing/malformed metadata commit, mismatched
   // artifact/installed commits, and an unrelated installed ref must all fail.
@@ -285,38 +433,48 @@ test('draft verifier rejects stale Flatpak app-ID-only or mismatched commit/ref 
   }
 });
 
-// Before verifier changes: independently reject unchanged-schema legacy evidence,
-// pass-only native status, stale bundled decoders, malformed versions, missing
-// Linux distro versions, and receipt/package platform mismatches.
-test('draft CLI independently validates synthetic native-library proof evidence', async (t) => {
+// Before verifier changes: reject package-v2 and playback-v1 reports, old or
+// mismatched pins, paths outside the artifact, missing video frames, ineffective
+// seeks, inactive subtitles, and platform-specific version spoofing.
+test('draft CLI independently validates pinned video playback for all six formats', async (t) => {
   const artifactDir = path.join(root, 'test-results', 'e2e', 'platform-release-smoke');
   fs.mkdirSync(artifactDir, { recursive: true });
-  const summaryPath = path.join(artifactDir, 'native-library-verifier.json');
+  const summaryPath = path.join(artifactDir, 'native-video-verifier.json');
   const summary = {
-    schema: 'dacx.e2e.native-library-verifier.v1', synthetic: true,
+    schema: 'dacx.e2e.native-video-verifier.v2', synthetic: true,
     command: 'node --test scripts/verify-draft-release.e2e.test.cjs',
     status: 'running', cases: [],
   };
   const scenarios = [
-    { name: 'legacy-no-evidence', proofName: 'macos', missingEvidence: true },
-    { name: 'pass-only', proofName: 'windows', ffmpegVersion: null },
-    { name: 'false-passed-mac-6', proofName: 'macos', ffmpegVersion: '6.0' },
-    { name: 'false-passed-win-6', proofName: 'windows', ffmpegVersion: '6.0' },
-    { name: 'below-minor-minimum', proofName: 'windows', ffmpegVersion: '7.0.2' },
-    { name: 'below-git-minimum', proofName: 'macos', ffmpegVersion: 'N-117621-gabc123' },
-    { name: 'linux-empty-version', proofName: 'linux', ffmpegVersion: '' },
-    { name: 'linux-whitespace-version', proofName: 'linux', ffmpegVersion: ' \n ' },
-    { name: 'malformed-release', proofName: 'macos', ffmpegVersion: '7.1garbage' },
-    { name: 'malformed-git', proofName: 'windows', ffmpegVersion: 'N-117622-gxyz' },
-    { name: 'numeric-version', proofName: 'windows', ffmpegVersion: 7.1 },
-    { name: 'failed-native-status', proofName: 'windows', ffmpegVersion: '7.1.1', nativeStatus: 'failed' },
-    { name: 'missing-platform', proofName: 'windows', ffmpegVersion: '7.1.1', receiptPlatform: null },
-    { name: 'wrong-platform', proofName: 'macos', ffmpegVersion: '6.0', receiptPlatform: 'linux' },
-    { name: 'valid-mac-minimum', proofName: 'macos', ffmpegVersion: '7.1', passed: true },
-    { name: 'valid-win-newer', proofName: 'windows', ffmpegVersion: '8.0.1-full_build', passed: true },
-    { name: 'valid-mac-git-minimum', proofName: 'macos', ffmpegVersion: 'N-117622-gabc123', passed: true },
-    { name: 'valid-win-git-newer', proofName: 'windows', ffmpegVersion: 'N-120000-g123abc', passed: true },
-    { name: 'valid-linux-distro', proofName: 'linux', ffmpegVersion: '4.4.2-0ubuntu0.22.04.1', passed: true },
+    { name: 'legacy-package-v2', proofName: 'windows', schema: 'dacx.e2e.package.v2' },
+    { name: 'legacy-playback-v1', proofName: 'macos', playbackSchema: 'dacx.e2e.desktop-playback.v1' },
+    { name: 'missing-native-evidence', proofName: 'linux', missingEvidence: true },
+    { name: 'old-ffmpeg', proofName: 'macos', ffmpegVersion: 'n6.0' },
+    { name: 'old-mpv', proofName: 'windows', mpvVersion: 'mpv v0.39.0' },
+    { name: 'actual-builder-log-linux', proofName: 'linux', mpvVersion: 'mpv v0.42.0', passed: true },
+    { name: 'actual-builder-log-windows', proofName: 'windows', mpvVersion: 'mpv v0.42.0', passed: true },
+    { name: 'actual-builder-log-macos-dirty', proofName: 'macos', ffmpegVersion: 'n9.0.2-dirty', mpvVersion: 'mpv v0.42.0-dirty', passed: true },
+    { name: 'mpv-version-missing-v', proofName: 'linux', mpvVersion: 'mpv 0.42.0' },
+    { name: 'mpv-dirty-on-windows', proofName: 'windows', mpvVersion: 'mpv v0.42.0-dirty' },
+    { name: 'mpv-malformed-dirty-suffix', proofName: 'macos', mpvVersion: 'mpv v0.42.0-dirty-extra' },
+    { name: 'malformed-ffmpeg', proofName: 'linux', ffmpegVersion: 'n9.0.2garbage' },
+    { name: 'failed-native-status', proofName: 'windows', nativeStatus: 'failed' },
+    { name: 'missing-platform', proofName: 'windows', receiptPlatform: null },
+    { name: 'wrong-platform', proofName: 'macos', receiptPlatform: 'linux' },
+    { name: 'outside-package-library', proofName: 'linux', loadedLibraryPath: '/usr/lib/libmpv.so.2' },
+    { name: 'missing-path-status', proofName: 'windows', pathStatus: null },
+    { name: 'missing-library-hash', proofName: 'linux', librarySha256: null },
+    { name: 'missing-library-size', proofName: 'macos', libraryBytes: 0 },
+    { name: 'missing-rendered-frame', proofName: 'linux', videoFrame: null },
+    { name: 'empty-rendered-frame', proofName: 'windows', videoFrame: { width: 0 } },
+    { name: 'missing-seek', proofName: 'macos', seek: null },
+    { name: 'seek-does-not-advance', proofName: 'linux', seek: { actualPositionMs: 0 } },
+    { name: 'missing-subtitles', proofName: 'windows', subtitles: null },
+    { name: 'subtitle-not-active', proofName: 'macos', subtitles: { active: false } },
+    { name: 'wrong-mac-slices', proofName: 'macos', architectures: ['arm64'] },
+    { name: 'valid-mac-dirty', proofName: 'macos', ffmpegVersion: 'n9.0.2-dirty', mpvVersion: 'mpv v0.42.0-dirty', passed: true },
+    { name: 'valid-win-pinned', proofName: 'windows', passed: true },
+    { name: 'valid-linux-pinned', proofName: 'linux', passed: true },
   ];
   for (const scenario of scenarios) {
     await t.test(scenario.name, () => {
@@ -326,9 +484,29 @@ test('draft CLI independently validates synthetic native-library proof evidence'
       const proofData = JSON.parse(fs.readFileSync(proofPath, 'utf8'));
       const playback = proofData.checks.launch.playback;
       if (scenario.missingEvidence) delete playback.nativeLibraries;
-      else Object.assign(playback.nativeLibraries, {
-        status: scenario.nativeStatus ?? 'passed', ffmpegVersion: scenario.ffmpegVersion,
-      });
+      if (scenario.schema) proofData.schema = scenario.schema;
+      if (scenario.playbackSchema) playback.schema = scenario.playbackSchema;
+      if (scenario.nativeStatus) playback.nativeLibraries.status = scenario.nativeStatus;
+      if (scenario.ffmpegVersion !== undefined) playback.nativeLibraries.ffmpegVersion = scenario.ffmpegVersion;
+      if (scenario.mpvVersion !== undefined) playback.nativeLibraries.mpvVersion = scenario.mpvVersion;
+      if (scenario.loadedLibraryPath !== undefined) playback.nativeLibraries.loadedLibraryPath = scenario.loadedLibraryPath;
+      if (scenario.pathStatus !== undefined) playback.nativeLibraries.pathStatus = scenario.pathStatus;
+      if (scenario.librarySha256 !== undefined) playback.nativeLibraries.librarySha256 = scenario.librarySha256;
+      if (scenario.libraryBytes !== undefined) playback.nativeLibraries.libraryBytes = scenario.libraryBytes;
+      if (scenario.architectures !== undefined) playback.nativeLibraries.architectures = scenario.architectures;
+      if (scenario.videoFrame !== undefined) {
+        playback.videoFrame = scenario.videoFrame === null
+          ? null
+          : { ...playback.videoFrame, ...scenario.videoFrame };
+      }
+      if (scenario.seek !== undefined) {
+        playback.seek = scenario.seek === null ? null : { ...playback.seek, ...scenario.seek };
+      }
+      if (scenario.subtitles !== undefined) {
+        playback.subtitles = scenario.subtitles === null
+          ? null
+          : { ...playback.subtitles, ...scenario.subtitles };
+      }
       if ('receiptPlatform' in scenario) playback.platform = scenario.receiptPlatform;
       fs.writeFileSync(proofPath, JSON.stringify(proofData));
       const reportPath = path.join(base, 'report.json');
@@ -346,21 +524,28 @@ test('draft CLI independently validates synthetic native-library proof evidence'
       assert.equal(report.platformProof.passed, scenario.passed === true, JSON.stringify(report.platformProof));
       assert.equal(result.status === 0, scenario.passed === true, result.stderr || result.stdout);
       assert.equal(report.releaseProof, false, 'synthetic fixtures cannot certify publication');
-      if (!scenario.passed) assert.match(report.platformProof.failures.join('\n'), /nativeLibraries|playback.platform/);
+      if (!scenario.passed) assert.match(
+        report.platformProof.failures.join('\n'),
+        /nativeLibraries|playback.platform|videoFrame|seek|subtitle|schema|macOS native library/,
+      );
       entry.status = 'passed';
       fs.writeFileSync(summaryPath, `${JSON.stringify(summary, null, 2)}\n`);
     });
   }
   summary.status = summary.cases.every((entry) => entry.status === 'passed') ? 'passed' : 'failed';
   fs.writeFileSync(summaryPath, `${JSON.stringify(summary, null, 2)}\n`);
-  t.diagnostic(`Synthetic verifier native-library evidence: ${summaryPath}`);
+  t.diagnostic(`Synthetic verifier native-video evidence: ${summaryPath}`);
 });
 
 function fixtureVerifier(base, manifestPublicKey) {
   const repo = path.join(base, 'verifier-repo');
   fs.mkdirSync(path.join(repo, 'scripts'), { recursive: true });
   fs.mkdirSync(path.join(repo, 'lib', 'services'), { recursive: true });
-  for (const file of ['verify-draft-release.cjs', 'github-cli.cjs']) {
+  for (const file of [
+    'verify-draft-release.cjs',
+    'github-cli.cjs',
+    'native-release-proof.cjs',
+  ]) {
     fs.copyFileSync(path.join(root, 'scripts', file), path.join(repo, 'scripts', file));
   }
   fs.writeFileSync(path.join(repo, 'package.json'), JSON.stringify({ version }));
@@ -418,7 +603,7 @@ test('draft verifier rejects legacy package proof schemas', () => {
   assert.notEqual(result.status, 0);
   assert.match(
     JSON.parse(fs.readFileSync(report, 'utf8')).platformProof.failures.join('\n'),
-    /schema must be dacx\.e2e\.package\.v2/,
+    /schema must be dacx\.e2e\.package\.v3/,
   );
 });
 

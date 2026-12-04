@@ -67,6 +67,11 @@ set(CMAKE_DISABLE_FIND_PACKAGE_JNI ON)
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# The media_kit_video native target compiles against libmpv's flat Windows
+# headers and links its import library from CMAKE_BINARY_DIR/libmpv. The local
+# provider owns both that tree and the separate ANGLE extraction target.
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/dacx-windows-plugin-dependencies.cmake")
+
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can

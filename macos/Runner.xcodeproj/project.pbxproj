@@ -257,6 +257,7 @@
 			buildConfigurationList = 33CC10FB2044A3C60003C045 /* Build configuration list for PBXNativeTarget "Runner" */;
 			buildPhases = (
 				027BC1D6802B1D7F9098BF45 /* [CP] Check Pods Manifest.lock */,
+				DA03C101000000000000A001 /* Verify prepared libmpv framework */,
 				DA02C1C0030000000000B001 /* Generate document icons */,
 				33CC10E92044A3C60003C045 /* Sources */,
 				33CC10EA2044A3C60003C045 /* Frameworks */,
@@ -264,6 +265,7 @@
 				33CC110E2044A8840003C045 /* Bundle Framework */,
 				3399D490228B24CF009A79C7 /* ShellScript */,
 				00AD173E2A4EC6247F000CF0 /* [CP] Embed Pods Frameworks */,
+				DA03C102000000000000A001 /* Verify embedded libmpv framework */,
 			);
 			buildRules = (
 			);
@@ -350,6 +352,51 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		DA03C101000000000000A001 /* Verify prepared libmpv framework */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/../.libmpv",
+				"$(SRCROOT)/../scripts/get-libmpv.js",
+				"$(SRCROOT)/../scripts/mac-libmpv-framework.js",
+				"$(SRCROOT)/../scripts/mac-libmpv-prepare.js",
+				"$(SRCROOT)/../libs/macos/media_kit_libs_macos_video/macos/Frameworks/Mpv.xcframework",
+			);
+			name = "Verify prepared libmpv framework";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "cd \"$SRCROOT/..\" && node scripts/mac-libmpv-prepare.js --verify\n";
+		};
+		DA03C102000000000000A001 /* Verify embedded libmpv framework */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/../.libmpv",
+				"$(SRCROOT)/../scripts/mac-libmpv-prepare.js",
+			);
+			name = "Verify embedded libmpv framework";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "cd \"$SRCROOT/..\" && node scripts/mac-libmpv-prepare.js --verify-app \"$TARGET_BUILD_DIR/$FULL_PRODUCT_NAME\" \"$CONFIGURATION\"\n";
+		};
 		DA02C1C0030000000000B001 /* Generate document icons */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;

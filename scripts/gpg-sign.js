@@ -39,25 +39,22 @@ const rx = (r) => (n) => r.test(n);
 const isChecksumTextName = rx(/^SHA256SUMS(?:-[a-z0-9_]+(?:-[a-z0-9_]+)?)?\.txt$/i);
 const isUpdateManifestName = rx(/^Dacx-update-manifest-[A-Za-z0-9_-]+\.json$/);
 const isUpdateManifestSigName = rx(/^Dacx-update-manifest-[A-Za-z0-9_-]+\.json\.sig$/);
+const isRetiredLinuxPackageArtifact = rx(/\.(?:deb|rpm)(?:\.(?:asc|sig|sha256))?$/i);
 
 const ARTIFACT_RULES = [
   ext(".msi"),
   ext(".dmg"),
   ext(".zip"),
-  ext(".deb"),
-  ext(".rpm"),
   ext(".flatpak"),
   rx(/\.appimage$/i),
   rx(/\.tar\.gz$/i),
-  rx(/\.(?:msi|dmg|deb|rpm|flatpak|appimage|zip)\.sig$/i),
+  rx(/\.(?:msi|dmg|flatpak|appimage|zip)\.sig$/i),
   rx(/\.tar\.gz\.sig$/i),
 ];
 
 const SIGN_RULES = [
   ext(".msi"),
   ext(".dmg"),
-  ext(".deb"),
-  ext(".rpm"),
   ext(".flatpak"),
   rx(/\.appimage$/i),
   rx(/\.zip$/i),
@@ -124,7 +121,7 @@ function cleanArtifactName(name) {
 }
 
 function shouldUploadReleaseEntry(name) {
-  return (
+  return !isRetiredLinuxPackageArtifact(name) && (
     isArtifact(name) ||
     name.endsWith(".asc") ||
     isChecksumTextName(name) ||
@@ -156,6 +153,7 @@ function clearReleaseStaging(preserveNames = new Set()) {
     }
     if (!isFile) continue;
     if (
+      isRetiredLinuxPackageArtifact(name) ||
       isArtifact(name) ||
       name.endsWith(".asc") ||
       isChecksumTextName(name) ||
@@ -164,6 +162,14 @@ function clearReleaseStaging(preserveNames = new Set()) {
     ) {
       fs.rmSync(fullPath, { force: true });
     }
+  }
+}
+
+function clearRetiredLinuxPackageArtifacts() {
+  if (!fs.existsSync(releaseDir)) return;
+  for (const name of fs.readdirSync(releaseDir)) {
+    if (!isRetiredLinuxPackageArtifact(name)) continue;
+    fs.rmSync(path.join(releaseDir, name), { recursive: true, force: true });
   }
 }
 
@@ -244,6 +250,7 @@ function normalizePreStagedArtifacts(staged) {
 
 function collectArtifacts() {
   fs.mkdirSync(releaseDir, { recursive: true });
+  clearRetiredLinuxPackageArtifacts();
 
   const discovered = SEARCH_DIRS.flatMap((d) => walk(d));
   const found = discovered.filter((filePath) =>
@@ -326,7 +333,7 @@ function classifyArtifactPlatform(name) {
   if (/macos|\.dmg$/.test(n) || (/\.zip$/i.test(n) && /mac/i.test(name))) {
     return "macOS";
   }
-  if (/linux|\.deb$|\.rpm$|\.appimage$|\.flatpak$/.test(n)) {
+  if (/linux|\.appimage$|\.flatpak$/.test(n)) {
     if (/arm64|aarch64/.test(n)) return "Linux-arm64";
     if (/amd64|x86_64|x64/.test(n)) return "Linux-x86_64";
     return "Linux-x86_64";
@@ -337,7 +344,7 @@ function classifyArtifactPlatform(name) {
 function generateChecksums(files) {
   const candidates = files.filter((f) => {
     const name = path.basename(f);
-    return !name.endsWith(".asc") && !isChecksumTextName(name);
+    return !isRetiredLinuxPackageArtifact(name) && !name.endsWith(".asc") && !isChecksumTextName(name);
   });
 
   if (candidates.length === 0) return [];

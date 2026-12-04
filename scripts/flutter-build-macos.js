@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import crossSpawn from 'cross-spawn';
 import {
   hasXcodebuildBinary,
@@ -10,6 +12,22 @@ import {
 if (process.platform !== 'darwin') {
   console.error('flutter-build-macos.js must be run on macOS.');
   process.exit(1);
+}
+
+const repositoryRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const libmpvPreparation = spawnSync(process.execPath, [
+  path.join(repositoryRoot, 'scripts/mac-libmpv-prepare.js'),
+], {
+  cwd: repositoryRoot,
+  stdio: 'inherit',
+  shell: false,
+});
+if (libmpvPreparation.error) {
+  console.error(`Failed to prepare universal libmpv framework: ${libmpvPreparation.error.message}`);
+  process.exit(1);
+}
+if ((libmpvPreparation.status ?? 1) !== 0) {
+  process.exit(libmpvPreparation.status ?? 1);
 }
 
 loadLocalDotEnv();
@@ -68,6 +86,7 @@ if (teamId) {
 const result = crossSpawn.sync('fvm', flutterArgs, {
   stdio: 'inherit',
   env,
+  cwd: repositoryRoot,
 });
 
 if (result.error) {

@@ -1,0 +1,6 @@
+{
+  "version": "9.0.2",
+  "release_tag": "libmpv-9.0.2",
+  "report_url": "https://github.com/BurntToasters/ffmpeg_osx-builder/releases/download/libmpv-9.0.2/libmpv-report.json",
+  "report_sha256": "3693b669ea5a9d8604a6aba4c895f4ab060b007249082fac9011de0648cb1cb4"
+}

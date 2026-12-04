@@ -55,7 +55,7 @@
   "settingsExperimentalStoredPrefsHint": "Stored experimental options (Linux compositor blur) turn back on when you re-enable this",
   "snackDropPathInaccessible": "Some dropped files are outside the sandbox or inaccessible",
   "missingLibmpvTitle": "Playback engine not found",
-  "missingLibmpvBody": "Dacx needs libmpv. Official AppImage, tar, and Flatpak builds bundle it — this screen means that copy is missing or unloadable. For deb/rpm or a source build, install your distro package (Debian/Ubuntu: libmpv2, Fedora: mpv-libs, Arch: mpv) and launch again.",
+  "missingLibmpvBody": "Dacx needs libmpv. Official Linux builds bundle the pinned library; this copy is missing or unloadable. Older DEB/RPM installs without a bundled copy may need your distro package (Debian/Ubuntu: libmpv2, Fedora: mpv-libs, Arch: mpv); install it and launch again.",
   "missingLibmpvQuit": "Quit",
   "osdVolume": "Volume {value}%",
   "@osdVolume": {
@@ -232,7 +232,7 @@
   "snackPlaylistExportFailed": "Could not save playlist",
   "linuxUpdateGuidanceFlatpak": "Install the new .flatpak from the release page (flatpak install --user …), or remove and reinstall the sideloaded package. Not published on Flathub.",
   "linuxUpdateGuidanceAppImage": "Recommended: manage this AppImage with AppManager (github.com/kem-a/AppManager) for desktop install + updates. Or download the new AppImage from the release page and replace this file.",
-  "linuxUpdateGuidanceDebRpm": "Install the new package (.deb / .rpm) from the release page.",
+  "linuxUpdateGuidanceDebRpm": "This legacy DEB/RPM package is no longer published. Remove it with your distro package manager, then install the AppImage or Flatpak from the release page.",
   "linuxUpdateGuidancePortable": "Download the latest Linux build from the release page and replace this install.",
   "linuxUpdateGuidanceGeneric": "Download the latest Linux build from the release page.",
   "settingsLinuxUpdateHint": "Linux self-update is not built in; use your package type’s update path.",

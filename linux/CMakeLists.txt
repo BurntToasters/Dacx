@@ -2,6 +2,16 @@
 cmake_minimum_required(VERSION 3.13)
 project(runner LANGUAGES CXX)
 
+# By default, "installing" just makes a relocatable bundle in the build
+# directory. Set this before adding Flutter or plugin subprojects: they may
+# start their own CMake projects and overwrite the initialized-to-default
+# marker. Doing it here also persists the bundle prefix if a later configure
+# step fails and Flutter retries against the same cache.
+set(BUILD_BUNDLE_DIR "${PROJECT_BINARY_DIR}/bundle")
+if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
+  set(CMAKE_INSTALL_PREFIX "${BUILD_BUNDLE_DIR}" CACHE PATH "..." FORCE)
+endif()
+
 # The name of the executable created for the application. Change this to change
 # the on-disk name of your application.
 set(BINARY_NAME "dacx")
@@ -13,8 +23,9 @@ set(APPLICATION_ID "run.rosie.dacx")
 # versions of CMake.
 cmake_policy(SET CMP0063 NEW)
 
-# Load bundled libraries from the lib/ directory relative to the binary.
-set(CMAKE_INSTALL_RPATH "$ORIGIN/lib")
+# The runner loads from its sibling lib/ directory. Plugin shared objects are
+# installed inside that directory and load their dependencies beside themselves.
+set(CMAKE_INSTALL_RPATH "$ORIGIN/lib;$ORIGIN")
 
 # Root filesystem for cross-building.
 if(FLUTTER_TARGET_PLATFORM_SYSROOT)
@@ -52,6 +63,67 @@ add_subdirectory(${FLUTTER_MANAGED_DIR})
 
 # System-level dependencies.
 find_package(PkgConfig REQUIRED)
+
+# Resolve and stage the pinned libmpv source during CMake configure so direct
+# `flutter build linux` and `flutter run -d linux` use the same verified
+# headers/library as release builds. The generated mpv.pc takes precedence
+# over distro pkg-config entries without changing GTK/GLib discovery.
+find_program(DACX_NODE_EXECUTABLE node)
+if(NOT DACX_NODE_EXECUTABLE)
+  message(FATAL_ERROR "Node.js is required to resolve Dacx's pinned Linux libmpv.")
+endif()
+set(DACX_LIBMPV_STAGE_DIR "${CMAKE_BINARY_DIR}/dacx-libmpv")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/../.libmpv"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../resources/libmpv/checksums.json"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/stage-linux-libmpv.js"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/bundle-linux-native-libs.js")
+execute_process(
+  COMMAND "${DACX_NODE_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/stage-linux-libmpv.js"
+    --destination "${DACX_LIBMPV_STAGE_DIR}"
+  RESULT_VARIABLE DACX_LIBMPV_STAGE_RESULT
+  OUTPUT_VARIABLE DACX_LIBMPV_STAGE_OUTPUT
+  ERROR_VARIABLE DACX_LIBMPV_STAGE_ERROR
+)
+if(NOT DACX_LIBMPV_STAGE_RESULT EQUAL 0)
+  message(FATAL_ERROR
+    "Unable to stage verified linux-x64 libmpv.\n"
+    "${DACX_LIBMPV_STAGE_OUTPUT}${DACX_LIBMPV_STAGE_ERROR}")
+endif()
+set(DACX_LIBMPV_PKG_CONFIG_DIR "${DACX_LIBMPV_STAGE_DIR}/lib/pkgconfig")
+if(DEFINED ENV{PKG_CONFIG_PATH} AND NOT "$ENV{PKG_CONFIG_PATH}" STREQUAL "")
+  set(ENV{PKG_CONFIG_PATH}
+    "${DACX_LIBMPV_PKG_CONFIG_DIR}:$ENV{PKG_CONFIG_PATH}")
+else()
+  set(ENV{PKG_CONFIG_PATH} "${DACX_LIBMPV_PKG_CONFIG_DIR}")
+endif()
+execute_process(
+  COMMAND "${PKG_CONFIG_EXECUTABLE}" --variable=includedir mpv
+  RESULT_VARIABLE DACX_MPV_PKG_CONFIG_RESULT
+  OUTPUT_VARIABLE DACX_MPV_INCLUDE_DIR
+  OUTPUT_STRIP_TRAILING_WHITESPACE
+)
+execute_process(
+  COMMAND "${PKG_CONFIG_EXECUTABLE}" --variable=libdir mpv
+  RESULT_VARIABLE DACX_MPV_LIBDIR_RESULT
+  OUTPUT_VARIABLE DACX_MPV_LIBRARY_DIR
+  OUTPUT_STRIP_TRAILING_WHITESPACE
+)
+# The stage script writes mpv.pc with a canonical prefix and pkg-config escapes
+# spaces, so compare canonical, unescaped paths (symlinked or spaced checkouts).
+get_filename_component(DACX_LIBMPV_STAGE_REAL_DIR "${DACX_LIBMPV_STAGE_DIR}" REALPATH)
+foreach(DACX_MPV_PKG_CONFIG_VARIABLE DACX_MPV_INCLUDE_DIR DACX_MPV_LIBRARY_DIR)
+  string(REPLACE "\\ " " " ${DACX_MPV_PKG_CONFIG_VARIABLE} "${${DACX_MPV_PKG_CONFIG_VARIABLE}}")
+  string(REPLACE "\\\\" "\\" ${DACX_MPV_PKG_CONFIG_VARIABLE} "${${DACX_MPV_PKG_CONFIG_VARIABLE}}")
+endforeach()
+if(NOT DACX_MPV_PKG_CONFIG_RESULT EQUAL 0 OR
+   NOT DACX_MPV_LIBDIR_RESULT EQUAL 0 OR
+   NOT DACX_MPV_INCLUDE_DIR STREQUAL "${DACX_LIBMPV_STAGE_REAL_DIR}/include" OR
+   NOT DACX_MPV_LIBRARY_DIR STREQUAL "${DACX_LIBMPV_STAGE_REAL_DIR}/lib")
+  message(FATAL_ERROR
+    "pkg-config did not resolve Dacx's verified libmpv stage; refusing a host libmpv fallback.")
+endif()
 pkg_check_modules(GTK REQUIRED IMPORTED_TARGET gtk+-3.0)
 
 # Application build; see runner/CMakeLists.txt.
@@ -80,13 +152,6 @@ include(flutter/generated_plugins.cmake)
 
 
 # === Installation ===
-# By default, "installing" just makes a relocatable bundle in the build
-# directory.
-set(BUILD_BUNDLE_DIR "${PROJECT_BINARY_DIR}/bundle")
-if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
-  set(CMAKE_INSTALL_PREFIX "${BUILD_BUNDLE_DIR}" CACHE PATH "..." FORCE)
-endif()
-
 # Start with a clean build bundle directory every time.
 install(CODE "
   file(REMOVE_RECURSE \"${BUILD_BUNDLE_DIR}/\")
@@ -102,6 +167,16 @@ install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}
   COMPONENT Runtime)
 
 install(FILES "${FLUTTER_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+  COMPONENT Runtime)
+
+# The runner and media_kit_video plugin were linked against this exact
+# verified source. Keep its receipt, report, headers, and legal files beside
+# the portable app so package staging can prove it did not change pins.
+install(FILES "${DACX_LIBMPV_STAGE_DIR}/lib/libmpv.so.2"
+  DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+  COMPONENT Runtime)
+install(DIRECTORY "${DACX_LIBMPV_STAGE_DIR}/share/doc/dacx/libmpv/"
+  DESTINATION "${CMAKE_INSTALL_PREFIX}/share/doc/dacx/libmpv"
   COMPONENT Runtime)
 
 foreach(bundled_library ${PLUGIN_BUNDLED_LIBRARIES})

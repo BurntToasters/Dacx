@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
 
-/// Blocking shell when libmpv cannot be loaded (Linux AppImage/Flatpak/tar).
+/// Blocking shell when libmpv cannot be loaded on Linux.
 class MissingPlaybackRuntimeApp extends StatelessWidget {
   const MissingPlaybackRuntimeApp({super.key, this.onQuit});
 

@@ -17,6 +17,12 @@ check fails closed: skipped host tools are reported as skipped, never as proof.
   DLLs, update helper, desktop metadata, licenses, or Flatpak permissions.
 - A candidate package can have the wrong version, stale hash, missing signature,
   invalid signature, or an artifact from another platform.
+- A stale DEB/RPM or its signature can leak from a previous build into checksums,
+  the GitHub draft, or a mirror after those formats are retired.
+- The draft verifier can accept a remotely uploaded DEB/RPM or require obsolete
+  Linux package proof instead of the current six-artifact matrix.
+- Linux install guidance can stop recognizing an older DEB/RPM install, or can
+  continue linking to package downloads that are no longer produced.
 - A release artifact can use a canonical unversioned filename while a harness
   incorrectly treats the filename as the version source; version proof must
   come from the required release argument plus checksum/manifest metadata.
@@ -27,8 +33,18 @@ check fails closed: skipped host tools are reported as skipped, never as proof.
   Authenticode/Ed25519 verification.
 - macOS DMG/ZIP can fail to mount, launch, pass codesign/Gatekeeper checks, or
   open a deterministic fixture.
-- Linux AppImage/Flatpak can fail to launch without host `libmpv`, expose an
-  incorrect desktop entry, or lack required D-Bus/media permissions.
+- Linux AppImage/tar/Flatpak can fail without the pinned library and dependency
+  closure, expose an incorrect desktop entry, or lack required D-Bus/media
+  permissions.
+- Linux CMake can compile against distro libmpv, package a stale build-tree
+  library, or resolve a pending/mismatched builder report without failing
+  closed. The build receipt, archive hash, runtime selection, and shipped
+  source/legal files must all refer to the current `linux-x64` pin.
+- A bundled `libmpv.so.2` can fail to load and silently fall back to a different
+  host libmpv; if the sibling bundled file exists but fails, startup must show
+  the missing-runtime screen instead of accepting a host decoder.
+- Flatpak staging can copy `libssl.so.3` or `libcrypto.so.3` over the runtime's
+  OpenSSL libraries or lose the libmpv source receipt and notices.
 - Smoke tooling can report success after a timeout, missing executable, missing
   fixture, skipped trust command, child process crash, or process-tree leak.
 - An app can write a passing receipt and immediately crash, or report a later
@@ -37,6 +53,27 @@ check fails closed: skipped host tools are reported as skipped, never as proof.
   state; process survival is not playback proof. A playback receipt must be
   produced by the env-gated probe inside the candidate app and bound to this
   run/version/fixture. Normal launches never activate the probe.
+- An older `desktop-playback.v1` or package-v2 receipt can still claim the old
+  FFmpeg floor or a pass bit without proving which native library loaded; old
+  schemas must stop certifying any of the six shipped formats.
+- A report can name a system `libmpv`, an unresolved SONAME, or a library outside
+  the extracted app/provider and still claim successful native checks. The app
+  must report the absolute loaded file, its digest, and its exact in-package
+  provider path.
+- A provider can load an older libmpv or FFmpeg while returning a successful
+  initialization. Release proof must require FFmpeg 9.0.2 and mpv
+  `mpv v0.42.0` on
+  every platform (the macOS `-dirty` suffix is allowed), including both
+  universal macOS slices.
+- An audio-only fixture or a process-level playing flag can pass without video
+  decode/rendering. Proof must capture a valid screenshot of a decoded video
+  frame from the candidate player's output.
+- A seek request can return while playback remains at the original time, and a
+  subtitle command can succeed without selecting or rendering the cue. Proof
+  must observe the post-seek time and active fixture subtitle text.
+- A screenshot can be stale, empty, corrupt, or unrelated to the candidate's
+  video fixture; its fresh PNG bytes and dimensions must be recorded and
+  checked against the playback receipt.
 - A macOS DMG can remain mounted after an extraction/copy failure if detach is
   not in a finally path; a tarball can write outside staging through traversal
   entries if archive paths are not checked before extraction.
@@ -49,9 +86,16 @@ The deterministic fixture and platform smoke harness below must emit a JSON
 report plus raw command logs under `test-results/e2e/<os>/` or
 `test-results/release-proof/<version>/`.
 
+Portable Linux native staging has its own fixture E2E. It verifies the
+`linux-x64` resolver target, installed library bytes, dependency closure,
+`$ORIGIN` RPATHs, system GTK/OpenSSL exclusions, and retained builder receipt,
+headers, and legal notices. The repeatable evidence artifact is
+`test-results/e2e/linux-portable-libmpv/portable-linux-libmpv.json` and is
+explicitly synthetic; it is not package or release proof.
+
 ## Repeatable desktop E2E commands
 
-Generate one stable WAV/SRT pair per platform runner:
+Generate the deterministic AVI/SRT video fixture and WAV audio fixture per platform runner:
 
 ```powershell
 node scripts/platform-release-smoke.js fixtures `
@@ -59,8 +103,10 @@ node scripts/platform-release-smoke.js fixtures `
   --report test-results/e2e/windows/fixture-report.json
 ```
 
-Run real-player proof on each desktop host. Set `DACX_E2E_REPORT` to a unique
-OS/version path; do not reuse another host's report.
+Run the standalone transport integration E2E on each desktop host. It is a
+real-player check, but its historical playback-v1 report is not candidate
+package proof. Set `DACX_E2E_REPORT` to a unique OS/version path; do not reuse
+another host's report.
 
 ```text
 DACX_E2E_FIXTURE=<fixture>/release-smoke.wav
@@ -68,6 +114,16 @@ DACX_E2E_VERSION=<version>
 DACX_E2E_RUN_ID=<unique-run-id>
 DACX_E2E_REPORT=test-results/e2e/<os>/desktop-playback.json
 fvm flutter test integration_test/platform_release_smoke_test.dart -d <windows|macos|linux>
+```
+
+The native libmpv contract integration test opens a deterministic video and
+subtitle, verifies the resolved app-local library and exact runtime versions,
+then checks the rendered frame, seek, and active cue. Run it with the stable
+WAV fixture required by its setup:
+
+```text
+DACX_E2E_FIXTURE=<fixture>/release-smoke.wav
+fvm flutter test integration_test/libmpv_contract_test.dart -d <windows|macos|linux>
 ```
 
 `integration_test/window_modes_e2e_test.dart` drives the real window through mini-player and fullscreen, writing `window-modes.json` beside `DACX_E2E_REPORT`.
@@ -94,7 +150,7 @@ code 2. It never produces release proof.
 node scripts/platform-release-smoke.js package --platform <win|mac|linux> \
   --artifact <release-artifact> \
   --extract \
-  --fixture <fixture>/release-smoke.wav \
+  --fixture <fixture>/release-smoke.avi \
   --expected-sha256 <64-hex-digest> \
   --signature <detached-signature> \
   --checksums <sha256sum-file> \
@@ -118,14 +174,19 @@ validation; macOS runs `codesign` and `spctl`; Linux runs GPG validation when
 `--signature` and `--checksums`, as well as the expected artifact hash and
 proof metadata. Missing host tools, missing trust inputs, or a
 process that merely survives the timeout leave report `incomplete`, not
-`passed`. Only a fresh receipt from the candidate app's env-gated probe, with
-duration, playing state, matching version/run ID/fixture, no error, and passing
-native-library evidence can complete playback proof. The package harness and
-draft verifier also validate the reported FFmpeg version; a legacy receipt
-without `checks.nativeLibraries` is not release proof.
+`passed`. Only a fresh desktop-playback-v2 receipt from the candidate app's env-gated
+probe can complete playback proof. The package harness launches the candidate
+with the AVI/SRT fixtures and writes the frame path into DACX_E2E_FRAME_SCREENSHOT.
+The receipt must bind the installed version, run ID, both fixture hashes, exact
+FFmpeg 9.0.2/mpv `mpv v0.42.0` versions, and the absolute library path, digest, and
+size inside the package. It also needs a valid PNG from the decoded video frame,
+a seek observed near one second, and the active fixture subtitle cue. macOS
+proof additionally checks both universal slices. Old package-v2 or playback-v1
+reports cannot satisfy the current package-v3 gate.
 
-For sandboxed macOS packages and Flatpak, the fixture must be readable and the
-playback receipt directory writable **inside the app sandbox**. Repository-local
+For sandboxed macOS packages and Flatpak, the AVI and SRT fixtures must be
+readable, and the playback receipt and frame screenshot paths must be writable
+**inside the app sandbox**. Repository-local
 paths are not automatically accessible. For example, place the fixture in
 Downloads/Music and the receipt in a dedicated Pictures subdirectory (these are
 already permitted by the shipped entitlements/manifest). Keep the host harness's
@@ -133,22 +194,22 @@ already permitted by the shipped entitlements/manifest). Keep the host harness's
 permissions just to get a passing smoke result.
 
 `--extract` prepares MSI administrative installs, macOS DMG/ZIP bundles, and
-Linux tarballs and debs into report-local staging. Linux AppImage launches
-directly on Linux. Flatpak requires the exact ref and candidate/installed
-commit binding below; rpm install policy stays outside the harness.
+Linux tarballs into report-local staging. Linux AppImage launches directly on
+Linux. Flatpak requires the exact ref and candidate/installed commit binding
+below.
 
-Prove all eight shipped formats before release: Windows MSI, macOS DMG and ZIP,
-and all five Linux formats below. Use the generic command separately for macOS
-DMG and ZIP; do not reuse a DMG proof for ZIP bytes. The draft verifier requires
-each format and ignores playback receipts, not missing package proof.
+Prove all six shipped formats before release: Windows MSI, macOS DMG and ZIP,
+and Linux AppImage, Flatpak, and tar.gz. Use the generic command separately for
+macOS DMG and ZIP; do not reuse a DMG proof for ZIP bytes. The draft verifier
+requires each format and ignores playback receipts, not missing package proof.
 
-Prove every Linux artifact on a Linux host before release. Generate fixtures
+Prove each Linux artifact on a Linux host before release. Generate fixtures
 first and supply a fresh candidate-app receipt on each run:
 
 ```text
 node scripts/platform-release-smoke.js package --platform linux \
   --artifact release/Dacx-Linux-x86_64.AppImage \
-  --fixture <fixture>/release-smoke.wav \
+  --fixture <fixture>/release-smoke.avi \
   --expected-sha256 <64-hex-digest> \
   --signature release/Dacx-Linux-x86_64.AppImage.asc \
   --checksums release/SHA256SUMS-Linux-x86_64.txt \
@@ -157,20 +218,9 @@ node scripts/platform-release-smoke.js package --platform linux \
   --playback-report test-results/release-proof/<version>/appimage-playback.json \
   --report test-results/release-proof/<version>/linux-appimage.json
 node scripts/platform-release-smoke.js package --platform linux \
-  --artifact release/Dacx-Linux-amd64.deb \
-  --extract \
-  --fixture <fixture>/release-smoke.wav \
-  --expected-sha256 <64-hex-digest> \
-  --signature release/Dacx-Linux-amd64.deb.asc \
-  --checksums release/SHA256SUMS-Linux-x86_64.txt \
-  --proof-metadata <release-proof.json> \
-  --version <version> \
-  --playback-report test-results/release-proof/<version>/deb-playback.json \
-  --report test-results/release-proof/<version>/linux-deb.json
-node scripts/platform-release-smoke.js package --platform linux \
   --artifact release/Dacx-Linux-x86_64.flatpak \
   --launcher flatpak --launch-arg run --launch-arg <candidate-full-ref> \
-  --fixture <sandbox-readable-fixture>/release-smoke.wav \
+  --fixture <sandbox-readable-fixture>/release-smoke.avi \
   --expected-sha256 <64-hex-digest> \
   --signature release/Dacx-Linux-x86_64.flatpak.asc \
   --checksums release/SHA256SUMS-Linux-x86_64.txt \
@@ -181,7 +231,7 @@ node scripts/platform-release-smoke.js package --platform linux \
 node scripts/platform-release-smoke.js package --platform linux \
   --artifact release/Dacx-Linux-x86_64.tar.gz \
   --extract \
-  --fixture <fixture>/release-smoke.wav \
+  --fixture <fixture>/release-smoke.avi \
   --expected-sha256 <64-hex-digest> \
   --signature release/Dacx-Linux-x86_64.tar.gz.asc \
   --checksums release/SHA256SUMS-Linux-x86_64.txt \
@@ -189,22 +239,7 @@ node scripts/platform-release-smoke.js package --platform linux \
   --version <version> \
   --playback-report test-results/release-proof/<version>/tar-playback.json \
   --report test-results/release-proof/<version>/linux-tar.json
-node scripts/platform-release-smoke.js package --platform linux \
-  --artifact release/Dacx-Linux-x86_64.rpm \
-  --executable <candidate-installed-dacx> \
-  --fixture <fixture>/release-smoke.wav \
-  --expected-sha256 <64-hex-digest> \
-  --signature release/Dacx-Linux-x86_64.rpm.asc \
-  --checksums release/SHA256SUMS-Linux-x86_64.txt \
-  --proof-metadata <release-proof.json> \
-  --version <version> \
-  --playback-report test-results/release-proof/<version>/rpm-playback.json \
-  --report test-results/release-proof/<version>/linux-rpm.json
 ```
-
-Install the candidate rpm outside the harness and record its installed executable
-SHA-256 in proof metadata (`executableSha256`); an unrelated executable is not
-package proof.
 
 For Flatpak, install the exact candidate bundle first and ensure both `flatpak`
 and `ostree` are available. Inspect the bundle in a **fresh isolated OSTree
@@ -245,7 +280,7 @@ Current dependency boundary: `dbus` remains on 0.7.15 because `desktop_drop`
 0.8.4 requires `dbus ^0.7.10`. Upgrade `dbus` only after a compatible
 `desktop_drop` release exists; do not force an override in release builds.
 
-Run on **Windows (MSI or debug)**, **macOS 15+**, and **Linux**: prefer **AppImage** (ideally via [AppManager](https://github.com/kem-a/AppManager)) plus optionally one deb/rpm. Use a short local audio file, a video file, and an `.m3u` / `.pls` with 2+ entries.
+Run on **Windows (MSI or debug)**, **macOS 15+**, and **Linux**: prefer **AppImage** (ideally via [AppManager](https://github.com/kem-a/AppManager)); include Flatpak or tar when available. Use a short local audio file, a video file, and an `.m3u` / `.pls` with 2+ entries.
 
 Tick items as you go before a stable cut. Fix failures as they surface rather than stacking features.
 
@@ -278,8 +313,11 @@ Tick items as you go before a stable cut. Fix failures as they surface rather th
 - [ ] Display does not sleep while video plays (idle inhibit); leave playing ≥1-2 min
 - [ ] Windows: Jump List recents + taskbar progress while playing
 - [ ] macOS: File menu + Dock menu New Window / Open; Open Recent → Clear Menu
-- [ ] Linux AppImage: Check for Updates mentions AppManager and/or replacing the AppImage; deb/rpm shows package guidance (not “portable”)
-- [ ] Linux AppImage/tar/Flatpak play a local file **without** installing distro libmpv. deb/rpm still need the distro package.
+- [ ] Linux AppImage: Check for Updates mentions AppManager and/or replacing the AppImage; a legacy DEB/RPM install is identified and shown migration guidance
+- [ ] Linux AppImage/tar/Flatpak play a local file **without** installing distro libmpv.
+- [ ] Linux bundle has `lib/libmpv.so.2` and matching `share/doc/dacx/libmpv/source-receipt.json`; source report, headers, and legal notices remain beside it.
+- [ ] Startup uses the sibling bundled library by absolute path; an existing but unloadable bundled file does not fall back to host SONAMEs.
+- [ ] Linux bundles leave `libssl.so.3` and `libcrypto.so.3` to the host/Freedesktop runtime.
 - [ ] Windows: second launch with no file restores the existing window (does not spawn a second instance). Open With / file argument while tray-hidden also restores and focuses.
 - [ ] macOS: Dock click restores a tray-hidden window
 - [ ] Fullscreen: chrome + cursor auto-hide; mouse/key reveals; click pauses; scroll changes volume
@@ -301,7 +339,7 @@ Tick items as you go before a stable cut. Fix failures as they surface rather th
 - [ ] Settings → Keyboard shortcuts opens the full editable F1 keybinds dialog
 - [ ] Experimental section: Linux compositor blur appears when master is on (WIP lane; expected unstable). Multi-audio mix must **not** appear.
 - [ ] Seek thumbnails toggle lives under Playback settings (not the more menu)
-- [ ] Check for Updates opens a sensible path (self-update on Win MSI / macOS Applications; Linux package guidance)
+- [ ] Check for Updates opens a sensible path (self-update on Win MSI / macOS Applications; Linux install-type guidance, including migration guidance for legacy DEB/RPM installs)
 - [ ] Windows MSI self-update burn-in: `dacx-update-helper.exe` next to `dacx.exe`; after Apply, no `.ps1` under `%LOCALAPPDATA%\Dacx\updates`; `helper.log` shows wait → sha256 → msiexec → `relaunched …\dacx.exe`; app returns like macOS update & restart
 - [ ] Windows recovery boundary: `v0.11.0` / `v0.11.1-beta.1` requires one manual `v0.11.1` MSI install; test a later in-app update from `v0.11.1`
 - [ ] Force a self-update failure: dialog retains the diagnostic error and **Download the update manually** opens the Rosie update page for stable builds or the exact GitHub prerelease page for beta builds

@@ -23,23 +23,24 @@ Run on a clean, dedicated release machine:
 npm run release:prepare
 ```
 
-The command installs locked dependencies, checks the version and notes, refreshes
-licenses, cleans release staging, and runs the full test gate. Review generated
+The command installs locked dependencies, fetches the pinned libmpv into
+`resources/libmpv/` when it is missing (`npm run libmpv:ensure`; a first fetch
+needs network access and 7-Zip, which `npm run setup:<win|mac|linux>` installs),
+checks the version and notes, refreshes licenses, cleans release staging, and
+runs the full test gate. Review generated
 license output before packaging.
 
-### macOS native decoder prerequisite — release blocker
+### Native playback contract — release gate
 
-The pinned macOS native media bundle still includes FFmpeg 6.0. The latest
-checked official bundle, v0.7.3, also contains FFmpeg 6.0; changing to that tag
-does **not** resolve the decoder audit finding. Do not publish until a patched
-official bundle or reviewed self-build is available. Record source revisions,
-build configuration, dependency versions, artifact hashes and provenance, then
-rerun macOS package/playback/signing proof. The packaged playback probe enforces
-the FFmpeg 7.1 release floor and records `checks.nativeLibraries`
-(`status`, `ffmpegVersion`, `mpvVersion`); the old macOS 6.0 bundle cannot produce
-passing release proof. Normal runtime compatibility with 6.0 is not release
-approval. This upgrade remains unresolved; see `docs/NATIVE_DEPENDENCIES.md`
-for the pinned bundle and refresh policy.
+All Windows, macOS, and Linux package proof must show FFmpeg 9.0.2 and mpv
+0.42.0 from the library loaded inside the candidate package. macOS may report the
+provider's `-dirty` suffix, and release proof must verify both arm64 and x86_64
+slices. The package probe also verifies the absolute loaded-library path, its
+digest and size, a rendered PNG video frame, a one-second seek, and the active
+fixture subtitle cue. The draft verifier rejects old package/playback schemas
+and requires this evidence for each of the six formats. See
+`docs/NATIVE_DEPENDENCIES.md` and `docs/QA.md` for provider staging and the
+repeatable E2E workflow.
 
 Build and sign on platform-specific machines:
 
@@ -61,12 +62,16 @@ test-results/release-proof/<version>/
 ```
 
 Required matrix: Windows MSI; macOS DMG **and ZIP**; Linux AppImage, Flatpak,
-tar.gz, deb **and rpm** (eight artifacts total). Reports use
-`dacx.e2e.package.v2`, contain the candidate version, platform,
-`status: "passed"` and `releaseProof: true`, and bind the artifact name/hash
-to local candidate bytes. Use distinct report names per format. Playback
+and tar.gz (six artifacts total). DEB and RPM packages are retired from 1.1.0
+onward; stale copies must not be signed, hashed, uploaded, or mirrored. Reports
+use `dacx.e2e.package.v3`, contain the candidate version and platform,
+`status: "passed"` and `releaseProof: true`, and bind artifact name/hash to
+local candidate bytes. Their nested `desktop-playback.v2` evidence must bind
+the loaded pinned library, exact FFmpeg/mpv versions, rendered frame, seek, and
+active fixture subtitle. Use distinct report names per format. Playback
 receipts may coexist in the directory; they are not package proof. See
-`docs/QA.md` for commands, including Flatpak candidate-commit binding.
+`docs/QA.md` for commands, including Flatpak candidate-commit binding. Remote
+DEB/RPM assets fail the verifier's exact asset-set check.
 Then run:
 
 ```text
@@ -75,7 +80,7 @@ npm run release:verify-draft
 
 The verifier checks the exact primary asset matrix, checksum contents, detached
 GPG signatures from the pinned `GPG_FINGERPRINT`, the pinned repository Ed25519
-Windows update keys, live GitHub draft asset bytes/digests, and all eight package
+Windows update keys, live GitHub draft asset bytes/digests, and all six package
 proof reports. It writes
 `test-results/release-proof/<version>/report.json` plus `report.json.log` and
 never publishes a release.
@@ -109,7 +114,7 @@ A skipped check permitted by `--allow-gpg-skip` is inspection only.
 `publicationBlockers` explains missing publication checks.
 
 Publish manually only when `mode: "publication"`, `status: "passed"` and
-`releaseProof: true`, the decoder prerequisite above is resolved, and the manual
+`releaseProof: true`, all six native playback proofs pass, and the manual
 checklist in `docs/QA.md` is complete. Keep the draft while fixing failures; do not replace
 assets on a published release unless the maintainer explicitly approves it.
 
@@ -121,8 +126,8 @@ assets on a published release unless the maintainer explicitly approves it.
 - `1.1.0`: publish after the final beta passes Windows, macOS, and Linux E2E,
   packaged smoke, updater, signing, and draft-verifier gates.
 
-Do not advertise an opt-in feature as stable until all shipped package formats
-have passing proof reports. Keep the default app path minimalist.
+Do not advertise an opt-in feature as stable until all six shipped artifact
+formats have passing proof reports. Keep the default app path minimalist.
 
 ## Recovery
 

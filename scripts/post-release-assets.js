@@ -13,6 +13,8 @@ const RELEASE_DIR = path.join(__dirname, "..", "release");
 const BUILD_ONLY_DIRECTORIES = [];
 const BUILD_ONLY_FILES = [];
 const CLI_FLAG = "--finalize-release-assets";
+const isRetiredLinuxPackageArtifact = (name) =>
+  /\.(?:deb|rpm)(?:\.(?:asc|sig|sha256))?$/i.test(name);
 
 function removePath(targetPath) {
   fs.rmSync(targetPath, {
@@ -30,6 +32,17 @@ function cleanReleaseArtifacts(releaseDir = RELEASE_DIR) {
 
   for (const file of BUILD_ONLY_FILES) {
     removePath(path.join(releaseDir, file));
+  }
+
+  removeRetiredLinuxPackageArtifacts(releaseDir);
+}
+
+function removeRetiredLinuxPackageArtifacts(releaseDir) {
+  if (!fs.existsSync(releaseDir)) return;
+  for (const name of fs.readdirSync(releaseDir)) {
+    if (isRetiredLinuxPackageArtifact(name)) {
+      removePath(path.join(releaseDir, name));
+    }
   }
 }
 
@@ -126,6 +139,7 @@ function copyReleaseAssets(releaseDir = RELEASE_DIR, destination) {
   }
 
   fs.mkdirSync(resolvedDestination, { recursive: true });
+  removeRetiredLinuxPackageArtifacts(resolvedReleaseDir);
   const entries = getReleaseEntries(resolvedReleaseDir);
   cleanMirrorDestination(resolvedDestination, resolvedReleaseDir);
 
@@ -150,7 +164,11 @@ function cleanMirrorDestination(destination, releaseDir) {
 
   for (const entry of destinationEntries) {
     const entryPath = path.join(destination, entry.name);
-    if (releaseEntries.has(entry.name) || isConflictArtifact(entry.name)) {
+    if (
+      releaseEntries.has(entry.name) ||
+      isRetiredLinuxPackageArtifact(entry.name) ||
+      isConflictArtifact(entry.name)
+    ) {
       removePath(entryPath);
     }
   }
@@ -258,6 +276,7 @@ export {
   isDirectExecution,
   getReleaseEntries,
   verifyCopiedPath,
+  isRetiredLinuxPackageArtifact,
   copyReleaseAssets,
   cleanMirrorDestination,
   isConflictArtifact,

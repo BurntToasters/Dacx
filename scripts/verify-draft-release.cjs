@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { githubApi } = require('./github-cli.cjs');
+const nativeReleaseProof = require('./native-release-proof.cjs');
 
 const ROOT = path.resolve(__dirname, '..');
 const PINNED_TRUST_CONFIG = path.join(ROOT, 'lib', 'services', 'update_trust_config.dart');
@@ -17,8 +18,6 @@ const PRIMARY_ASSETS = [
   'Dacx-Linux-x86_64.AppImage',
   'Dacx-Linux-x86_64.flatpak',
   'Dacx-Linux-x86_64.tar.gz',
-  'Dacx-Linux-amd64.deb',
-  'Dacx-Linux-x86_64.rpm',
 ];
 const CHECKSUM_MEMBERSHIP = {
   'SHA256SUMS-Windows-x64.txt': ['Dacx-Windows-x64.msi'],
@@ -27,13 +26,11 @@ const CHECKSUM_MEMBERSHIP = {
     'Dacx-Linux-x86_64.AppImage',
     'Dacx-Linux-x86_64.flatpak',
     'Dacx-Linux-x86_64.tar.gz',
-    'Dacx-Linux-amd64.deb',
-    'Dacx-Linux-x86_64.rpm',
   ],
 };
 const CHECKSUM_ASSETS = Object.keys(CHECKSUM_MEMBERSHIP);
 const PLATFORM_PROOFS = ['windows', 'macos', 'linux'];
-const PACKAGE_PROOF_SCHEMA = 'dacx.e2e.package.v2';
+const PACKAGE_PROOF_SCHEMA = 'dacx.e2e.package.v3';
 const PLATFORM_PROOF_ASSETS = {
   windows: ['Dacx-Windows-x64.msi'],
   macos: ['Dacx-macOS.dmg', 'Dacx-macOS.zip'],
@@ -341,23 +338,6 @@ function proofPlatform(report) {
   return null;
 }
 
-// Re-evaluate release decoder evidence instead of trusting producer pass bits.
-// This intentionally excludes the older macOS runtime-compatibility allowance.
-function acceptsReleaseFfmpeg(version, platform) {
-  if (typeof version !== 'string' || !version.trim()) return false;
-  const value = version.trim();
-  if (platform === 'linux') return true;
-  if (platform !== 'windows' && platform !== 'macos') return false;
-  const git = /^N-(\d+)-g[0-9a-f]+(?:[-+][0-9A-Za-z][0-9A-Za-z.+_-]*)?$/u.exec(value);
-  if (git) return Number.isSafeInteger(Number(git[1])) && Number(git[1]) >= 117622;
-  const release = /^n?(\d+)\.(\d+)(?:\.\d+)*(?:[-+][0-9A-Za-z][0-9A-Za-z.+_-]*)?$/u.exec(value);
-  if (!release) return false;
-  const major = Number(release[1]);
-  const minor = Number(release[2]);
-  return Number.isSafeInteger(major) && Number.isSafeInteger(minor) &&
-    (major > 7 || (major === 7 && minor >= 1));
-}
-
 function verifyProofReport(report, platform, expectedArtifact, version, localDir) {
   const failures = [];
   if (report.schema !== PACKAGE_PROOF_SCHEMA) failures.push(`schema must be ${PACKAGE_PROOF_SCHEMA}`);
@@ -413,10 +393,72 @@ function verifyProofReport(report, platform, expectedArtifact, version, localDir
   if (proofPlatform(playback || {}) !== platform) {
     failures.push(`checks.launch.playback.platform must match target ${platform}`);
   }
+  if (playback?.schema !== 'dacx.e2e.desktop-playback.v2') {
+    failures.push('checks.launch.playback.schema must be dacx.e2e.desktop-playback.v2');
+  }
+  if (playback?.releaseProof !== true) failures.push('checks.launch.playback.releaseProof must be true');
+  if (playback?.version !== version || playback?.versionMatches !== true) {
+    failures.push('checks.launch.playback must match the installed package version');
+  }
+  if (typeof playback?.runId !== 'string' || !playback.runId.trim()) {
+    failures.push('checks.launch.playback.runId must bind the active smoke run');
+  }
+  if (playback?.fixtureMatch !== true || playback?.subtitleFixtureMatch !== true) {
+    failures.push('checks.launch.playback must bind the video and subtitle fixture hashes');
+  }
   const nativeLibraries = playback?.nativeLibraries;
-  if (nativeLibraries?.status !== 'passed' ||
-      !acceptsReleaseFfmpeg(nativeLibraries?.ffmpegVersion, platform)) {
-    failures.push('checks.launch.playback.nativeLibraries must prove release-compatible FFmpeg for the target platform');
+  const expectedLibraryPath = nativeReleaseProof.expectedPackagedLibraryPath(
+    platform,
+    nativeLibraries?.executablePath,
+  );
+  if (
+    nativeLibraries?.status !== 'passed' ||
+    !nativeReleaseProof.acceptsPinnedNativeVersions(
+      nativeLibraries?.ffmpegVersion,
+      nativeLibraries?.mpvVersion,
+      platform,
+    ) ||
+    nativeLibraries?.pathStatus !== 'passed' ||
+    !nativeReleaseProof.pathsEqualForPlatform(
+      nativeLibraries?.loadedLibraryPath,
+      expectedLibraryPath,
+      platform,
+    ) ||
+    !/^[a-f0-9]{64}$/iu.test(String(nativeLibraries?.librarySha256 || '')) ||
+    !Number.isSafeInteger(nativeLibraries?.libraryBytes) || nativeLibraries.libraryBytes <= 0
+  ) {
+    failures.push('checks.launch.playback.nativeLibraries must prove the pinned FFmpeg/mpv and absolute package library path');
+  }
+  if (platform === 'macos') {
+    const slices = Array.isArray(nativeLibraries?.architectures)
+      ? [...nativeLibraries.architectures].sort()
+      : [];
+    if (nativeLibraries?.architectureCheck?.status !== 'passed' ||
+        slices.join(',') !== 'arm64,x86_64') {
+      failures.push('macOS native library must contain arm64 and x86_64 slices');
+    }
+  }
+  const frame = playback?.videoFrame;
+  if (frame?.status !== 'passed' ||
+      !/^[a-f0-9]{64}$/iu.test(String(frame?.sha256 || '')) ||
+      !Number.isSafeInteger(frame?.bytes) || frame.bytes <= 0 ||
+      !Number.isSafeInteger(frame?.width) || frame.width <= 0 ||
+      !Number.isSafeInteger(frame?.height) || frame.height <= 0) {
+    failures.push('checks.launch.playback.videoFrame must bind a non-empty rendered PNG frame');
+  }
+  const seek = playback?.seek;
+  const durationMs = Number(playback?.durationMs || 0);
+  if (seek?.status !== 'passed' || seek.requestedPositionMs !== 1000 ||
+      !Number.isFinite(seek.actualPositionMs) || seek.actualPositionMs < 800 ||
+      seek.actualPositionMs > 2000 || seek.actualPositionMs >= durationMs) {
+    failures.push('checks.launch.playback.seek must prove the requested seek advanced playback');
+  }
+  const subtitles = playback?.subtitles;
+  if (subtitles?.status !== 'passed' || subtitles.active !== true ||
+      typeof subtitles.text !== 'string' ||
+      !subtitles.text.includes('Dacx release smoke fixture') ||
+      subtitles.fixtureMatch !== true) {
+    failures.push('checks.launch.playback.subtitles must prove the fixture cue became active');
   }
   if (!Array.isArray(report.checks?.trust) || report.checks.trust.length === 0 || report.checks.trust.some((check) => check.status !== 'passed')) {
     failures.push('checks.trust must contain only passed checks');

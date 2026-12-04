@@ -120,12 +120,13 @@ void _installAsyncErrorHandler(DebugLogService debugLog) {
 }
 
 bool _ensurePlaybackRuntime() {
-  if (Platform.isLinux && !NativeRuntimeProbe.libmpvAvailable()) {
+  final packagedLibmpv = NativeRuntimeProbe.resolvePackagedLibmpvPath();
+  if (Platform.isLinux && packagedLibmpv == null) {
     debugPrint('Dacx: libmpv not found; showing missing-runtime screen.');
     return false;
   }
   try {
-    MediaKit.ensureInitialized();
+    MediaKit.ensureInitialized(libmpv: packagedLibmpv);
     return true;
   } catch (e, st) {
     debugPrint('Dacx: MediaKit.ensureInitialized failed: $e\n$st');

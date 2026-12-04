@@ -35,6 +35,16 @@ const publisher = skipWindowsCodeSigning
   ? ""
   : env.AZURE_ARTIFACT_SIGNING_PUBLISHER.trim();
 
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const libmpvStage = path.join(root, "build", "windows", "x64", "libmpv");
+const libmpvPreparation = crossSpawn.sync(
+  process.execPath,
+  [path.join(root, "scripts", "stage-windows-libmpv.js"), "--destination", libmpvStage],
+  { stdio: "inherit", env, cwd: root },
+);
+if (libmpvPreparation.error) throw libmpvPreparation.error;
+if ((libmpvPreparation.status ?? 1) !== 0) process.exit(libmpvPreparation.status ?? 1);
+
 const flutterArgs = [
   "flutter",
   "build",
@@ -56,7 +66,6 @@ if (result.status !== 0) process.exit(result.status ?? 1);
 
 if (skipWindowsCodeSigning) process.exit(0);
 
-const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const releaseDir = path.join(
   root,
   "build",

@@ -5,11 +5,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:media_kit/src/player/native/core/native_library.dart';
 import 'package:path/path.dart' as p;
 
 import 'package:dacx/playback/audio_filter_chain.dart';
 import 'package:dacx/playback/media_info_format.dart';
 import 'package:dacx/playback/native_lib_policy.dart';
+import 'package:dacx/playback/native_runtime_probe.dart';
 import 'package:dacx/services/equalizer_service.dart';
 import 'package:dacx/services/player_service.dart';
 
@@ -32,7 +34,9 @@ void main() {
     if (fixture == null || fixture.trim().isEmpty) {
       fail('DACX_E2E_FIXTURE is required');
     }
-    MediaKit.ensureInitialized();
+    MediaKit.ensureInitialized(
+      libmpv: NativeRuntimeProbe.resolvePackagedLibmpvPath(),
+    );
     dir = Directory.systemTemp.createTempSync('dacx-libmpv-');
     media = p.join(dir.path, 'media.wav');
     File(fixture).copySync(media);
@@ -74,10 +78,120 @@ void main() {
     final mpv = await tester.runAsync(() => service.getProperty('mpv-version'));
     debugPrint('libmpv contract: $mpv, FFmpeg $ffmpeg');
     expect(
-      NativeLibPolicy.acceptsFfmpeg(ffmpeg, os: Platform.operatingSystem),
+      NativeLibPolicy.acceptsRuntime(
+        ffmpegVersion: ffmpeg,
+        mpvVersion: mpv,
+        os: Platform.operatingSystem,
+      ),
       isTrue,
-      reason: 'FFmpeg $ffmpeg is older than the bundled-library policy',
+      reason: 'Expected FFmpeg n9.0.2/mpv v0.42.0; received $ffmpeg/$mpv',
     );
+  });
+
+  testWidgets('loaded pinned library renders, seeks, and displays subtitles', (
+    tester,
+  ) async {
+    final video = p.join(dir.path, 'release-smoke.avi');
+    File(video).writeAsBytesSync(_rawAvi(width: 64, height: 48, frames: 250));
+    final subtitle = File(p.join(dir.path, 'release-smoke.srt'))
+      ..writeAsStringSync(
+        '1\n00:00:00,000 --> 00:00:05,500\nDacx release smoke fixture\n',
+      );
+    final expectedLibrary = NativeRuntimeProbe.expectedBundledLibmpvPath();
+    final loadedLibrary = NativeLibrary.path;
+    expect(expectedLibrary, isNotNull);
+    expect(
+      p.normalize(loadedLibrary),
+      p.normalize(expectedLibrary!),
+      reason: 'media_kit must load the library beside this packaged executable',
+    );
+    expect(File(loadedLibrary).existsSync(), isTrue);
+    final ffmpeg = await tester.runAsync(
+      () => service.getProperty('ffmpeg-version'),
+    );
+    final mpv = await tester.runAsync(() => service.getProperty('mpv-version'));
+    expect(
+      NativeLibPolicy.acceptsRuntime(
+        ffmpegVersion: ffmpeg,
+        mpvVersion: mpv,
+        os: Platform.operatingSystem,
+      ),
+      isTrue,
+      reason: 'Pinned native versions required; received $ffmpeg/$mpv',
+    );
+
+    await tester.runAsync(() => service.open(video, play: true));
+    for (var i = 0; i < 50; i++) {
+      final width = await tester.runAsync(
+        () => service.getProperty('video-params/w'),
+      );
+      if ((int.tryParse(width ?? '') ?? 0) > 0) break;
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+    }
+    expect(
+      int.tryParse(
+            await tester.runAsync(
+                  () async =>
+                      (await service.getProperty('video-params/w')) ?? '',
+                ) ??
+                '',
+          ) ??
+          0,
+      greaterThan(0),
+    );
+    expect(
+      await tester.runAsync(() => service.addExternalSubtitle(subtitle.path)),
+      isTrue,
+    );
+    await tester.runAsync(() => service.seek(const Duration(seconds: 1)));
+    String? subtitleText;
+    double? position;
+    for (var i = 0; i < 30; i++) {
+      subtitleText = await tester.runAsync(
+        () async => (await service.getProperty('sub-text')) ?? '',
+      );
+      position = double.tryParse(
+        await tester.runAsync(
+              () async => (await service.getProperty('time-pos')) ?? '',
+            ) ??
+            '',
+      );
+      if ((subtitleText ?? '').contains('Dacx release smoke fixture') &&
+          (position ?? 0) >= 0.8) {
+        break;
+      }
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+    }
+    expect(position, greaterThanOrEqualTo(0.8));
+    expect(subtitleText, contains('Dacx release smoke fixture'));
+    final png = await tester.runAsync(
+      () => service.player.screenshot(
+        format: 'image/png',
+        includeLibassSubtitles: true,
+      ),
+    );
+    expect(png, isNotNull);
+    expect(png!.length, greaterThan(32));
+    expect(png.sublist(0, 8), [137, 80, 78, 71, 13, 10, 26, 10]);
+    final image = ByteData.sublistView(png);
+    expect(image.getUint32(16, Endian.big), greaterThan(0));
+    expect(image.getUint32(20, Endian.big), greaterThan(0));
+
+    if (Platform.isMacOS) {
+      final lipo = Process.runSync('/usr/bin/lipo', ['-archs', loadedLibrary]);
+      expect(
+        lipo.exitCode,
+        0,
+        reason: 'lipo must inspect the universal framework',
+      );
+      final slices = (lipo.stdout as String).trim().split(RegExp(r'\s+'))
+        ..sort();
+      expect(slices, ['arm64', 'x86_64']);
+    }
   });
 
   testWidgets('external subtitle and audio attach to the current file', (
