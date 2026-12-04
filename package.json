@@ -99,6 +99,7 @@
     "u2": "npm update && fvm flutter pub upgrade && npm run sync-version && fvm flutter gen-l10n",
     "win-compiler:x64": "powershell -NoProfile -ExecutionPolicy Bypass -NoExit -File scripts/launch-vs-devshell.ps1 -Arch x64",
     "win-compiler:arm64": "powershell -NoProfile -ExecutionPolicy Bypass -NoExit -File scripts/launch-vs-devshell.ps1 -Arch arm64",
+    "test:wc": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/launch-vs-devshell.e2e.ps1 -Repo . -Out test-results/e2e/wc/report.json",
     "flatpak:bundle": "node scripts/flatpak-bundle.js",
     "release:warn": "node scripts/release-warning.js",
     "release:deps": "npm ci",
