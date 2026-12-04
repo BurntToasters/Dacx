@@ -267,8 +267,15 @@ test("real builder-shaped 7z stages the Windows provider, receipts, and notices 
   });
 });
 
-test("real CMake configure/build resolves the provider through Flutter's symlink and media_kit consumer layout", async () => {
-  await records("CMake symlink consumer configure and build", async () => {
+const cmakeProbe = spawnSync("cmake", ["--version"], { encoding: "utf8", windowsHide: true });
+const cmakeSkipReason = cmakeProbe.error
+  ? `cmake is not on PATH (${cmakeProbe.error.code ?? cmakeProbe.error.message}); install it (brew install cmake) to run this check`
+  : false;
+const cmakeCheckName = "CMake symlink consumer configure and build";
+if (cmakeSkipReason) checks.push({ name: cmakeCheckName, status: "skipped", reason: cmakeSkipReason });
+
+test("real CMake configure/build resolves the provider through Flutter's symlink and media_kit consumer layout", { skip: cmakeSkipReason }, async () => {
+  await records(cmakeCheckName, async () => {
     const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "dacx-win-libmpv-cmake-"));
     try {
       const fixture = await createResolvedFixture(workspace);
@@ -356,13 +363,13 @@ test("real CMake configure/build resolves the provider through Flutter's symlink
         env: { ...process.env, DACX_EXPECTED_STAGE_SCRIPT: stageScriptPath, DACX_WINDOWS_STAGE_LOG: callLog },
         timeout: 120_000,
       });
-      assert.equal(configure.status, 0, configure.stderr || configure.stdout || "CMake configure failed");
+      assert.equal(configure.status, 0, configure.error?.message || configure.stderr || configure.stdout || "CMake configure failed");
       const build = spawnSync("cmake", ["--build", cmakeBuildDir, "--target", "media_kit_video_consumer_probe"], {
         encoding: "utf8",
         env: { ...process.env, DACX_EXPECTED_STAGE_SCRIPT: stageScriptPath, DACX_WINDOWS_STAGE_LOG: callLog },
         timeout: 120_000,
       });
-      assert.equal(build.status, 0, build.stderr || build.stdout || "CMake consumer build failed");
+      assert.equal(build.status, 0, build.error?.message || build.stderr || build.stdout || "CMake consumer build failed");
       const consumerBinary = path.join(cmakeBuildDir,
         `media_kit_video_consumer_probe${process.platform === "win32" ? ".exe" : ""}`);
       assert.equal(fs.existsSync(consumerBinary), true, "CMake must emit the media_kit_video consumer probe");
@@ -477,7 +484,9 @@ after(() => {
   fs.mkdirSync(evidenceRoot, { recursive: true });
   const report = {
     schema: "dacx.windows.libmpv.e2e.v1",
-    status: checks.length > 0 && checks.every((check) => check.status === "passed") ? "passed" : "failed",
+    status: checks.length === 0 || checks.some((check) => check.status === "failed")
+      ? "failed"
+      : checks.some((check) => check.status === "skipped") ? "incomplete" : "passed",
     checks,
     target: winTarget,
   };
