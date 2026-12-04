@@ -27,10 +27,10 @@ function parseDotEnvLine(line) {
   return { key, value: stripWrappingQuotes(rawValue) };
 }
 
-export function loadLocalDotEnv() {
-  if (!existsSync(DOTENV_PATH)) return;
+export function loadLocalDotEnv(dotenvPath = DOTENV_PATH) {
+  if (!existsSync(dotenvPath)) return;
 
-  const content = readFileSync(DOTENV_PATH, 'utf8');
+  const content = readFileSync(dotenvPath, 'utf8');
   for (const line of content.split(/\r?\n/)) {
     const parsed = parseDotEnvLine(line);
     if (!parsed) continue;

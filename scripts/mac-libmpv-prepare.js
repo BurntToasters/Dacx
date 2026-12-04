@@ -10,6 +10,7 @@ import {
   codePayloadSegments,
   codeSignatureFreeSliceSha256,
 } from "./mac-libmpv-framework.js";
+import { hasXcodebuildBinary, loadLocalDotEnv, resolveDeveloperDir } from "./xcode-env.js";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const RELEASE_REPO = "https://github.com/BurntToasters/ffmpeg_osx-builder";
@@ -348,7 +349,25 @@ export async function prepareMacLibmpv({ rootDir = ROOT } = {}) {
   return result;
 }
 
+// Use the same Xcode as check:mac:toolchain and flutter-build-macos.js, including
+// XCODE_DIR from the checkout's .env when CocoaPods runs this from macos/.
+function applyDeveloperDir() {
+  const before = { ...process.env };
+  loadLocalDotEnv(path.join(ROOT, ".env"));
+  const { effectiveDeveloperDir, source } = resolveDeveloperDir();
+  for (const key of Object.keys(process.env)) {
+    if (!(key in before)) delete process.env[key];
+  }
+  if (!effectiveDeveloperDir) return;
+  if (!hasXcodebuildBinary(effectiveDeveloperDir)) {
+    throw new Error(`${source} developer directory ${effectiveDeveloperDir} has no usr/bin/xcodebuild.`);
+  }
+  process.env.DEVELOPER_DIR = effectiveDeveloperDir;
+  console.log(`Using DEVELOPER_DIR=${effectiveDeveloperDir} (source: ${source}).`);
+}
+
 async function main(argv = process.argv.slice(2)) {
+  applyDeveloperDir();
   if (argv.length === 0) {
     const result = await prepareMacLibmpv();
     console.log(`Prepared universal Mpv.xcframework (${result.architectures.join(", ")}) from the pinned libmpv release.`);
