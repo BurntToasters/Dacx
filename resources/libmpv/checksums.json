@@ -1,0 +1,113 @@
+{
+  "schema": "dacx.libmpv.checksums.v1",
+  "version": "9.0.2",
+  "release_tag": "libmpv-9.0.2",
+  "report_sha256": "3693b669ea5a9d8604a6aba4c895f4ab060b007249082fac9011de0648cb1cb4",
+  "commit": "6cbd6cf7ced3ec97054b7d789796c2ad5b24461e",
+  "targets": {
+    "macos-arm64": {
+      "archive": "libmpv_macOS_arm64.7z",
+      "archive_sha256": "4b4c5e1c5361f61ee05571a13973fdbc903337dd70ef8d732976e941b85684f3",
+      "path": "resources/libmpv/macos/arm64",
+      "files": {
+        "COPYING.LGPLv2.1": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30",
+        "Copyright": "bfe9ee4cceabcb8ecbfadf208d04156f73d801e6a57369a5606bb8341e204a23",
+        "DISTRIBUTION.md": "d9d994926118a5804eb36515b57f4e6c87824530c003fd98fa5702e27fd854bf",
+        "THIRD-PARTY-NOTICES.txt": "8706fe2791f0cde4e82b0065d3fe968868e37242ec4b7f8ad2b8228ab255b25e",
+        "include/mpv/client.h": "3da9b8c61c3fb4e2d76bd248cebf72f3ee830331411b71a76adbd5e05660cc50",
+        "include/mpv/render.h": "f2550aa29b2e9b20988bd954b4383e9fa05fd9e40d1669fbc6edf2afac603f15",
+        "include/mpv/render_d3d11.h": "7b880453ee3c780b0d0f1c3f8ecaa1d23b289522f4c687e6857c8475f4a3f6fb",
+        "include/mpv/render_gl.h": "48662c0ed9872a14dd9e1684105c97f69f94a0414709c254c5d372adc41d2e69",
+        "include/mpv/stream_cb.h": "188e58b6d14383e15a5dffdc4ecebbdfbf2e412b9c099ff21b571f747a8ce32d",
+        "libmpv.2.dylib": "fd734a1cc1a64ad3bc58920549057bf0e04c0f0f10f5c2322e6f48f39f473092"
+      }
+    },
+    "macos-x64": {
+      "archive": "libmpv_macOS_x64.7z",
+      "archive_sha256": "9ac7fbba79e9fbfdf7bbc4a8f16b32197e042b6c4292ccfd409fea68bf97c737",
+      "path": "resources/libmpv/macos/x64",
+      "files": {
+        "COPYING.LGPLv2.1": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30",
+        "Copyright": "bfe9ee4cceabcb8ecbfadf208d04156f73d801e6a57369a5606bb8341e204a23",
+        "DISTRIBUTION.md": "d9d994926118a5804eb36515b57f4e6c87824530c003fd98fa5702e27fd854bf",
+        "THIRD-PARTY-NOTICES.txt": "f0749ec18fd24a8e136bb30ac00341d9a5906aba5839a86a5adf40a537260ba9",
+        "include/mpv/client.h": "3da9b8c61c3fb4e2d76bd248cebf72f3ee830331411b71a76adbd5e05660cc50",
+        "include/mpv/render.h": "f2550aa29b2e9b20988bd954b4383e9fa05fd9e40d1669fbc6edf2afac603f15",
+        "include/mpv/render_d3d11.h": "7b880453ee3c780b0d0f1c3f8ecaa1d23b289522f4c687e6857c8475f4a3f6fb",
+        "include/mpv/render_gl.h": "48662c0ed9872a14dd9e1684105c97f69f94a0414709c254c5d372adc41d2e69",
+        "include/mpv/stream_cb.h": "188e58b6d14383e15a5dffdc4ecebbdfbf2e412b9c099ff21b571f747a8ce32d",
+        "libmpv.2.dylib": "4efde806cd8c957ff859b33e49f44cee07810dcff1969f67f925f8266590f37b"
+      }
+    },
+    "linux-arm64": {
+      "archive": "libmpv_linux_arm64.7z",
+      "archive_sha256": "70d56cfabcf03e7d5693233bfc2cf2287b3d640a128cfcef8043e4ded1ada5f2",
+      "path": "resources/libmpv/linux/arm64",
+      "files": {
+        "COPYING.LGPLv2.1": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30",
+        "Copyright": "bfe9ee4cceabcb8ecbfadf208d04156f73d801e6a57369a5606bb8341e204a23",
+        "DISTRIBUTION.md": "d9d994926118a5804eb36515b57f4e6c87824530c003fd98fa5702e27fd854bf",
+        "THIRD-PARTY-NOTICES.txt": "9492c35ab02654ea533afe296ed91354ad4dea7525d85e77164ed21fb0dd189e",
+        "include/mpv/client.h": "3da9b8c61c3fb4e2d76bd248cebf72f3ee830331411b71a76adbd5e05660cc50",
+        "include/mpv/render.h": "f2550aa29b2e9b20988bd954b4383e9fa05fd9e40d1669fbc6edf2afac603f15",
+        "include/mpv/render_d3d11.h": "7b880453ee3c780b0d0f1c3f8ecaa1d23b289522f4c687e6857c8475f4a3f6fb",
+        "include/mpv/render_gl.h": "48662c0ed9872a14dd9e1684105c97f69f94a0414709c254c5d372adc41d2e69",
+        "include/mpv/stream_cb.h": "188e58b6d14383e15a5dffdc4ecebbdfbf2e412b9c099ff21b571f747a8ce32d",
+        "libmpv.so.2": "32b48931acaa04aefd1d7f2ae54312bc34bc304a0968bea25dddca27259e3e95"
+      }
+    },
+    "linux-x64": {
+      "archive": "libmpv_linux_x64.7z",
+      "archive_sha256": "260d1b3826ff1c5847f11234b6529fb394e319ff3ee9287725f21c88c00464b9",
+      "path": "resources/libmpv/linux/x64",
+      "files": {
+        "COPYING.LGPLv2.1": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30",
+        "Copyright": "bfe9ee4cceabcb8ecbfadf208d04156f73d801e6a57369a5606bb8341e204a23",
+        "DISTRIBUTION.md": "d9d994926118a5804eb36515b57f4e6c87824530c003fd98fa5702e27fd854bf",
+        "THIRD-PARTY-NOTICES.txt": "de00670ab4eec7978bbdcaf55eb0803e12cc1fb359e38bb71000fdf8b9517f5f",
+        "include/mpv/client.h": "3da9b8c61c3fb4e2d76bd248cebf72f3ee830331411b71a76adbd5e05660cc50",
+        "include/mpv/render.h": "f2550aa29b2e9b20988bd954b4383e9fa05fd9e40d1669fbc6edf2afac603f15",
+        "include/mpv/render_d3d11.h": "7b880453ee3c780b0d0f1c3f8ecaa1d23b289522f4c687e6857c8475f4a3f6fb",
+        "include/mpv/render_gl.h": "48662c0ed9872a14dd9e1684105c97f69f94a0414709c254c5d372adc41d2e69",
+        "include/mpv/stream_cb.h": "188e58b6d14383e15a5dffdc4ecebbdfbf2e412b9c099ff21b571f747a8ce32d",
+        "libmpv.so.2": "e2cf578c574741f77c06aac05a34415a5ae2458aee8e7db8b2172ff2bb54c927"
+      }
+    },
+    "win-arm64": {
+      "archive": "libmpv_win_arm64.7z",
+      "archive_sha256": "99acea92971e56b89dde6dc3aa10af76bc7166402c2fc195e2f9cc36b55f2a04",
+      "path": "resources/libmpv/win/arm64",
+      "files": {
+        "COPYING.LGPLv2.1": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30",
+        "Copyright": "bfe9ee4cceabcb8ecbfadf208d04156f73d801e6a57369a5606bb8341e204a23",
+        "DISTRIBUTION.md": "d9d994926118a5804eb36515b57f4e6c87824530c003fd98fa5702e27fd854bf",
+        "THIRD-PARTY-NOTICES.txt": "225abe1b6fcedc5158a6af1193adbe923808dd744ac87044c264a85c6ba166ff",
+        "include/mpv/client.h": "3da9b8c61c3fb4e2d76bd248cebf72f3ee830331411b71a76adbd5e05660cc50",
+        "include/mpv/render.h": "f2550aa29b2e9b20988bd954b4383e9fa05fd9e40d1669fbc6edf2afac603f15",
+        "include/mpv/render_d3d11.h": "7b880453ee3c780b0d0f1c3f8ecaa1d23b289522f4c687e6857c8475f4a3f6fb",
+        "include/mpv/render_gl.h": "48662c0ed9872a14dd9e1684105c97f69f94a0414709c254c5d372adc41d2e69",
+        "include/mpv/stream_cb.h": "188e58b6d14383e15a5dffdc4ecebbdfbf2e412b9c099ff21b571f747a8ce32d",
+        "libmpv-2.dll": "752e205229b712afb8461a1e17c5f7fdfb49d7cbb0ce4105258abecabed71a4c",
+        "libmpv.dll.a": "b98ef0f46299ad87526f6758db3e1d1e7d242aaad062b67c9ea9b74753e89002"
+      }
+    },
+    "win-x64": {
+      "archive": "libmpv_win_x64.7z",
+      "archive_sha256": "57a85c97af7f8b0ffe6609b3a6bf33710b673892911a762a77e86bf54dae23a5",
+      "path": "resources/libmpv/win/x64",
+      "files": {
+        "COPYING.LGPLv2.1": "246041b6ecf9bc32d718a62c57877c78b5eb397b6467e74ed7ae2626ab189c30",
+        "Copyright": "bfe9ee4cceabcb8ecbfadf208d04156f73d801e6a57369a5606bb8341e204a23",
+        "DISTRIBUTION.md": "d9d994926118a5804eb36515b57f4e6c87824530c003fd98fa5702e27fd854bf",
+        "THIRD-PARTY-NOTICES.txt": "3c0f360f096497f9244876fb4d1f200e93dd9023eeb157ba4d4e33603f0ad6f1",
+        "include/mpv/client.h": "3da9b8c61c3fb4e2d76bd248cebf72f3ee830331411b71a76adbd5e05660cc50",
+        "include/mpv/render.h": "f2550aa29b2e9b20988bd954b4383e9fa05fd9e40d1669fbc6edf2afac603f15",
+        "include/mpv/render_d3d11.h": "7b880453ee3c780b0d0f1c3f8ecaa1d23b289522f4c687e6857c8475f4a3f6fb",
+        "include/mpv/render_gl.h": "48662c0ed9872a14dd9e1684105c97f69f94a0414709c254c5d372adc41d2e69",
+        "include/mpv/stream_cb.h": "188e58b6d14383e15a5dffdc4ecebbdfbf2e412b9c099ff21b571f747a8ce32d",
+        "libmpv-2.dll": "5263b618b6e4264ffdb2d1e9f81977433232315358144474872d27978e34780e",
+        "libmpv.dll.a": "147c27eea5b9a6b901d01f2eb39ad8c417f0e212a41d8c3f709c247dfbaaec0f"
+      }
+    }
+  }
+}

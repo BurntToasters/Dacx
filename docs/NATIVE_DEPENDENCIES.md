@@ -16,38 +16,90 @@ Refresh the CA bundle from [curl.se’s CA extract](https://curl.se/docs/caextra
 
 ## libmpv / FFmpeg pinning and refresh
 
-Dacx plays files from anywhere, so the bundled decoders are security-relevant.
+Dacx bundles a locally resolved media_kit provider on all three desktop
+platforms. A provider may not silently fall back to a host libmpv in a packaged
+app.
 
-| Platform | Source | Pinned build |
-| -------- | ------ | ------------ |
-| Windows | `media_kit_libs_windows_video` from the official [media-kit](https://github.com/media-kit/media-kit) repository, pinned by commit in `pubspec.yaml` `dependency_overrides` | `mpv-dev-x86_64-20241021-git-0f78584.7z` (mpv v0.39.0-179, FFmpeg N-117622) |
-| macOS | `media_kit_libs_macos_video` from the same commit | `libmpv-darwin-build` v0.7.2 (mpv 0.36.0, FFmpeg 6.0) |
-| Linux | System libmpv (`.deb` depends on the distro package; the tarball and Flatpak vendor the build host's copy) | Refreshed with the release VM's distro updates |
+| Platform | Provider and source | Runtime proof contract |
+| -------- | ------------------- | ---------------------- |
+| Windows x64 | Local MIT media_kit provider at libs/windows/media_kit_libs_windows_video; CMake stages the verified win-x64 resolver result | FFmpeg 9.0.2 and mpv `mpv v0.42.0` |
+| macOS universal | Local media_kit provider at libs/macos/media_kit_libs_macos_video; mac-libmpv-prepare.js resolves arm64 and x64 targets and assembles Mpv.xcframework | FFmpeg 9.0.2 and mpv `mpv v0.42.0`, with both arm64 and x86_64 slices |
+| Linux x64 | BurntToasters/ffmpeg_osx-builder archive through scripts/get-libmpv.js | FFmpeg 9.0.2 and mpv `mpv v0.42.0` |
 
-The published pub.dev packages still bundle 2023 builds (FFmpeg n6.0), which is
-why the override exists. Checks:
+The `.libmpv` version is the builder release number, not the FFmpeg or mpv version
+string reported by the loaded library. Runtime probes report `mpv v0.42.0`;
+only macOS may add the exact `-dirty` suffix. The pinned mpv source tag is
+[`v0.42.0`](https://github.com/mpv-player/mpv/blob/v0.42.0/MPV_VERSION).
+Its `MPV_VERSION` is `0.42.0`; Linux's generated `mpv.pc` instead uses the
+client API version `2.6.0`, derived from the verified `client.h` macro
+`MPV_CLIENT_API_VERSION MPV_MAKE_VERSION(2, 6)`. The resolver's `9.0.2` archive
+version is not an mpv version.
+The report digest binds the resolver to
+the builder's source commit and per-target archive hashes. Extracted receipts
+bind the target library, public headers, legal files, report digest, and archive
+digest. `.libmpv` now pins the SHA-256 of the locally validated
+`libmpv-9.0.2` report bytes. Once the matching report and target archives are
+published, ordinary resolver commands download and verify them. Builds fail
+closed while assets are unavailable or their hashes differ; no provider may
+use a host or old pub.dev copy as a substitute.
 
-- `npm run check:native-libs` verifies the downloaded Windows archive against
-  the SHA-256 in `scripts/check-native-libs.js` (upstream only checks MD5).
-  Windows packaging runs it and fails on an unpinned or altered archive.
-- `integration_test/libmpv_contract_test.dart` reads `ffmpeg-version` from the
-  running library and fails on Windows/macOS when it is older than
-  `NativeLibPolicy` (FFmpeg 7.1 or git revision 117622).
-- macOS temporarily accepts FFmpeg 6.0 (`macosMinimumFfmpegRelease`). As of
-  2026-10-30 the newest official build, `libmpv-darwin-build` v0.7.3, still
-  ships mpv 0.36.0 with FFmpeg 6.0, and media-kit main pins v0.7.2. Restore the
-  7.1 floor when an official macOS build reaches it, or self-build with
-  media-kit's `libmpv-darwin-build` tooling. Revisit by 2027-04-30.
-- After changing the pin, delete `build/windows/x64/libmpv` and old
-  `mpv-dev-*.7z` files; the plugin does not re-extract over an existing folder.
+Refresh only from a successful builder report: obtain the exact published
+libmpv-report.json bytes, verify that its successful result contains the target
+archives being used, and set report_sha256 in .libmpv to the SHA-256 of those
+exact bytes. Then run the resolver for every target in the release matrix and
+retain its generated source receipt, archive hashes, headers, and notices with
+the build. Do not infer runtime FFmpeg/mpv versions from the builder release
+number, and do not hand-edit extracted provider payloads.
 
-Refresh routine (at least every six months, and on any FFmpeg security
-advisory): move the override to a newer official media-kit commit, update the
-SHA-256 pin and `NativeLibPolicy` minimums, run the contract and release smoke
-tests on all three platforms, and update the table above. Use only official
-media-kit sources; if Windows needs a newer build than media-kit publishes,
-build it with media-kit's own `libmpv-win32-video-cmake` tooling and pin the
-result the same way.
+Windows builds run npm run get:libmpv:win and npm run stage:libmpv:win before
+compiling. The local CMake provider repeats staging for direct Flutter build and
+run. It validates libmpv-2.dll, libmpv.dll.a, headers, receipt, and notices;
+package staging verifies the app-local DLL against the same resolver result.
+
+Linux CMake resolves and verifies the pinned `linux-x64` provider during
+configure, then publishes its headers, library, source receipt, and notices to
+a temporary sibling before atomically replacing a recognized Dacx stage. An
+unknown existing destination is preserved and causes configuration to fail.
+Changes to `.libmpv` or the staging scripts trigger CMake reconfiguration.
+
+Mac builds prepare the pinned macos-arm64 and macos-x64 inputs during
+CocoaPods integration, then assemble and verify the universal framework,
+install name, framework resources, source notices, and both architecture
+payloads. Debug may use a single host slice; release apps and package proof
+require arm64 and x86_64. The only accepted provider version suffix is -dirty
+on macOS because the source build may report it. Windows and Linux require the
+exact version strings without a suffix.
+
+Linux build and run commands resolve the linux-x64 target during CMake
+configuration, so plugin compilation and playback use the same headers and
+libmpv.so.2. Resolve it directly with npm run get:libmpv -- --target linux-x64.
+Every platform installs into the gitignored resources/libmpv/<os>/<arch>/
+directory of the checkout and verifies each file against the tracked
+resources/libmpv/checksums.json, the same model as get:ffmpeg in ROSI. A
+verified install is reused with no network access and no 7-Zip; a missing or
+modified one is refetched from the pinned release. npm run libmpv:ensure (run
+by release:prepare and the mac/Linux build scripts) fetches only what is
+missing, npm run libmpv:check verifies without network access, and npm run
+get:libmpv:update regenerates checksums.json for a new pin. See
+resources/libmpv/README.md. AppImage, tarball, and Flatpak package the library's non-system playback
+dependency closure and retain the builder report, receipt, headers, and legal
+notices beside the runtime.
+
+NativeLibPolicy in Dart and scripts/native-release-proof.cjs enforce the same
+version contract. The candidate-app probe reports the absolute library path
+that media_kit loaded, its byte count and SHA-256, and on macOS both universal
+slices. It also opens the deterministic AVI, seeks to one second, selects the
+fixture SRT cue, and saves a fresh PNG frame. Package proof binds the frame,
+both fixture hashes, the installed version, and the smoke run ID. The draft
+verifier requires the current package-v3 and desktop-playback-v2 schemas for
+every one of the six shipped formats; older receipts cannot certify release.
+
+Refresh the provider by updating the pinned source report, per-target archive
+hashes, and matching legal/source receipts together. Then rebuild and run the
+real libmpv contract and package playback proof on Windows, universal macOS,
+and Linux. Do not change only the runtime version rule or accept a broader
+version range. Retain prior verified cache entries; they are content-addressed
+and do not replace the current pin.
 
 ## Plugin health
 
@@ -66,30 +118,56 @@ instances, other settings still follow last-writer-wins.
 
 ## Linux packaging notes
 
-`media_kit_video` **links** libmpv (`DT_NEEDED`). Official **AppImage, tar, and
-Flatpak** builds copy `libmpv.so.2` and its non-system DT_NEEDED deps (FFmpeg,
-libass, …) into `bundle/lib` and set `$ORIGIN` RPATH so the loader finds them
-without a host SONAME. **deb / rpm** do **not** vendor those libs; they declare
-Depends/`Requires` on distro `libmpv2` / `mpv-libs`. GTK, X11/XI, glibc, D-Bus,
-and GPU/audio server libraries stay on the host (or the Flatpak runtime).
-`flutter run` / unpackaged bundles still need host libmpv.
+`media_kit_video` **links** libmpv (`DT_NEEDED`). CMake resolves the pinned
+builder archive before plugin configuration, so Linux source builds and
+portable packages compile against the same verified headers and
+`libmpv.so.2`. AppImage and tar bundles store it in `bundle/lib`; Flatpak stores
+it in `/app/lib/dacx/lib`. `$ORIGIN/lib` on the runner and `$ORIGIN` on bundled
+shared libraries put the local copy ahead of a host SONAME. Dacx's startup
+probe opens the sibling `lib/libmpv.so.2` by absolute path and passes that path
+to `MediaKit.ensureInitialized`. If that bundled file exists but cannot load,
+Dacx reports the missing playback runtime rather than falling back to another
+host version. Older package installations without a bundled file still retain
+`LIBMPV_LIBRARY_PATH` and system-SONAME detection.
 
-If a portable artifact is missing its vendored copy, the process can still
-abort in the dynamic loader before Dart. The in-app “Playback engine not found”
-screen appears when the process starts and `MediaKit.ensureInitialized` fails.
+The non-system playback closure (FFmpeg, libass, and related media libraries)
+is copied from the pinned library's `DT_NEEDED` graph. GTK/GLib, glibc, display,
+GPU-driver, audio-server, and TLS/crypto libraries stay host supplied. In
+particular, `libssl.so.3` and `libcrypto.so.3` remain system/runtime libraries;
+the Flatpak manifest uses Freedesktop Platform 25.08, whose [runtime manifest
+includes OpenSSL](https://gitlab.com/freedesktop-sdk/freedesktop-sdk/-/raw/release/25.08/elements/platform.bst).
+The Flatpak launcher keeps the runtime's GTK/GLib/OpenSSL search path and does
+not set `LD_LIBRARY_PATH`.
+
+Historical **DEB/RPM** packages (retired in 1.1.0) declared Depends/`Requires`
+on distro `libmpv2` / `mpv-libs`; their migration guidance remains in
+[`docs/INSTALL.md`](INSTALL.md#existing-debrpm-installations).
+
+If a Flutter plugin's non-system `DT_NEEDED` dependency is missing, the dynamic
+loader can abort before Dart starts; the release staging pass checks that
+dependency closure. Once Dart starts, the in-app “Playback engine not found”
+screen appears if the exact bundled path cannot open, or if an older DEB/RPM
+installation has no usable host libmpv.
 
 | Package | libmpv | Tray (StatusNotifier) |
 | ------- | ------ | -------------------- |
 | **AppImage / tar.gz** | **Bundled** into `bundle/lib` (`libmpv.so.2` + playback deps) | Host GTK/D-Bus panel provides tray host |
 | **Flatpak** | **Bundled** into `/app/lib/dacx/lib` (same vendor pass as AppImage/tar) | `--talk-name=org.kde.StatusNotifierWatcher` permission |
-| **deb / rpm** | Declared Depends/`Requires` on `libmpv2` / `mpv-libs` | Host GTK/D-Bus panel provides tray host |
+| **Linux source build/run** | CMake stages the pinned library in the build bundle | Host GTK/D-Bus panel provides tray host |
+| **Historical DEB/RPM** | Declared Depends/`Requires` on `libmpv2` / `mpv-libs` | Host GTK/D-Bus panel provided tray host |
 
 ### Building from source (apt)
 
-`npm run setup` (Linux) and CI install `libmpv-dev`, `libgtk-3-dev`,
-`libx11-dev`, `libxi-dev`, and `patchelf` so plugins link and portable packages
-can vendor the SONAMEs. That is why CI never sees a missing-SONAME launch
-failure for unpackaged `flutter test` builds.
+`npm run setup` (Linux) and CI install GTK/X11/epoxy development headers and
+`patchelf`. Linux builds no longer need distro `libmpv-dev` or `mpv`: CMake
+resolves the pinned release and supplies its own headers and library. A 7-Zip
+command (`7zz`, `7z`, or `7za`) is required to validate and extract the
+verified builder archive. `npm run setup:mac`, `setup:win`, and `setup:linux`
+install it (`brew install sevenzip`, `winget install 7zip.7zip`, apt `7zip`),
+and the resolver also finds the default `Program Files\7-Zip` and Homebrew
+locations when they are not on `PATH`. Portable package staging also needs `ldd` and
+`patchelf` to collect the non-system dependency closure and set relocatable
+RPATHs.
 
 Linux **Flatpak** builds use the Freedesktop Platform/SDK runtimes (GTK, Mesa,
 PulseAudio/PipeWire, etc.) from Flathub for the sandbox, plus the vendored

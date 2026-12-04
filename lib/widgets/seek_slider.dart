@@ -4,13 +4,75 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
+import '../models/chapter_info.dart';
+import '../playback/player_controller.dart';
 import '../services/seek_preview_service.dart';
+
+const int _maxChapterTicks = 200;
+const double _chapterLabelWidth = 240;
+const double _chapterLabelHeight = 26;
 
 class SeekMarker {
   const SeekMarker({required this.position, required this.label});
 
   final Duration position;
   final String label;
+}
+
+class SeekDurationLabel extends StatelessWidget {
+  const SeekDurationLabel({
+    super.key,
+    required this.position,
+    required this.duration,
+    required this.showRemaining,
+    required this.onToggle,
+    this.style,
+  });
+
+  final Duration position;
+  final Duration duration;
+  final bool showRemaining;
+  final VoidCallback onToggle;
+  final TextStyle? style;
+
+  static String format(Duration position, Duration duration, bool remaining) {
+    if (!remaining || duration <= Duration.zero) {
+      return PlayerController.formatDuration(duration);
+    }
+    final left = duration - position;
+    final clamped = left.isNegative ? Duration.zero : left;
+    return '-${PlayerController.formatDuration(clamped)}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final message = showRemaining
+        ? l10n.seekDurationToggleShowTotal
+        : l10n.seekDurationToggleShowRemaining;
+    return Semantics(
+      button: true,
+      focusable: true,
+      label: message,
+      excludeSemantics: true,
+      onTap: onToggle,
+      child: Tooltip(
+        message: message,
+        excludeFromSemantics: true,
+        child: InkWell(
+          onTap: onToggle,
+          borderRadius: BorderRadius.circular(4),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+            child: Text(
+              format(position, duration, showRemaining),
+              style: style,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class SeekSliderWithHover extends StatefulWidget {
@@ -26,6 +88,7 @@ class SeekSliderWithHover extends StatefulWidget {
     this.markerPositions = const [],
     this.rangeStart,
     this.rangeEnd,
+    this.chapters = const [],
   });
 
   final Duration position;
@@ -38,6 +101,7 @@ class SeekSliderWithHover extends StatefulWidget {
   final List<SeekMarker> markerPositions;
   final Duration? rangeStart;
   final Duration? rangeEnd;
+  final List<ChapterInfo> chapters;
 
   @override
   State<SeekSliderWithHover> createState() => _SeekSliderWithHoverState();
@@ -51,11 +115,117 @@ class _SeekSliderWithHoverState extends State<SeekSliderWithHover> {
   static const double _previewWidth = 200;
   static const double _previewHeight = 112;
 
-  String _fmt(Duration d) {
-    final h = d.inHours;
-    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
-    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
-    return h > 0 ? '$h:$m:$s' : '$m:$s';
+  /// Chapters strictly inside the bar that start after the beginning.
+  List<ChapterInfo> _chapterTicks(double maxMs) {
+    if (maxMs <= 0) return const [];
+    return widget.chapters
+        .where((c) => c.time > Duration.zero && c.time.inMilliseconds < maxMs)
+        .take(_maxChapterTicks)
+        .toList(growable: false);
+  }
+
+  /// Title of the last chapter at or before [time], or null if none has one.
+  String? _chapterTitleAt(Duration time) {
+    ChapterInfo? found;
+    for (final chapter in widget.chapters) {
+      if (chapter.time > time || chapter.time >= widget.duration) continue;
+      if (found == null || chapter.time >= found.time) found = chapter;
+    }
+    final title = found?.title.trim();
+    return title == null || title.isEmpty ? null : title;
+  }
+
+  Widget _buildHoverLabel(double maxWidth, double maxMs, bool showPreview) {
+    final fraction = _hoverFraction!;
+    final hoverTime = Duration(milliseconds: (maxMs * fraction).toInt());
+    final title = _chapterTitleAt(hoverTime);
+    final bubbleWidth = showPreview
+        ? _previewWidth
+        : (title != null ? _chapterLabelWidth : 56.0);
+    final left = (maxWidth * fraction - bubbleWidth / 2)
+        .clamp(0.0, math.max(0.0, maxWidth - bubbleWidth))
+        .toDouble();
+    final top =
+        (showPreview ? -(_previewHeight + 34) : -28.0) -
+        (title != null ? _chapterLabelHeight : 0);
+    return Positioned(
+      left: left,
+      top: top,
+      child: IgnorePointer(
+        child: SizedBox(
+          width: title != null ? bubbleWidth : null,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              if (showPreview)
+                Container(
+                  width: _previewWidth,
+                  height: _previewHeight,
+                  margin: const EdgeInsets.only(bottom: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.black,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.18),
+                      width: 1,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.45),
+                        blurRadius: 10,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Image.memory(
+                    _previewBytes!,
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                    width: _previewWidth,
+                    height: _previewHeight,
+                  ),
+                ),
+              if (title != null)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.74),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    title,
+                    key: const ValueKey('seek-hover-chapter'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 11),
+                  ),
+                ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.74),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  PlayerController.formatDuration(hoverTime),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 11,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _maybeRequestPreview(double fraction, double maxMs) {
@@ -74,8 +244,9 @@ class _SeekSliderWithHoverState extends State<SeekSliderWithHover> {
   Widget build(BuildContext context) {
     final maxMs = widget.duration.inMilliseconds.toDouble();
     final showPreview = widget.previewEnabled && _previewBytes != null;
-    final positionLabel = _fmt(widget.position);
-    final durationLabel = _fmt(widget.duration);
+    final positionLabel = PlayerController.formatDuration(widget.position);
+    final durationLabel = PlayerController.formatDuration(widget.duration);
+    final ticks = _chapterTicks(maxMs);
     return MergeSemantics(
       child: Semantics(
         slider: true,
@@ -112,8 +283,10 @@ class _SeekSliderWithHoverState extends State<SeekSliderWithHover> {
                         container: true,
                         label: AppLocalizations.of(context)
                             .seekLoopRangeSemantics(
-                              _fmt(widget.rangeStart!),
-                              _fmt(widget.rangeEnd!),
+                              PlayerController.formatDuration(
+                                widget.rangeStart!,
+                              ),
+                              PlayerController.formatDuration(widget.rangeEnd!),
                             ),
                         child: Container(
                           height: 4,
@@ -153,6 +326,23 @@ class _SeekSliderWithHoverState extends State<SeekSliderWithHover> {
                         ),
                       ),
                     ),
+                for (var i = 0; i < ticks.length; i++)
+                  Positioned(
+                    left:
+                        constraints.maxWidth *
+                            (ticks[i].time.inMilliseconds / maxMs) -
+                        1,
+                    top: 15,
+                    child: IgnorePointer(
+                      child: Container(
+                        key: ValueKey('seek-chapter-tick-$i'),
+                        width: 2,
+                        height: 12,
+                        color: Theme.of(context).colorScheme.onSurface
+                            .withValues(alpha: 0.6),
+                      ),
+                    ),
+                  ),
                 MouseRegion(
                   onHover: (e) {
                     final width = constraints.maxWidth;
@@ -185,83 +375,7 @@ class _SeekSliderWithHoverState extends State<SeekSliderWithHover> {
                   ),
                 ),
                 if (_hoverFraction != null && maxMs > 0)
-                  Positioned(
-                    left: showPreview
-                        ? ((constraints.maxWidth * _hoverFraction!) -
-                                  (_previewWidth / 2))
-                              .clamp(
-                                0.0,
-                                math.max(
-                                  0.0,
-                                  constraints.maxWidth - _previewWidth,
-                                ),
-                              )
-                        : ((constraints.maxWidth * _hoverFraction!) - 28).clamp(
-                            0.0,
-                            math.max(0.0, constraints.maxWidth - 56),
-                          ),
-                    top: showPreview ? -(_previewHeight + 34) : -28,
-                    child: IgnorePointer(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          if (showPreview)
-                            Container(
-                              width: _previewWidth,
-                              height: _previewHeight,
-                              margin: const EdgeInsets.only(bottom: 4),
-                              decoration: BoxDecoration(
-                                color: Colors.black,
-                                borderRadius: BorderRadius.circular(6),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.18),
-                                  width: 1,
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.45),
-                                    blurRadius: 10,
-                                    offset: const Offset(0, 4),
-                                  ),
-                                ],
-                              ),
-                              clipBehavior: Clip.antiAlias,
-                              child: Image.memory(
-                                _previewBytes!,
-                                fit: BoxFit.cover,
-                                gaplessPlayback: true,
-                                width: _previewWidth,
-                                height: _previewHeight,
-                              ),
-                            ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.74),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              _fmt(
-                                Duration(
-                                  milliseconds: (maxMs * _hoverFraction!)
-                                      .toInt(),
-                                ),
-                              ),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 11,
-                                fontFeatures: [FontFeature.tabularFigures()],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+                  _buildHoverLabel(constraints.maxWidth, maxMs, showPreview),
               ],
             );
           },

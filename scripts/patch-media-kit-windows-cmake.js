@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 
 /**
- * Patches media_kit_libs_windows_video CMake for newer CMake/VS toolchains.
+ * Patches the repo-local media_kit_libs_windows_video CMake for newer CMake/VS toolchains.
  *
  * Why:
- * - Older package versions omit PRE_BUILD/PRE_LINK/POST_BUILD in add_custom_command(TARGET ...).
- * - Some environments need 7-Zip extraction for .7z archives.
+ * - ANGLE is still distributed as .7z and needs 7-Zip extraction on Windows.
+ * - CMP0175 requires POST_BUILD in CMake 3.31+ custom target commands.
  *
  * This script is safe to run repeatedly.
  */
@@ -17,10 +17,8 @@ import { fileURLToPath } from "url";
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const cmakePath = path.join(
   root,
+  "libs",
   "windows",
-  "flutter",
-  "ephemeral",
-  ".plugin_symlinks",
   "media_kit_libs_windows_video",
   "windows",
   "CMakeLists.txt",
@@ -29,8 +27,7 @@ const cmakePath = path.join(
 function patchCmakeFile(filePath) {
   if (!fs.existsSync(filePath)) {
     console.warn(
-      "media_kit_libs_windows_video CMakeLists.txt not found. " +
-        "Run `fvm flutter pub get` first, then run this script again.",
+      "Repo-local media_kit_libs_windows_video CMakeLists.txt is missing.",
     );
     return false;
   }
@@ -47,19 +44,9 @@ function patchCmakeFile(filePath) {
   }
 
   text = text.replace(
-    /(TARGET\s+"\$\{PROJECT_NAME\}_LIBMPV_EXTRACT"\r?\n)(\s+)(COMMAND)/,
-    `$1$2POST_BUILD${eol}$2$3`,
-  );
-  text = text.replace(
     /(TARGET\s+"\$\{PROJECT_NAME\}_ANGLE_EXTRACT"\r?\n)(\s+)(COMMAND)/,
     `$1$2POST_BUILD${eol}$2$3`,
   );
-
-  const libmpvOld =
-    'COMMAND "${CMAKE_COMMAND}" -E tar xzf "\\"${LIBMPV_ARCHIVE}\\""';
-  const libmpvNew =
-    'COMMAND cmd /c "where 7z >nul 2>nul && (7z x -y \\"${LIBMPV_ARCHIVE}\\") || (\\"${CMAKE_COMMAND}\\" -E tar xzf \\"${LIBMPV_ARCHIVE}\\")"';
-  text = text.replace(libmpvOld, libmpvNew);
 
   const angleOld =
     'COMMAND "${CMAKE_COMMAND}" -E tar xzf "\\"${ANGLE_ARCHIVE}\\""';

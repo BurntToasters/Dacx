@@ -11,8 +11,10 @@ import 'package:media_kit/media_kit.dart';
 import 'package:path/path.dart' as p;
 import 'package:window_manager/window_manager.dart';
 
+import 'app/window_startup.dart';
 import 'l10n/app_localizations.dart';
-import 'models/playable_source.dart';
+import 'l10n/app_localizations_en.dart';
+import 'playback/cli_args_policy.dart';
 import 'playback/native_runtime_probe.dart';
 import 'screens/player_screen.dart';
 import 'services/app_exit_hooks.dart';
@@ -20,13 +22,16 @@ import 'services/debug_log_service.dart';
 import 'services/error_log_store.dart';
 import 'services/hardware_acceleration_service.dart';
 import 'services/instance_mode_service.dart';
+import 'services/player_remote.dart';
 import 'services/macos_install_location_service.dart';
+import 'services/playlist_service.dart';
 import 'services/preferences_recovery.dart';
 import 'services/resume_position_store.dart';
 import 'services/settings_service.dart';
 import 'services/tray_service.dart';
 import 'services/trusted_http.dart';
 import 'services/update_service.dart';
+import 'services/window_metrics.dart';
 import 'theme/window_visual_inputs.dart';
 import 'theme/window_visuals.dart';
 import 'widgets/missing_playback_runtime_app.dart';
@@ -115,12 +120,13 @@ void _installAsyncErrorHandler(DebugLogService debugLog) {
 }
 
 bool _ensurePlaybackRuntime() {
-  if (Platform.isLinux && !NativeRuntimeProbe.libmpvAvailable()) {
+  final packagedLibmpv = NativeRuntimeProbe.resolvePackagedLibmpvPath();
+  if (Platform.isLinux && packagedLibmpv == null) {
     debugPrint('Dacx: libmpv not found; showing missing-runtime screen.');
     return false;
   }
   try {
-    MediaKit.ensureInitialized();
+    MediaKit.ensureInitialized(libmpv: packagedLibmpv);
     return true;
   } catch (e, st) {
     debugPrint('Dacx: MediaKit.ensureInitialized failed: $e\n$st');
@@ -188,7 +194,7 @@ void main(List<String> args) async {
 
   final windowOptions = WindowOptions(
     size: savedSize ?? const Size(960, 600),
-    minimumSize: const Size(480, 320),
+    minimumSize: WindowMetrics.normalMinimumSize,
     center: savedPos == null,
     title: 'Dacx',
     backgroundColor: Colors.transparent,
@@ -216,6 +222,10 @@ void main(List<String> args) async {
     if (!Platform.isWindows) return;
     try {
       await Future<void>.delayed(const Duration(milliseconds: 100));
+      if (await windowManager.isMaximized() ||
+          await windowManager.isFullScreen()) {
+        return;
+      }
       final size = await windowManager.getSize();
       await windowManager.setSize(Size(size.width + 1, size.height + 1));
       await windowManager.setSize(size);
@@ -241,9 +251,7 @@ void main(List<String> args) async {
   unawaited(
     windowManager.waitUntilReadyToShow(windowOptions, () async {
       try {
-        if (savedPos != null) {
-          await windowManager.setPosition(savedPos);
-        }
+        await restoreWindowGeometry(settings, position: savedPos);
         await windowManager.setAlwaysOnTop(settings.alwaysOnTop);
         await applyHiddenTitleBarBestEffort();
       } catch (e) {
@@ -261,7 +269,13 @@ void main(List<String> args) async {
   if (!playbackRuntimeReady) {
     runApp(MissingPlaybackRuntimeApp(onQuit: () => exit(0)));
   } else {
-    final cliFile = _parseCliFilePath(args);
+    final cliFiles = CliArgsPolicy.parse(
+      args,
+      isWindows: Platform.isWindows,
+      fileExists: (path) => File(path).existsSync(),
+      newInstanceFlag: InstanceModeService.newInstanceFlag,
+      maxItems: PlaylistService.maxQueueItems,
+    );
     final updateService = UpdateService(debugLog: debugLog, debugSource: 'app');
     await hardwareProbe;
     runApp(
@@ -269,7 +283,8 @@ void main(List<String> args) async {
         settings: settings,
         debugLog: debugLog,
         updateService: updateService,
-        initialFile: cliFile,
+        initialFile: cliFiles.isEmpty ? null : cliFiles.first,
+        initialQueueFiles: cliFiles.skip(1).toList(growable: false),
       ),
     );
   }
@@ -323,74 +338,22 @@ bool _isPositionOnScreen(Offset pos, Size windowSize) {
   return withinX && withinY;
 }
 
-/// Extracts the first CLI argument that looks like a file path.
-String? _parseCliFilePath(List<String> args) {
-  for (final rawArg in args) {
-    if (rawArg.trim().isEmpty || rawArg.startsWith('-')) continue;
-    if (rawArg == InstanceModeService.newInstanceFlag) continue;
-    final candidatePath = _normalizeCliPath(rawArg);
-    if (candidatePath == null) continue;
-    if (PlayableSource.isSupportedUrl(candidatePath)) {
-      return candidatePath;
-    }
-    if (File(candidatePath).existsSync()) {
-      return candidatePath;
-    }
-  }
-  return null;
-}
-
-String? _normalizeCliPath(String value) {
-  final trimmed = value.trim();
-  if (trimmed.isEmpty) return null;
-
-  if (trimmed.length >= 2 &&
-      ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-          (trimmed.startsWith("'") && trimmed.endsWith("'")))) {
-    return trimmed.substring(1, trimmed.length - 1);
-  }
-
-  final uri = Uri.tryParse(trimmed);
-  if (uri != null && uri.scheme == 'file') {
-    try {
-      return uri.toFilePath(windows: Platform.isWindows);
-    } catch (e) {
-      if (kDebugMode) {
-        debugPrint('Dacx: parseCliFilePath toFilePath failed: $e');
-      }
-      return null;
-    }
-  }
-
-  if (uri != null &&
-      (uri.scheme == 'http' || uri.scheme == 'https') &&
-      PlayableSource.isSupportedUrl(trimmed)) {
-    return trimmed;
-  }
-
-  if (!trimmed.contains(':')) return trimmed;
-
-  // Preserve Windows paths such as C:\music\song.mp3
-  try {
-    if (Platform.isWindows &&
-        trimmed.length > 2 &&
-        RegExp(r'^[a-zA-Z]:[\\/]').hasMatch(trimmed)) {
-      return trimmed;
-    }
-  } catch (e) {
-    if (kDebugMode) {
-      debugPrint('Dacx: parseCliFilePath windows regex failed: $e');
-    }
-  }
-
-  return null;
-}
-
 class DacxApp extends StatefulWidget {
   final SettingsService settings;
   final DebugLogService debugLog;
   final UpdateService updateService;
   final String? initialFile;
+  final List<String> initialQueueFiles;
+  final bool Function() shouldWarnForInstallLocation;
+  final Widget Function(BuildContext context, SettingsService settings)?
+  homeBuilder;
+  final VoidCallback? onMaterialAppBuild;
+  final Widget Function(
+    BuildContext context,
+    SettingsService settings,
+    ValueChanged<bool> onCompactModeChanged,
+  )?
+  playerHomeBuilder;
 
   const DacxApp({
     super.key,
@@ -398,6 +361,12 @@ class DacxApp extends StatefulWidget {
     required this.debugLog,
     required this.updateService,
     this.initialFile,
+    this.initialQueueFiles = const [],
+    this.shouldWarnForInstallLocation =
+        MacosInstallLocationService.shouldWarnForCurrentApp,
+    @visibleForTesting this.homeBuilder,
+    @visibleForTesting this.onMaterialAppBuild,
+    @visibleForTesting this.playerHomeBuilder,
   });
 
   @override
@@ -408,12 +377,17 @@ class _DacxAppState extends State<DacxApp>
     with WindowListener, WidgetsBindingObserver {
   bool _applyingWindowVisuals = false;
   bool _pendingWindowVisuals = false;
+  bool _pendingWindowNudge = false;
   Timer? _geometrySaveDebounce;
+  bool _inMiniPlayer = false;
   _ThemeBundle? _cachedThemes;
   _ThemeInputs? _cachedThemeInputs;
   late final TrayService _tray;
+  final PlayerRemote _playerRemote = PlayerRemote();
   bool _trayLabelsSynced = false;
   late WindowVisualInputs _visualInputs;
+  late _ShellInputs _shell;
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   late bool _minimizeToTray;
 
   bool _isEffectiveBlurEnabled(SettingsService settings) {
@@ -507,7 +481,7 @@ class _DacxAppState extends State<DacxApp>
   @override
   void initState() {
     super.initState();
-    _tray = TrayService(onQuit: _quitFromTray);
+    _tray = TrayService(onQuit: _quitFromTray, remote: _playerRemote);
     widget.debugLog.logLazy(
       category: DebugLogCategory.system,
       event: 'app_init',
@@ -519,6 +493,7 @@ class _DacxAppState extends State<DacxApp>
     WidgetsBinding.instance.addObserver(this);
     windowManager.addListener(this);
     _visualInputs = WindowVisualInputs.fromSettings(widget.settings);
+    _shell = _readShellInputs(widget.settings);
     _minimizeToTray = widget.settings.minimizeToTray;
     widget.settings.addListener(_onSettingsChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -535,6 +510,7 @@ class _DacxAppState extends State<DacxApp>
     windowManager.removeListener(this);
     widget.settings.removeListener(_onSettingsChanged);
     unawaited(_tray.dispose());
+    _playerRemote.dispose();
     widget.settings.dispose();
     super.dispose();
   }
@@ -560,6 +536,41 @@ class _DacxAppState extends State<DacxApp>
       _minimizeToTray = minimizeToTray;
       unawaited(_syncMinimizeToTray());
     }
+    final shell = _readShellInputs(widget.settings);
+    if (shell != _shell) {
+      setState(() => _shell = shell);
+    }
+  }
+
+  _ShellInputs _readShellInputs(SettingsService s) {
+    final blurEnabled = _isEffectiveBlurEnabled(s);
+    final uiOpacityValue = _windowOpacityAllowed(s) ? s.windowOpacity : 1.0;
+    const opacityMin = SettingsService.windowOpacityMin;
+    final opacitySliderT = ((uiOpacityValue - opacityMin) / (1.0 - opacityMin))
+        .clamp(0.0, 1.0);
+    // Opacity slider → Flutter shell tint strength (native window opacity
+    // stays at 1.0 so acrylic/vibrancy can composite). Floor at ~0.22 so
+    // chrome stays readable over the blur.
+    final blurUiOpacity =
+        (Platform.isWindows || Platform.isMacOS || Platform.isLinux) &&
+            blurEnabled
+        ? lerpDouble(0.22, 0.82, Curves.easeOut.transform(opacitySliderT))!
+        : 1.0;
+    final popupAlpha = blurEnabled
+        ? ((Platform.isWindows || Platform.isMacOS || Platform.isLinux)
+              ? (blurUiOpacity + 0.12).clamp(0.0, 1.0)
+              : 0.96)
+        : 1.0;
+    return _ShellInputs(
+      themeMode: s.themeMode,
+      theme: _ThemeInputs(
+        seed: s.accentColor.color,
+        blurEnabled: blurEnabled,
+        blurStrength: s.windowBlurStrength,
+        blurUiOpacity: blurUiOpacity,
+        popupAlpha: popupAlpha,
+      ),
+    );
   }
 
   Future<void> _syncMinimizeToTray({AppLocalizations? l10n}) async {
@@ -573,9 +584,9 @@ class _DacxAppState extends State<DacxApp>
       }
     }
     if (enabled) {
-      final showLabel = l10n?.trayShow ?? 'Show Dacx';
-      final quitLabel = l10n?.trayQuit ?? 'Quit';
-      await _tray.init(showLabel: showLabel, quitLabel: quitLabel);
+      await _tray.init(
+        labels: TrayLabels.fromL10n(l10n ?? AppLocalizationsEn()),
+      );
     } else {
       final wasHidden = !(await windowManager.isVisible());
       await _tray.dispose();
@@ -666,7 +677,9 @@ class _DacxAppState extends State<DacxApp>
   @override
   void onWindowFocus() {
     unawaited(_syncKeyboardState());
-    unawaited(_applyWindowVisualSettings());
+    if (Platform.isWindows && _isEffectiveBlurEnabled(widget.settings)) {
+      unawaited(_applyWindowVisualSettings(fromFocus: true));
+    }
   }
 
   @override
@@ -685,8 +698,18 @@ class _DacxAppState extends State<DacxApp>
         Brightness.dark;
   }
 
-  Future<void> _applyWindowVisualSettings() async {
+  Future<bool> _isMaximizedOrFullScreen() async {
+    try {
+      return await windowManager.isMaximized() ||
+          await windowManager.isFullScreen();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _applyWindowVisualSettings({bool fromFocus = false}) async {
     if (!mounted) return;
+    if (!fromFocus) _pendingWindowNudge = true;
     if (_applyingWindowVisuals) {
       _pendingWindowVisuals = true;
       return;
@@ -694,6 +717,8 @@ class _DacxAppState extends State<DacxApp>
     _applyingWindowVisuals = true;
     do {
       _pendingWindowVisuals = false;
+      final nudge = _pendingWindowNudge;
+      _pendingWindowNudge = false;
       final s = widget.settings;
       final blurEnabled = _isEffectiveBlurEnabled(s);
       final bypassNativeOpacity = _shouldBypassNativeOpacity(blurEnabled);
@@ -762,9 +787,11 @@ class _DacxAppState extends State<DacxApp>
             }
             // Size nudge forces DWM to recomposite after style/effect change.
             try {
-              final size = await windowManager.getSize();
-              await windowManager.setSize(Size(size.width + 1, size.height));
-              await windowManager.setSize(size);
+              if (nudge && !await _isMaximizedOrFullScreen()) {
+                final size = await windowManager.getSize();
+                await windowManager.setSize(Size(size.width + 1, size.height));
+                await windowManager.setSize(size);
+              }
             } catch (_) {}
           } else if (Platform.isMacOS) {
             await _applyMacOSBlur(strength: strength);
@@ -821,10 +848,20 @@ class _DacxAppState extends State<DacxApp>
   void onWindowResized() => _scheduleGeometrySave();
 
   @override
+  void onWindowMaximize() => _scheduleGeometrySave();
+
+  @override
+  void onWindowUnmaximize() => _scheduleGeometrySave();
+
+  @override
   void onWindowMove() => _scheduleGeometrySave();
 
   @override
   void onWindowMoved() => _scheduleGeometrySave();
+
+  void _onCompactModeChanged(bool compact) {
+    _inMiniPlayer = compact;
+  }
 
   void _scheduleGeometrySave() {
     _geometrySaveDebounce?.cancel();
@@ -834,200 +871,176 @@ class _DacxAppState extends State<DacxApp>
   }
 
   Future<void> _saveGeometry() async {
-    if (!widget.settings.rememberWindow) return;
+    final settings = widget.settings;
+    if (!settings.rememberWindow || _inMiniPlayer) return;
+    final bool fullscreen;
+    final bool minimized;
+    final bool maximized;
+    try {
+      fullscreen = await windowManager.isFullScreen();
+      minimized = await windowManager.isMinimized();
+      maximized = await windowManager.isMaximized();
+    } catch (_) {
+      return;
+    }
+    if (fullscreen || minimized) return;
+    if (maximized) {
+      settings.windowMaximized = true;
+      return;
+    }
     final size = await windowManager.getSize();
     final pos = await windowManager.getPosition();
-    widget.settings.saveWindowSize(size);
-    widget.settings.saveWindowPosition(pos);
+    settings.saveWindowSize(size);
+    settings.saveWindowPosition(pos);
+    settings.windowMaximized = false;
   }
 
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: widget.settings,
-      builder: (context, _) {
-        final s = widget.settings;
-        final blurEnabled = _isEffectiveBlurEnabled(s);
-        final uiOpacityValue = _windowOpacityAllowed(s) ? s.windowOpacity : 1.0;
-        const opacityMin = SettingsService.windowOpacityMin;
-        final opacitySliderT =
-            ((uiOpacityValue - opacityMin) / (1.0 - opacityMin)).clamp(
-              0.0,
-              1.0,
-            );
-        // Opacity slider → Flutter shell tint strength (native window opacity
-        // stays at 1.0 so acrylic/vibrancy can composite). Floor at ~0.22 so
-        // chrome stays readable over the blur.
-        final blurUiOpacity =
-            (Platform.isWindows || Platform.isMacOS || Platform.isLinux) &&
-                blurEnabled
-            ? lerpDouble(0.22, 0.82, Curves.easeOut.transform(opacitySliderT))!
-            : 1.0;
-        final popupAlpha = blurEnabled
-            ? ((Platform.isWindows || Platform.isMacOS || Platform.isLinux)
-                  ? (blurUiOpacity + 0.12).clamp(0.0, 1.0)
-                  : 0.96)
-            : 1.0;
-        final inputs = _ThemeInputs(
-          seed: s.accentColor.color,
-          blurEnabled: blurEnabled,
-          blurStrength: s.windowBlurStrength,
-          blurUiOpacity: blurUiOpacity,
-          popupAlpha: popupAlpha,
-        );
-        final themes = _cachedThemeInputs == inputs && _cachedThemes != null
-            ? _cachedThemes!
-            : (_cachedThemes = _buildThemes(inputs));
-        _cachedThemeInputs = inputs;
+    widget.onMaterialAppBuild?.call();
+    final shell = _shell;
+    final inputs = shell.theme;
+    final blurEnabled = inputs.blurEnabled;
+    final themes = _cachedThemeInputs == inputs && _cachedThemes != null
+        ? _cachedThemes!
+        : (_cachedThemes = _buildThemes(inputs));
+    _cachedThemeInputs = inputs;
 
-        return MaterialApp(
-          onGenerateTitle: (context) => AppLocalizations.of(context).appTitle,
-          debugShowCheckedModeBanner: false,
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          scrollBehavior: const _NoBounceScrollBehavior(),
-          themeMode: s.themeMode,
-          theme: themes.light,
-          darkTheme: themes.dark,
-          // Critical for macOS/Windows/Linux blur: Flutter's Metal/OpenGL
-          // surface starts opaque. Without BlendMode.clear, semi-transparent
-          // widgets composite onto that opaque buffer (looks solid dark) and
-          // never reveal the NSVisualEffectView / acrylic behind.
-          // Pattern from macos_window_utils official example.
-          builder: (context, child) {
-            if (!_trayLabelsSynced && TrayService.isSupported) {
-              _trayLabelsSynced = true;
-              final l10n = AppLocalizations.of(context);
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                unawaited(_syncMinimizeToTray(l10n: l10n));
-              });
-            }
-            Widget content = _MacInstallLocationWarning(
-              debugLog: widget.debugLog,
-              child: child ?? const SizedBox.shrink(),
-            );
-            if (blurEnabled) {
-              content = DecoratedBox(
-                decoration: const BoxDecoration(
-                  color: Color(0xFF000000),
-                  backgroundBlendMode: BlendMode.clear,
-                ),
-                child: content,
-              );
-            }
-            return content;
-          },
-          home: PlayerScreen(
-            settings: s,
-            debugLog: widget.debugLog,
-            updateService: widget.updateService,
-            initialFile: widget.initialFile,
-            onQuitRequest: _quitFromTray,
-          ),
+    return MaterialApp(
+      navigatorKey: _navigatorKey,
+      onGenerateTitle: (context) => AppLocalizations.of(context).appTitle,
+      debugShowCheckedModeBanner: false,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      scrollBehavior: const _NoBounceScrollBehavior(),
+      themeMode: shell.themeMode,
+      theme: themes.light,
+      darkTheme: themes.dark,
+      // Critical for macOS/Windows/Linux blur: Flutter's Metal/OpenGL
+      // surface starts opaque. Without BlendMode.clear, semi-transparent
+      // widgets composite onto that opaque buffer (looks solid dark) and
+      // never reveal the NSVisualEffectView / acrylic behind.
+      // Pattern from macos_window_utils official example.
+      builder: (context, child) {
+        if (!_trayLabelsSynced && TrayService.isSupported) {
+          _trayLabelsSynced = true;
+          final l10n = AppLocalizations.of(context);
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            unawaited(_syncMinimizeToTray(l10n: l10n));
+          });
+        }
+        Widget content = _MacInstallLocationWarning(
+          debugLog: widget.debugLog,
+          navigatorKey: _navigatorKey,
+          shouldWarn: widget.shouldWarnForInstallLocation,
+          child: child ?? const SizedBox.shrink(),
         );
+        if (blurEnabled) {
+          content = DecoratedBox(
+            decoration: const BoxDecoration(
+              color: Color(0xFF000000),
+              backgroundBlendMode: BlendMode.clear,
+            ),
+            child: content,
+          );
+        }
+        return content;
       },
+      home: ListenableBuilder(
+        listenable: widget.settings,
+        builder: (context, _) =>
+            widget.homeBuilder?.call(context, widget.settings) ??
+            widget.playerHomeBuilder?.call(
+              context,
+              widget.settings,
+              _onCompactModeChanged,
+            ) ??
+            PlayerScreen(
+              settings: widget.settings,
+              debugLog: widget.debugLog,
+              updateService: widget.updateService,
+              initialFile: widget.initialFile,
+              initialQueueFiles: widget.initialQueueFiles,
+              onQuitRequest: _quitFromTray,
+              onCompactModeChanged: _onCompactModeChanged,
+              playerRemote: _playerRemote,
+            ),
+      ),
     );
   }
 
   _ThemeBundle _buildThemes(_ThemeInputs inputs) {
-    final lightScheme = ColorScheme.fromSeed(
-      seedColor: inputs.seed,
-      brightness: Brightness.light,
-    );
-    final darkScheme = ColorScheme.fromSeed(
-      seedColor: inputs.seed,
-      brightness: Brightness.dark,
-    );
-    final lightVisuals = WindowVisuals.fromScheme(
-      lightScheme,
-      blurEnabled: inputs.blurEnabled,
-      blurStrength: inputs.blurStrength,
-      uiOpacity: inputs.blurUiOpacity,
-    );
-    final darkVisuals = WindowVisuals.fromScheme(
-      darkScheme,
-      blurEnabled: inputs.blurEnabled,
-      blurStrength: inputs.blurStrength,
-      uiOpacity: inputs.blurUiOpacity,
-    );
+    ThemeData themeFor(Brightness brightness) {
+      final scheme = ColorScheme.fromSeed(
+        seedColor: inputs.seed,
+        brightness: brightness,
+      );
+      final visuals = WindowVisuals.fromScheme(
+        scheme,
+        blurEnabled: inputs.blurEnabled,
+        blurStrength: inputs.blurStrength,
+        uiOpacity: inputs.blurUiOpacity,
+      );
+      return _themeFor(scheme, visuals, inputs);
+    }
+
     return _ThemeBundle(
-      light: ThemeData(
-        colorScheme: lightScheme,
-        useMaterial3: true,
-        scaffoldBackgroundColor: inputs.blurEnabled
-            ? Colors.transparent
-            : lightVisuals.windowBottomColor,
-        canvasColor: lightVisuals.contentColor,
-        dividerColor: lightVisuals.dividerColor,
-        popupMenuTheme: PopupMenuThemeData(
-          color: lightVisuals.panelTopColor.withValues(
-            alpha: inputs.popupAlpha,
-          ),
-          surfaceTintColor: Colors.transparent,
-          elevation: inputs.blurEnabled
-              ? (4.0 * (1.0 - inputs.blurStrength)).clamp(1.0, 4.0)
-              : 8,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: lightVisuals.panelBorderColor),
-          ),
+      light: themeFor(Brightness.light),
+      dark: themeFor(Brightness.dark),
+    );
+  }
+
+  ThemeData _themeFor(
+    ColorScheme scheme,
+    WindowVisuals visuals,
+    _ThemeInputs inputs,
+  ) {
+    return ThemeData(
+      colorScheme: scheme,
+      useMaterial3: true,
+      brightness: scheme.brightness,
+      scaffoldBackgroundColor: inputs.blurEnabled
+          ? Colors.transparent
+          : visuals.windowBottomColor,
+      canvasColor: visuals.contentColor,
+      dividerColor: visuals.dividerColor,
+      popupMenuTheme: PopupMenuThemeData(
+        color: visuals.panelTopColor.withValues(alpha: inputs.popupAlpha),
+        surfaceTintColor: Colors.transparent,
+        elevation: inputs.blurEnabled
+            ? (4.0 * (1.0 - inputs.blurStrength)).clamp(1.0, 4.0)
+            : 8,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: visuals.panelBorderColor),
         ),
-        cardTheme: inputs.blurEnabled
-            ? CardThemeData(
-                color: lightVisuals.panelTopColor.withValues(alpha: 0.92),
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: BorderSide(color: lightVisuals.panelBorderColor),
-                ),
-              )
-            : null,
-        snackBarTheme: const SnackBarThemeData(showCloseIcon: true),
-        extensions: [lightVisuals],
       ),
-      dark: ThemeData(
-        colorScheme: darkScheme,
-        useMaterial3: true,
-        brightness: Brightness.dark,
-        scaffoldBackgroundColor: inputs.blurEnabled
-            ? Colors.transparent
-            : darkVisuals.windowBottomColor,
-        canvasColor: darkVisuals.contentColor,
-        dividerColor: darkVisuals.dividerColor,
-        popupMenuTheme: PopupMenuThemeData(
-          color: darkVisuals.panelTopColor.withValues(alpha: inputs.popupAlpha),
-          surfaceTintColor: Colors.transparent,
-          elevation: inputs.blurEnabled
-              ? (4.0 * (1.0 - inputs.blurStrength)).clamp(1.0, 4.0)
-              : 8,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(color: darkVisuals.panelBorderColor),
-          ),
-        ),
-        cardTheme: inputs.blurEnabled
-            ? CardThemeData(
-                color: darkVisuals.panelTopColor.withValues(alpha: 0.92),
-                elevation: 0,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: BorderSide(color: darkVisuals.panelBorderColor),
-                ),
-              )
-            : null,
-        snackBarTheme: const SnackBarThemeData(showCloseIcon: true),
-        extensions: [darkVisuals],
-      ),
+      cardTheme: inputs.blurEnabled
+          ? CardThemeData(
+              color: visuals.panelTopColor.withValues(alpha: 0.92),
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: BorderSide(color: visuals.panelBorderColor),
+              ),
+            )
+          : null,
+      snackBarTheme: const SnackBarThemeData(showCloseIcon: true),
+      extensions: [visuals],
     );
   }
 }
 
 class _MacInstallLocationWarning extends StatefulWidget {
   final DebugLogService debugLog;
+  final GlobalKey<NavigatorState> navigatorKey;
+  final bool Function() shouldWarn;
   final Widget child;
 
   const _MacInstallLocationWarning({
     required this.debugLog,
+    required this.navigatorKey,
+    required this.shouldWarn,
     required this.child,
   });
 
@@ -1053,7 +1066,9 @@ class _MacInstallLocationWarningState
 
   Future<void> _showIfNeeded() async {
     if (!mounted || _shown) return;
-    if (!MacosInstallLocationService.shouldWarnForCurrentApp()) return;
+    if (!widget.shouldWarn()) return;
+    final navigatorContext = widget.navigatorKey.currentContext;
+    if (navigatorContext == null || !navigatorContext.mounted) return;
     _shown = true;
     widget.debugLog.log(
       category: DebugLogCategory.update,
@@ -1061,9 +1076,9 @@ class _MacInstallLocationWarningState
       message: 'Dacx is running outside /Applications.',
       severity: DebugSeverity.warn,
     );
-    final l10n = AppLocalizations.of(context);
+    final l10n = AppLocalizations.of(navigatorContext);
     await showDialog<void>(
-      context: context,
+      context: navigatorContext,
       builder: (context) => AlertDialog(
         title: Text(l10n.dialogMacInstallLocationTitle),
         content: Text(l10n.dialogMacInstallLocationMessage),
@@ -1113,6 +1128,22 @@ class _ThemeInputs {
     blurUiOpacity,
     popupAlpha,
   );
+}
+
+class _ShellInputs {
+  final ThemeMode themeMode;
+  final _ThemeInputs theme;
+
+  const _ShellInputs({required this.themeMode, required this.theme});
+
+  @override
+  bool operator ==(Object other) =>
+      other is _ShellInputs &&
+      other.themeMode == themeMode &&
+      other.theme == theme;
+
+  @override
+  int get hashCode => Object.hash(themeMode, theme);
 }
 
 class _ThemeBundle {

@@ -5,6 +5,7 @@
 import { execSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { platform } from 'node:os';
+import { sevenZipExecutable, sevenZipInstallHint } from './get-libmpv.js';
 
 const target = process.argv[2];
 if (!['win', 'mac', 'linux'].includes(target)) {
@@ -45,6 +46,30 @@ function canRun(cmd) {
   } catch {
     return false;
   }
+}
+
+function hasSevenZip() {
+  try {
+    sevenZipExecutable();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// get:libmpv extracts the pinned .7z archives, so a fresh builder needs 7-Zip.
+function ensureSevenZip(installCommand) {
+  if (hasSevenZip()) {
+    console.log('✔ 7-Zip found');
+    return;
+  }
+  console.log('\nInstalling 7-Zip (required by npm run get:libmpv)...');
+  run(installCommand, { allowFail: true });
+  if (!hasSevenZip()) {
+    console.error(`\n✖ 7-Zip is required but could not be installed.\n  Install it with: ${sevenZipInstallHint()}`);
+    process.exit(1);
+  }
+  console.log('✔ 7-Zip installed');
 }
 
 function header(msg) {
@@ -138,6 +163,8 @@ function setupWindows() {
   console.log('     wix eula accept wix7');
   console.log('   (WiX v3 candle/light is no longer supported.)');
 
+  ensureSevenZip('winget install --id 7zip.7zip -e --accept-source-agreements --accept-package-agreements');
+
   // Common steps
   commonSetup();
 
@@ -200,6 +227,8 @@ function setupMac() {
     console.log('✔ CocoaPods found');
   }
 
+  ensureSevenZip('brew install sevenzip');
+
   // Common steps
   commonSetup();
 
@@ -213,14 +242,13 @@ function setupMac() {
 function setupLinux() {
   header('Dacx: Linux setup (apt-based)');
 
-  // System packages for Flutter desktop + media_kit (libmpv)
+  // System packages for Flutter desktop, pinned libmpv extraction, and packaging.
   const packages = [
     'clang', 'cmake', 'ninja-build', 'pkg-config',
     'libgtk-3-dev', 'libx11-dev', 'libxi-dev', 'libepoxy-dev',
-    'libmpv-dev', 'mpv',
     'libunwind-dev',
     'patchelf',
-    'curl', 'git', 'unzip', 'xz-utils', 'zip',
+    'curl', 'git', 'unzip', 'xz-utils', 'zip', '7zip',
     'flatpak', 'flatpak-builder',
   ];
 

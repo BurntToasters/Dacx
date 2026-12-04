@@ -160,6 +160,30 @@ abstract class AppLocalizations {
   /// **'Quit'**
   String get trayQuit;
 
+  /// No description provided for @trayNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Next'**
+  String get trayNext;
+
+  /// No description provided for @trayPrevious.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous'**
+  String get trayPrevious;
+
+  /// System tray tooltip while media is loaded.
+  ///
+  /// In en, this message translates to:
+  /// **'{title} · Dacx'**
+  String trayTooltipTrack(String title);
+
+  /// System tray tooltip while media with a known artist is loaded.
+  ///
+  /// In en, this message translates to:
+  /// **'{title} - {artist} · Dacx'**
+  String trayTooltipTrackArtist(String title, String artist);
+
   /// No description provided for @settingsRememberWindow.
   ///
   /// In en, this message translates to:
@@ -307,7 +331,7 @@ abstract class AppLocalizations {
   /// No description provided for @missingLibmpvBody.
   ///
   /// In en, this message translates to:
-  /// **'Dacx needs libmpv. Official AppImage, tar, and Flatpak builds bundle it — this screen means that copy is missing or unloadable. For deb/rpm or a source build, install your distro package (Debian/Ubuntu: libmpv2, Fedora: mpv-libs, Arch: mpv) and launch again.'**
+  /// **'Dacx needs libmpv. Official Linux builds bundle the pinned library; this copy is missing or unloadable. Older DEB/RPM installs without a bundled copy may need your distro package (Debian/Ubuntu: libmpv2, Fedora: mpv-libs, Arch: mpv); install it and launch again.'**
   String get missingLibmpvBody;
 
   /// No description provided for @missingLibmpvQuit.
@@ -832,6 +856,12 @@ abstract class AppLocalizations {
   /// **'Could not open file. Try another file.'**
   String get snackFileLoadFailed;
 
+  /// One summary shown when several files in a batch fail to load.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 file could not be opened} other{{count} files could not be opened}}'**
+  String snackLoadFailuresSummary(int count);
+
   /// No description provided for @snackQueueTruncated.
   ///
   /// In en, this message translates to:
@@ -886,6 +916,12 @@ abstract class AppLocalizations {
   /// **'Could not scan folder. {detail}'**
   String snackFolderScanFailed(String detail);
 
+  /// Detail for the folder scan failure message when the picked folder does not exist or cannot be reached.
+  ///
+  /// In en, this message translates to:
+  /// **'The folder is missing or unreachable.'**
+  String get folderScanMissingDetail;
+
   /// No description provided for @snackFolderScanSkipped.
   ///
   /// In en, this message translates to:
@@ -921,6 +957,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Got it'**
   String get actionDismissTip;
+
+  /// No description provided for @emptyStateRecentTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Recent'**
+  String get emptyStateRecentTitle;
 
   /// No description provided for @dropOverlayHint.
   ///
@@ -1003,7 +1045,7 @@ abstract class AppLocalizations {
   /// No description provided for @linuxUpdateGuidanceDebRpm.
   ///
   /// In en, this message translates to:
-  /// **'Install the new package (.deb / .rpm) from the release page.'**
+  /// **'This legacy DEB/RPM package is no longer published. Remove it with your distro package manager, then install the AppImage or Flatpak from the release page.'**
   String get linuxUpdateGuidanceDebRpm;
 
   /// No description provided for @linuxUpdateGuidancePortable.
@@ -1221,6 +1263,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Mix all audio tracks (Experimental)'**
   String get menuMixAllAudioTracks;
+
+  /// No description provided for @menuTracks.
+  ///
+  /// In en, this message translates to:
+  /// **'Tracks'**
+  String get menuTracks;
 
   /// No description provided for @menuSleepTimer.
   ///
@@ -1678,6 +1726,18 @@ abstract class AppLocalizations {
   /// **'{position} of {duration}'**
   String semanticsSeekBarValue(String position, String duration);
 
+  /// No description provided for @seekDurationToggleShowRemaining.
+  ///
+  /// In en, this message translates to:
+  /// **'Total duration. Click to show remaining time'**
+  String get seekDurationToggleShowRemaining;
+
+  /// No description provided for @seekDurationToggleShowTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'Remaining time. Click to show total duration'**
+  String get seekDurationToggleShowTotal;
+
   /// No description provided for @semanticsAccentColor.
   ///
   /// In en, this message translates to:
@@ -1743,6 +1803,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'View'**
   String get updateActionView;
+
+  /// No description provided for @updateActionLater.
+  ///
+  /// In en, this message translates to:
+  /// **'Later'**
+  String get updateActionLater;
+
+  /// No description provided for @updateWhatsNewTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'What\'s new'**
+  String get updateWhatsNewTitle;
+
+  /// No description provided for @updateWhatsNewMore.
+  ///
+  /// In en, this message translates to:
+  /// **'+{count} more'**
+  String updateWhatsNewMore(int count);
+
+  /// No description provided for @updateReleaseNotesAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Release notes'**
+  String get updateReleaseNotesAction;
+
+  /// No description provided for @updateDialogCancelling.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancelling…'**
+  String get updateDialogCancelling;
 
   /// No description provided for @snackUpdatedToVersion.
   ///
@@ -1875,6 +1965,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Update started.'**
   String get updateOutcomeStarted;
+
+  /// No description provided for @updateOutcomeCancelled.
+  ///
+  /// In en, this message translates to:
+  /// **'Update cancelled.'**
+  String get updateOutcomeCancelled;
 
   /// No description provided for @windowMinimize.
   ///
@@ -2530,6 +2626,42 @@ abstract class AppLocalizations {
   /// **'Add playback marker'**
   String get shortcutAddPlaybackMarker;
 
+  /// Shortcut action.
+  ///
+  /// In en, this message translates to:
+  /// **'Toggle play queue'**
+  String get shortcutToggleQueue;
+
+  /// Shortcut action.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop'**
+  String get shortcutStop;
+
+  /// Shortcut action.
+  ///
+  /// In en, this message translates to:
+  /// **'Open settings'**
+  String get shortcutOpenSettings;
+
+  /// Shortcut action.
+  ///
+  /// In en, this message translates to:
+  /// **'Show media info'**
+  String get shortcutShowMediaInfo;
+
+  /// Shortcut action.
+  ///
+  /// In en, this message translates to:
+  /// **'Seek forward 30 seconds'**
+  String get shortcutSeekForwardLarge;
+
+  /// Shortcut action.
+  ///
+  /// In en, this message translates to:
+  /// **'Seek backward 30 seconds'**
+  String get shortcutSeekBackLarge;
+
   /// Screen reader label for the A-B range on the seek bar.
   ///
   /// In en, this message translates to:
@@ -2541,6 +2673,84 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Playback marker: {label}'**
   String seekMarkerSemantics(String label);
+
+  /// Snackbar shown when the engine fails to play a URL stream.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not play this stream.'**
+  String get snackStreamPlaybackFailed;
+
+  /// Screen reader label for the buffering indicator while a stream loads.
+  ///
+  /// In en, this message translates to:
+  /// **'Buffering'**
+  String get semanticsBuffering;
+
+  /// Screen reader label for an equalizer band slider. The placeholder is the frequency label, for example 60 Hz.
+  ///
+  /// In en, this message translates to:
+  /// **'{band} band'**
+  String eqBandLabel(String band);
+
+  /// Screen reader value for an equalizer band slider. The placeholder is the gain in dB.
+  ///
+  /// In en, this message translates to:
+  /// **'{gain} dB'**
+  String eqBandValue(String gain);
+
+  /// Number of items in the play queue, shown under the queue drawer title.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 item} other{{count} items}}'**
+  String queueItemCount(int count);
+
+  /// Window title while media is loaded. The placeholder is the media title.
+  ///
+  /// In en, this message translates to:
+  /// **'{title} - Dacx'**
+  String windowTitleWithMedia(String title);
+
+  /// Label for the video codec row in the media info dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Video codec'**
+  String get mediaInfoVideoCodec;
+
+  /// Label for the audio codec row in the media info dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Audio codec'**
+  String get mediaInfoAudioCodec;
+
+  /// Label for the bitrate row in the media info dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Bitrate'**
+  String get mediaInfoBitrate;
+
+  /// Label for the audio sample rate row in the media info dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Sample rate'**
+  String get mediaInfoSampleRate;
+
+  /// Label for the audio channel count row in the media info dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Channels'**
+  String get mediaInfoChannels;
+
+  /// Label for the video frame rate row in the media info dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Frame rate'**
+  String get mediaInfoFrameRate;
+
+  /// Label for the file size row in the media info dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'File size'**
+  String get mediaInfoFileSize;
 }
 
 class _AppLocalizationsDelegate

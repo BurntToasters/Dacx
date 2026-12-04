@@ -1,15 +1,14 @@
-<!-- > [!NOTE]
-> 🅱️ This is a Beta build. -->
+> [!NOTE]
+> 🅱️ This is a Beta build.
 
 # ⬇️ Downloads
 
 | <img height="20" src="https://raw.githubusercontent.com/BurntToasters/bcls/main/media/windows.png" /> Windows | <img height="20" src="https://raw.githubusercontent.com/BurntToasters/bcls/main/media/mac.png" /> macOS | <img height="20" src="https://raw.githubusercontent.com/BurntToasters/bcls/main/media/linux.png" /> Linux |
 | :--- | :--- | :--- |
-| **MSI:** [x64](https://github.com/BurntToasters/Dacx/releases/download/v1.0.2/Dacx-Windows-x64.msi) | **[Universal DMG](https://github.com/BurntToasters/Dacx/releases/download/v1.0.2/Dacx-macOS.dmg)** | **AppImage:** [x64](https://github.com/BurntToasters/Dacx/releases/download/v1.0.2/Dacx-Linux-x86_64.AppImage) |
-| | **[Universal ZIP](https://github.com/BurntToasters/Dacx/releases/download/v1.0.2/Dacx-macOS.zip)** | **DEB (Deprecated):** [x64](https://github.com/BurntToasters/Dacx/releases/download/v1.0.2/Dacx-Linux-amd64.deb) |
-| | | **RPM (Deprecated):** [x64](https://github.com/BurntToasters/Dacx/releases/download/v1.0.2/Dacx-Linux-x86_64.rpm) |
-| | | **Flatpak:** [x64](https://github.com/BurntToasters/Dacx/releases/download/v1.0.2/Dacx-Linux-x86_64.flatpak) |
-| | | **TAR (Generic Linux):** [x64](https://github.com/BurntToasters/Dacx/releases/download/v1.0.2/Dacx-Linux-x86_64.tar.gz) |
+| **MSI:** [x64](https://github.com/BurntToasters/Dacx/releases/download/v1.1.0-beta.1/Dacx-Windows-x64.msi) | **[Universal DMG](https://github.com/BurntToasters/Dacx/releases/download/v1.1.0-beta.1/Dacx-macOS.dmg)** | **AppImage:** [x64](https://github.com/BurntToasters/Dacx/releases/download/v1.1.0-beta.1/Dacx-Linux-x86_64.AppImage) |
+| | **[Universal ZIP](https://github.com/BurntToasters/Dacx/releases/download/v1.1.0-beta.1/Dacx-macOS.zip)** | |
+| | | **Flatpak:** [x64](https://github.com/BurntToasters/Dacx/releases/download/v1.1.0-beta.1/Dacx-Linux-x86_64.flatpak) |
+| | | **TAR (Generic Linux):** [x64](https://github.com/BurntToasters/Dacx/releases/download/v1.1.0-beta.1/Dacx-Linux-x86_64.tar.gz) |
 
 > [!IMPORTANT]
 > The `.asc` files are my normal GPG signatures which you can verify using my GPG Public Key: https://tuxedo.rosie.run/GPG/BurntToasters_0xF2FBC20F_public.asc.
@@ -17,6 +16,61 @@
 > ⚠️ Arm64 Linux and Windows Binaries are NOT available at the moment. Its something I may get around to in the future but its not a priority.
 
 ### ℹ️ Enjoying Dacx? Consider [❤️ Supporting Me! ❤️](https://rosie.run/support)
+
+## Changes in `v1.1.0-beta.1:`
+- **NEW - Fullscreen controls:** In fullscreen, the title bar and controls now slide in over the video, so the video no longer resizes. They stay visible while you hover or drag on them, while a menu or the queue is open, and while playback is paused. Otherwise they hide after 3 seconds, and the cursor hides with them. Press Tab to show them; hidden controls cannot be reached with the keyboard.
+- **NEW - Mini-player:** The mini-player has its own compact layout with no title bar. Drag anywhere to move the window. Hover to show the title, previous / play-pause / next, and a seek bar. Audio shows its cover art, and video windows keep the video's aspect ratio. Double-click to leave the mini-player. Pressing F or choosing Fullscreen leaves the mini-player first, and changing Always on top in Settings no longer unpins it.
+- **NEW - More menu:** The ⋯ menu opens instantly next to its button. Sleep timer and track options are in submenus, and items show their keyboard shortcuts.
+- **NEW - Shortcuts:** `Q` toggles the play queue, `Shift+S` stops, `Ctrl/Cmd+,` opens Settings, `I` shows media info, and `Shift+Left/Right` seeks 30 seconds. You can rebind all of them. Settings also opens while a dialog is showing.
+- **NEW - Remaining time:** Click the duration next to the seek bar to switch between total and remaining time. The choice is remembered.
+- **NEW - Tray controls:** The tray menu now has Play/Pause, Next and Previous. The tray tooltip shows what is playing. On Windows, left-clicking the tray icon restores the window.
+- **NEW - Updates:** Before an update installs, Dacx shows what's new in that release and links to the full release notes. You can cancel a Windows update download.
+- **NEW - Network paths:** Files on network shares (`\\server\share`) now open when you pick them in a dialog, drop them, or reopen them from Recents or the queue. Network paths from the command line, Open With, playlist files and media controls are still refused.
+- **NEW - Formats:** Folder scans, drops and pickers now accept `m4b`, `oga`, `mka`, `ac3`, `eac3`, `dts`, `amr`, `weba`, `3gp` and `f4v` files.
+- **NEW - Playlist titles:** The play queue shows the titles stored in `.m3u` (`#EXTINF`) and `.pls` (`TitleN`) playlists. Saving the queue as a playlist keeps them.
+- **NEW - Windows taskbar:** The taskbar progress bar stays visible while paused and shows the paused state. It clears when playback stops or ends.
+- **NEW - Open File with several files:** Open File accepts several files at once. The first file plays and the rest are added to the queue. Playlist files in a multi-selection are skipped.
+- **NEW - Buffering indicator:** Streams that buffer for more than 0.4 seconds show a spinner over the video.
+- **NEW - Chapters on the seek bar:** Chapters appear as ticks on the seek bar, and hovering the bar shows the name of the chapter under the pointer.
+- **Update - Empty state:** Open File is now the main action. Reopen Last only appears when there is a recent file, and your most recent files are listed for one-click opening.
+- **Update - Audio view:** The now-playing view adapts to small windows and the mini-player instead of overflowing. It shows the album name when the file has one.
+- **Update - Transport:** Previous and Next are disabled when there is nothing to go to. The volume icon shows muted, low and high levels.
+- **Update - Settings:** Wide controls move under their label in narrow windows. You can reach and select accent colors with the keyboard.
+- **Update - Playback speed:** The speed chip and on-screen message show the exact rate instead of the nearest preset.
+- **Update - Messages:** A new message now replaces the one on screen instead of waiting in a queue. Loading a folder or playlist with missing files shows one summary instead of one message per file.
+- **Update - Windows media controls:** Video files show as video, not music, in the Windows media overlay.
+- **Update - Window title:** The window title and the title bar show the playing media, and return to `Dacx` when playback stops.
+- **Update - Media info:** Media Info shows the video and audio codec, bitrate, sample rate, channels, frame rate and file size. Video rows are hidden for audio files.
+- **Update - Keyboard focus:** Queue rows show a visible outline when they have keyboard focus.
+- **Update - Equalizer labels:** Each equalizer slider tells screen readers which band it controls and its gain.
+- **Update - Queue drawer:** The queue drawer shows the item count, and it scrolls to the current item when it opens on a long queue.
+- **Update - Video icons:** Video files show a film icon in the queue and in Recents.
+- **Fix - Add files to queue:** The picker now shows audio files on Windows and Linux, opens in your last folder, and reports errors.
+- **Fix - Track title:** The audio view and Media Info show the title and artist even when system media controls are turned off. They no longer keep the previous file's title.
+- **Fix - System media controls:** Windows and macOS media overlays no longer keep the previous track's artist or album when the new track has none.
+- **Fix - Window size:** Dacx no longer saves the window size while maximized, fullscreen, minimized or in the mini-player. A maximized window reopens maximized, and an invalid saved size falls back to the default.
+- **Fix - Mini-player toggle:** Toggling the mini-player twice quickly no longer loses the previous window size. If the resize fails, Dacx stays in the normal layout. Always-on-top returns to your current setting.
+- **Fix - macOS install location:** The warning shown when Dacx runs outside `/Applications` now appears instead of failing silently.
+- **Fix - macOS screenshot folder:** A custom screenshot folder keeps its access permission after you open files or clear Recents.
+- **Fix - Scroll volume:** Trackpads and high-resolution mouse wheels now change volume by one step per notch instead of jumping to 0 or 100.
+- **Update - Click to pause:** A single click pauses or resumes after the double-click recognition interval; a double-click toggles fullscreen without toggling playback.
+- **Fix - Windows blur:** Focusing the window no longer re-applies blur and nudges the window size when blur is off, maximized or fullscreen.
+- **Fix - Performance:** Volume, equalizer, subtitle and appearance sliders and window moves now save settings after you stop changing them, instead of rewriting the settings file on every step. Playback position updates no longer rebuild the controls on every tick, and changing a setting no longer rebuilds the whole app.
+- **Fix - Dialogs:** Advanced playback and Media Info dialogs now fit small windows.
+- **Fix - Unplayable files:** Files and streams that libmpv cannot play now show a message instead of looking loaded. In a queue, Dacx moves on to the next item, and it stops after one full lap if every item fails.
+- **Fix - Queue skip:** Next and Previous skip queue items that cannot be opened, and show one summary message for all of them.
+- **Fix - Command line files:** Every file passed on the command line or through Open With now opens. The first file plays and the rest are queued in order.
+- **Fix - File names with colons:** File names that contain a colon, such as `Show: Ep 1.mp3`, now open on macOS and Linux.
+- **Fix - More menu tracks:** The More menu shows Audio track and Subtitle track only when the file has real choices.
+- **Fix - Seek bar jitter:** The time labels use tabular figures, so the seek bar no longer shifts as the time changes.
+- **Fix - Reset all settings:** Reset all settings no longer runs the old settings migrations again on the next launch.
+- **Fix - Shortcut reassignment:** Reassigning a shortcut now removes it from the old action even when the two differ only in modifier order, or in Cmd versus Ctrl.
+- **Codebase:** The player screen is split from one 5,400-line file into focused controllers and widgets. Light and dark themes share one builder, and unused code is removed.
+- **Testing:** Audit 9 adds documented failure modes and E2E tests for every change above, each writing a JSON report under `test-results/e2e/<os>/`. A real-window test now drives the mini-player and fullscreen on Windows, macOS and Linux and writes `window-modes.json`.
+
+## Changes in `v1.1.0-beta.2:`
+- **Linux packaging:** DEB and RPM artifacts are retired. The candidate release set is Windows MSI, macOS DMG/ZIP, and Linux AppImage/Flatpak/TAR.GZ; existing DEB/RPM installations remain recognized and receive migration guidance.
+- **Linux playback runtime:** AppImage, Flatpak, tarball, and Linux builds now use the verified `linux-x64` libmpv builder release instead of the build host's copy. Bundled source receipts, headers, and legal notices travel with the runtime.
 
 ## Changes in `v1.0.2:`
 - **PKG:** Updated Dependency & Packages.

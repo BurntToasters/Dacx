@@ -44,6 +44,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get trayQuit => 'Quit';
 
   @override
+  String get trayNext => 'Next';
+
+  @override
+  String get trayPrevious => 'Previous';
+
+  @override
+  String trayTooltipTrack(String title) {
+    return '$title · Dacx';
+  }
+
+  @override
+  String trayTooltipTrackArtist(String title, String artist) {
+    return '$title - $artist · Dacx';
+  }
+
+  @override
   String get settingsRememberWindow => 'Remember window size & position';
 
   @override
@@ -126,7 +142,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get missingLibmpvBody =>
-      'Dacx needs libmpv. Official AppImage, tar, and Flatpak builds bundle it — this screen means that copy is missing or unloadable. For deb/rpm or a source build, install your distro package (Debian/Ubuntu: libmpv2, Fedora: mpv-libs, Arch: mpv) and launch again.';
+      'Dacx needs libmpv. Official Linux builds bundle the pinned library; this copy is missing or unloadable. Older DEB/RPM installs without a bundled copy may need your distro package (Debian/Ubuntu: libmpv2, Fedora: mpv-libs, Arch: mpv); install it and launch again.';
 
   @override
   String get missingLibmpvQuit => 'Quit';
@@ -437,6 +453,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get snackFileLoadFailed => 'Could not open file. Try another file.';
 
   @override
+  String snackLoadFailuresSummary(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count files could not be opened',
+      one: '1 file could not be opened',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String snackQueueTruncated(int max, int count) {
     return 'Queue is full ($max items). Skipped $count file(s).';
   }
@@ -475,6 +502,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get folderScanMissingDetail => 'The folder is missing or unreachable.';
+
+  @override
   String snackFolderScanSkipped(int count) {
     return 'Skipped $count unsupported or unreadable item(s).';
   }
@@ -497,6 +527,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get actionDismissTip => 'Got it';
+
+  @override
+  String get emptyStateRecentTitle => 'Recent';
 
   @override
   String get dropOverlayHint => 'Drop media files to play or enqueue';
@@ -542,7 +575,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get linuxUpdateGuidanceDebRpm =>
-      'Install the new package (.deb / .rpm) from the release page.';
+      'This legacy DEB/RPM package is no longer published. Remove it with your distro package manager, then install the AppImage or Flatpak from the release page.';
 
   @override
   String get linuxUpdateGuidancePortable =>
@@ -655,6 +688,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get menuMixAllAudioTracks => 'Mix all audio tracks (Experimental)';
+
+  @override
+  String get menuTracks => 'Tracks';
 
   @override
   String get menuSleepTimer => 'Sleep timer';
@@ -911,6 +947,14 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get seekDurationToggleShowRemaining =>
+      'Total duration. Click to show remaining time';
+
+  @override
+  String get seekDurationToggleShowTotal =>
+      'Remaining time. Click to show total duration';
+
+  @override
   String semanticsAccentColor(String name) {
     return 'Accent color $name';
   }
@@ -949,6 +993,23 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get updateActionView => 'View';
+
+  @override
+  String get updateActionLater => 'Later';
+
+  @override
+  String get updateWhatsNewTitle => 'What\'s new';
+
+  @override
+  String updateWhatsNewMore(int count) {
+    return '+$count more';
+  }
+
+  @override
+  String get updateReleaseNotesAction => 'Release notes';
+
+  @override
+  String get updateDialogCancelling => 'Cancelling…';
 
   @override
   String snackUpdatedToVersion(String version) {
@@ -1034,6 +1095,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get updateOutcomeStarted => 'Update started.';
+
+  @override
+  String get updateOutcomeCancelled => 'Update cancelled.';
 
   @override
   String get windowMinimize => 'Minimize window';
@@ -1385,6 +1449,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shortcutAddPlaybackMarker => 'Add playback marker';
 
   @override
+  String get shortcutToggleQueue => 'Toggle play queue';
+
+  @override
+  String get shortcutStop => 'Stop';
+
+  @override
+  String get shortcutOpenSettings => 'Open settings';
+
+  @override
+  String get shortcutShowMediaInfo => 'Show media info';
+
+  @override
+  String get shortcutSeekForwardLarge => 'Seek forward 30 seconds';
+
+  @override
+  String get shortcutSeekBackLarge => 'Seek backward 30 seconds';
+
+  @override
   String seekLoopRangeSemantics(String start, String end) {
     return 'A-B repeat range: $start to $end';
   }
@@ -1393,4 +1475,57 @@ class AppLocalizationsEn extends AppLocalizations {
   String seekMarkerSemantics(String label) {
     return 'Playback marker: $label';
   }
+
+  @override
+  String get snackStreamPlaybackFailed => 'Could not play this stream.';
+
+  @override
+  String get semanticsBuffering => 'Buffering';
+
+  @override
+  String eqBandLabel(String band) {
+    return '$band band';
+  }
+
+  @override
+  String eqBandValue(String gain) {
+    return '$gain dB';
+  }
+
+  @override
+  String queueItemCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items',
+      one: '1 item',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String windowTitleWithMedia(String title) {
+    return '$title - Dacx';
+  }
+
+  @override
+  String get mediaInfoVideoCodec => 'Video codec';
+
+  @override
+  String get mediaInfoAudioCodec => 'Audio codec';
+
+  @override
+  String get mediaInfoBitrate => 'Bitrate';
+
+  @override
+  String get mediaInfoSampleRate => 'Sample rate';
+
+  @override
+  String get mediaInfoChannels => 'Channels';
+
+  @override
+  String get mediaInfoFrameRate => 'Frame rate';
+
+  @override
+  String get mediaInfoFileSize => 'File size';
 }

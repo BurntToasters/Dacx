@@ -24,11 +24,18 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import nativeReleaseProof from "./native-release-proof.cjs";
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const FIXTURE_AVI = "release-smoke.avi";
 const FIXTURE_WAV = "release-smoke.wav";
 const FIXTURE_SRT = "release-smoke.srt";
 const DEFAULT_SMOKE_MS = 8_000;
+const {
+  acceptsPinnedNativeVersions,
+  expectedPackagedLibraryPath,
+  pathsEqualForPlatform,
+} = nativeReleaseProof;
 
 function usage() {
   console.error(`Usage:
@@ -40,14 +47,16 @@ Package options:
   --signature FILE       GPG detached signature for artifact
   --checksums FILE       sha256sum-style file containing artifact hash
   --expected-sha256 HEX  Expected artifact hash
-  --proof-metadata FILE  JSON version/hash binding for this artifact
+  --proof-metadata FILE  JSON version/hash binding (Flatpak: flatpakAppId + flatpakCommit)
   --manifest FILE        Alias for --proof-metadata
   --smoke-ms N           Keep launched app alive for N milliseconds
   --extract              Extract/install package into report staging directory
   --no-launch            Inspect artifact only; exits 2 (incomplete)
   --executable FILE      Executable path, bound to extracted artifact when possible
+  --fixture FILE         Video fixture (defaults to generated AVI)
+  --subtitle-fixture FILE External SRT fixture (defaults beside the video)
   --launcher COMMAND     Wrapper command (for example flatpak)
-  --launch-arg ARG       Repeated argument passed to launcher before fixture
+  --launch-arg ARG       Repeated argument before fixture (Flatpak: run app/ID/ARCH/BRANCH)
   --wrapper-arg ARG      Alias for --launch-arg
   --playback-report FILE Receipt produced by candidate app probe
   --require-path PATH    Required path next to explicit executable (repeatable)`);
@@ -108,6 +117,46 @@ function writeLog(reportPath, text) {
   return logPath;
 }
 
+async function cleanupStagingDirectory(directory) {
+  const resolvedPath = path.resolve(directory);
+  const maxAttempts = 6;
+  const retryableCodes = new Set(["EACCES", "EBUSY", "ENOTEMPTY", "EPERM"]);
+  let lastError = null;
+  let attempts = 0;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    attempts = attempt;
+    try {
+      fs.rmSync(resolvedPath, { recursive: true, force: true });
+      return {
+        status: "passed",
+        path: resolvedPath,
+        attempts: attempt,
+        retries: attempt - 1,
+        leftover: false,
+      };
+    } catch (error) {
+      lastError = error;
+      const retryable = retryableCodes.has(error.code);
+      if (!retryable || attempt === maxAttempts) break;
+      const delayMs = Math.min(1_000, 250 * (2 ** (attempt - 1)));
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+
+  return {
+    status: "failed",
+    path: resolvedPath,
+    attempts,
+    retries: attempts - 1,
+    leftover: fs.existsSync(resolvedPath),
+    error: {
+      code: lastError?.code ?? null,
+      message: lastError?.message ?? "Unknown staging cleanup error",
+    },
+  };
+}
+
 function sha256File(filePath) {
   const hash = crypto.createHash("sha256");
   hash.update(fs.readFileSync(filePath));
@@ -152,13 +201,110 @@ function writeDeterministicSrt(filePath) {
   );
 }
 
+function aviU16(value) {
+  const bytes = Buffer.alloc(2);
+  bytes.writeUInt16LE(value & 0xffff);
+  return bytes;
+}
+
+function aviU32(value) {
+  const bytes = Buffer.alloc(4);
+  bytes.writeUInt32LE(value >>> 0);
+  return bytes;
+}
+
+function aviChunk(tag, payload) {
+  const size = Buffer.alloc(4);
+  size.writeUInt32LE(payload.length);
+  const padding = payload.length & 1 ? Buffer.from([0]) : Buffer.alloc(0);
+  return Buffer.concat([Buffer.from(tag, "ascii"), size, payload, padding]);
+}
+
+function aviList(tag, chunks) {
+  return aviChunk("LIST", Buffer.concat([Buffer.from(tag, "ascii"), ...chunks]));
+}
+
+function writeDeterministicAvi(filePath) {
+  const width = 64;
+  const height = 48;
+  const frameRate = 25;
+  const frames = 150;
+  const rowBytes = (width * 3 + 3) & ~3;
+  const frameBytes = rowBytes * height;
+
+  const avih = Buffer.concat([
+    aviU32(1_000_000 / frameRate),
+    aviU32(frameBytes * frameRate),
+    aviU32(0),
+    aviU32(0),
+    aviU32(frames),
+    aviU32(0),
+    aviU32(1),
+    aviU32(frameBytes),
+    aviU32(width),
+    aviU32(height),
+    aviU32(0), aviU32(0), aviU32(0), aviU32(0),
+  ]);
+  const strh = Buffer.concat([
+    Buffer.from("vidsDIB ", "ascii"),
+    aviU32(0),
+    aviU16(0), aviU16(0),
+    aviU32(0),
+    aviU32(1),
+    aviU32(frameRate),
+    aviU32(0),
+    aviU32(frames),
+    aviU32(frameBytes),
+    aviU32(0xffffffff),
+    aviU32(0),
+    aviU16(0), aviU16(0), aviU16(width), aviU16(height),
+  ]);
+  const strf = Buffer.concat([
+    aviU32(40),
+    aviU32(width),
+    aviU32(height),
+    aviU16(1),
+    aviU16(24),
+    aviU32(0),
+    aviU32(frameBytes),
+    aviU32(2835), aviU32(2835),
+    aviU32(0), aviU32(0),
+  ]);
+  const streamList = aviList("strl", [
+    aviChunk("strh", strh),
+    aviChunk("strf", strf),
+  ]);
+  const headers = aviList("hdrl", [
+    aviChunk("avih", avih),
+    streamList,
+  ]);
+  const frameChunks = [];
+  for (let frame = 0; frame < frames; frame += 1) {
+    const pixels = Buffer.alloc(frameBytes);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const offset = y * rowBytes + x * 3;
+        pixels[offset] = (x * 5 + frame * 3) & 0xff;
+        pixels[offset + 1] = (y * 7 + frame) & 0xff;
+        pixels[offset + 2] = (x * 2 + y * 3) & 0xff;
+      }
+    }
+    frameChunks.push(aviChunk("00db", pixels));
+  }
+  const movi = aviList("movi", frameChunks);
+  const aviBody = Buffer.concat([Buffer.from("AVI ", "ascii"), headers, movi]);
+  fs.writeFileSync(filePath, Buffer.concat([Buffer.from("RIFF", "ascii"), aviU32(aviBody.length), aviBody]));
+}
+
 function createFixtures(outputDir, reportPath) {
   fs.mkdirSync(outputDir, { recursive: true });
   const wavPath = path.join(outputDir, FIXTURE_WAV);
+  const aviPath = path.join(outputDir, FIXTURE_AVI);
   const srtPath = path.join(outputDir, FIXTURE_SRT);
   writeDeterministicWav(wavPath);
+  writeDeterministicAvi(aviPath);
   writeDeterministicSrt(srtPath);
-  const files = [wavPath, srtPath].map((filePath) => ({
+  const files = [aviPath, srtPath, wavPath].map((filePath) => ({
     name: path.basename(filePath),
     bytes: fs.statSync(filePath).size,
     sha256: sha256File(filePath),
@@ -293,6 +439,7 @@ function checkProofMetadata(artifact, actualHash, args) {
     executableSha256: metadata.executableSha256 ?? metadata.executable?.sha256 ?? null,
     flatpakAppId:
       artifactEntry?.flatpakAppId ?? metadata.flatpakAppId ?? metadata.appId ?? metadata.packageId ?? null,
+    flatpakCommit: artifactEntry?.flatpakCommit ?? metadata.flatpakCommit ?? null,
     reason:
       versionMatches && hashMatches
         ? undefined
@@ -351,8 +498,6 @@ function artifactFormat(platform, filePath) {
     if (name.endsWith(".appimage")) return "appimage";
     if (name.endsWith(".flatpak")) return "flatpak";
     if (name.endsWith(".tar.gz")) return "tar.gz";
-    if (name.endsWith(".deb")) return "deb";
-    if (name.endsWith(".rpm")) return "rpm";
   }
   return null;
 }
@@ -451,23 +596,6 @@ function prepareDmgExtraction({ artifact, staging, run }) {
   return outcome;
 }
 
-function prepareDebExtraction({ artifact, staging, run }) {
-  const result = run("dpkg-deb", ["-x", artifact, staging]);
-  if (result.code !== 0) {
-    return {
-      executable: null,
-      cleanup: staging,
-      status: "failed",
-      reason: "Linux deb extraction failed",
-    };
-  }
-  return {
-    executable: findPackagedExecutable(staging),
-    cleanup: staging,
-    status: "passed",
-  };
-}
-
 function prepareTarExtraction({ artifact, staging, run }) {
   const listing = run("tar", ["-tzf", artifact]);
   if (listing.code !== 0) {
@@ -506,7 +634,93 @@ function prepareTarExtraction({ artifact, staging, run }) {
   return { executable: findPackagedExecutable(staging), cleanup: staging, status: "passed" };
 }
 
-function packageBindingForExecutable({ artifact, executable, format, preparation, metadata, launchArgs }) {
+function flatpakBinding({ artifact, executable, metadata, launchArgs, log, reportPath }) {
+  const binding = {
+    status: "failed",
+    mode: "flatpak-commit",
+    launcher: executable ?? null,
+    appId: metadata?.flatpakAppId ?? null,
+    flatpakCommit: String(metadata?.flatpakCommit ?? "").toLowerCase(),
+    ref: launchArgs?.[1] ?? null,
+  };
+  const fail = (reason) => ({ ...binding, reason });
+  if (
+    typeof binding.appId !== "string" ||
+    !/^[A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*){2,}$/.test(binding.appId) ||
+    !/^[a-f0-9]{64}$/.test(binding.flatpakCommit)
+  ) {
+    return fail("Flatpak proof metadata requires flatpakAppId and a 64-hex flatpakCommit");
+  }
+  // No wrapper hash or app ID alone can identify the installed payload. Keep
+  // launch selection deliberately narrow: no options, overrides, or app args.
+  const refMatch = typeof binding.ref === "string"
+    ? /^app\/([^/]+)\/([A-Za-z0-9_]+)\/([A-Za-z0-9][A-Za-z0-9._-]*)$/.exec(binding.ref)
+    : null;
+  if (launchArgs?.length !== 2 || launchArgs[0] !== "run" || refMatch?.[1] !== binding.appId) {
+    return fail("Flatpak launcher arguments must be exactly: run app/ID/ARCH/BRANCH matching flatpakAppId");
+  }
+  if (!executable || path.basename(executable) !== "flatpak") {
+    return fail("Flatpak candidate binding requires the flatpak launcher");
+  }
+  const inspect = (command, args) => {
+    const result = runCaptured(command, args, { timeout: 120_000 });
+    log.push(result);
+    return result;
+  };
+  let repository;
+  try {
+    // `flatpak info` only inspects installed refs; it has no --file option.
+    // Import the candidate into a fresh report-local OSTree repository, never
+    // into a user/system Flatpak installation. Do not override its bundle ref.
+    ensureParent(reportPath);
+    repository = fs.mkdtempSync(path.join(path.dirname(path.resolve(reportPath)), ".flatpak-inspection-"));
+    const repoArg = `--repo=${repository}`;
+    const initialized = inspect("ostree", [repoArg, "init", "--mode=archive"]);
+    binding.repositoryInitCommand = initialized.command;
+    if (initialized.code !== 0) {
+      return fail("Flatpak candidate inspection repository initialization failed; ostree is required");
+    }
+    const imported = inspect(executable, ["build-import-bundle", repository, artifact]);
+    binding.bundleImportCommand = imported.command;
+    if (imported.code !== 0) {
+      return fail("Flatpak candidate bundle import failed");
+    }
+    const candidateRef = inspect("ostree", [repoArg, "refs"]);
+    binding.artifactRef = candidateRef.stdout.trim();
+    binding.artifactRefCommand = candidateRef.command;
+    if (candidateRef.code !== 0 || binding.artifactRef !== binding.ref) {
+      return fail("Flatpak candidate repository must contain exactly the launch ref");
+    }
+    const candidate = inspect("ostree", [repoArg, "rev-parse", binding.ref]);
+    binding.artifactCommit = candidate.stdout.trim().toLowerCase();
+    binding.artifactCommitCommand = candidate.command;
+    if (candidate.code !== 0 || !/^[a-f0-9]{64}$/.test(binding.artifactCommit)) {
+      return fail("Flatpak candidate commit inspection failed or returned missing/ambiguous output");
+    }
+    if (binding.artifactCommit !== binding.flatpakCommit) {
+      return fail("Flatpak candidate commit does not match proof metadata");
+    }
+    const installed = inspect(executable, ["info", "--show-commit", binding.ref]);
+    binding.installedCommit = installed.stdout.trim().toLowerCase();
+    binding.installedCommitCommand = installed.command;
+    if (installed.code !== 0 || !/^[a-f0-9]{64}$/.test(binding.installedCommit)) {
+      return fail("Flatpak installed commit inspection failed or returned missing/ambiguous output");
+    }
+    if (binding.installedCommit !== binding.flatpakCommit) {
+      return fail("Flatpak installed commit does not match the inspected candidate");
+    }
+    return { ...binding, status: "passed" };
+  } catch (error) {
+    return fail(`Flatpak candidate inspection failed: ${error.message}`);
+  } finally {
+    if (repository) fs.rmSync(repository, { recursive: true, force: true });
+  }
+}
+
+function packageBindingForExecutable({ artifact, executable, format, preparation, metadata, launchArgs, log, reportPath }) {
+  if (format === "flatpak") {
+    return flatpakBinding({ artifact, executable, metadata, launchArgs, log, reportPath });
+  }
   if (!executable) {
     return { status: "incomplete", mode: "missing", reason: "No executable or launcher was supplied" };
   }
@@ -515,19 +729,6 @@ function packageBindingForExecutable({ artifact, executable, format, preparation
     return { status: "passed", mode: "artifact", path: executablePath };
   }
   if (preparation.binding?.status === "passed") return preparation.binding;
-  if (
-    preparation.binding?.mode === "wrapper" &&
-    format === "flatpak" &&
-    metadata?.flatpakAppId &&
-    (launchArgs ?? []).includes(String(metadata.flatpakAppId))
-  ) {
-    return {
-      status: "passed",
-      mode: "proof-metadata-wrapper",
-      launcher: executable,
-      appId: metadata.flatpakAppId,
-    };
-  }
   if (executablePath && metadata?.executableSha256) {
     const actual = sha256File(executablePath);
     const expected = String(metadata.executableSha256).toLowerCase();
@@ -678,15 +879,6 @@ function preparePackageExecutable({ platform, format, artifact, args, log }) {
       : prepareDmgExtraction({ artifact, staging, run });
   } else if (platform === "linux" && format === "tar.gz") {
     prepared = prepareTarExtraction({ artifact, staging, run });
-  } else if (platform === "linux" && format === "deb") {
-    prepared = !commandExists("dpkg-deb")
-      ? {
-          executable: null,
-          cleanup: staging,
-          status: "skipped",
-          reason: "dpkg-deb unavailable",
-        }
-      : prepareDebExtraction({ artifact, staging, run });
   } else {
     prepared = {
       executable: null,
@@ -838,7 +1030,63 @@ function cleanupProcessTree(child) {
   return { status, reason, signal: "SIGTERM" };
 }
 
-function readPlaybackReceipt(filePath, { runId, version, fixtureSha256, startedAt }) {
+function playbackPlatform(value) {
+  if (["win", "windows", "win32"].includes(value)) return "windows";
+  if (["mac", "macos", "darwin"].includes(value)) return "macos";
+  return value === "linux" ? "linux" : null;
+}
+
+function inspectPng(filePath) {
+  if (!filePath || !fs.existsSync(filePath)) {
+    return { status: "failed", reason: "Frame screenshot was not produced" };
+  }
+  const bytes = fs.readFileSync(filePath);
+  const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  if (bytes.length < 24 || !bytes.subarray(0, 8).equals(signature) || bytes.toString("ascii", 12, 16) !== "IHDR") {
+    return { status: "failed", reason: "Frame screenshot is not a valid PNG" };
+  }
+  return {
+    status: "passed",
+    bytes: bytes.length,
+    sha256: crypto.createHash("sha256").update(bytes).digest("hex"),
+    width: bytes.readUInt32BE(16),
+    height: bytes.readUInt32BE(20),
+  };
+}
+
+function macLibraryArchitectures(libraryPath, log) {
+  if (process.platform !== "darwin") {
+    return { status: "skipped", reason: "Universal slice inspection runs on macOS" };
+  }
+  if (typeof libraryPath !== "string" || !path.isAbsolute(libraryPath)) {
+    return { status: "failed", reason: "Loaded macOS library path is missing or not absolute" };
+  }
+  if (!fs.existsSync("/usr/bin/lipo")) {
+    return { status: "failed", reason: "macOS lipo is required to inspect the bundled framework" };
+  }
+  const result = runCaptured("/usr/bin/lipo", ["-archs", libraryPath]);
+  log.push(result);
+  const architectures = result.code === 0
+    ? result.stdout.trim().split(/\s+/u).filter(Boolean).sort()
+    : [];
+  return {
+    status: architectures.join(",") === "arm64,x86_64" ? "passed" : "failed",
+    architectures,
+    command: result.command,
+    output: result.output.trim(),
+  };
+}
+
+function readPlaybackReceipt(filePath, {
+  runId,
+  version,
+  fixtureSha256,
+  subtitleFixtureSha256,
+  screenshotPath,
+  startedAt,
+  platform,
+  log,
+}) {
   if (!filePath) {
     return {
       status: "incomplete",
@@ -861,10 +1109,92 @@ function readPlaybackReceipt(filePath, { runId, version, fixtureSha256, startedA
   const durationMs = Number(receipt.checks?.durationMs ?? receipt.durationMs ?? 0);
   const playing = receipt.checks?.playing === true || receipt.playing === true;
   const errorText = receipt.checks?.error ?? receipt.error ?? null;
-  const fixtureMatch =
-    !fixtureSha256 || receipt.fixture?.sha256 === fixtureSha256 || receipt.fixtureSha256 === fixtureSha256;
+  const fixtureMatch = Boolean(fixtureSha256) &&
+    receipt.fixture?.sha256 === fixtureSha256;
+  const subtitleFixtureMatch = Boolean(subtitleFixtureSha256) &&
+    receipt.fixture?.subtitleSha256 === subtitleFixtureSha256;
+  const targetPlatform = playbackPlatform(platform);
+  const receiptPlatform = playbackPlatform(receipt.platform);
+  const platformMatch = targetPlatform !== null && receiptPlatform === targetPlatform;
+  const nativeReceipt = receipt.checks?.nativeLibraries ?? {};
+  const expectedLibraryPath = expectedPackagedLibraryPath(
+    targetPlatform,
+    nativeReceipt.executablePath,
+  );
+  const packagePathStatus = pathsEqualForPlatform(
+    nativeReceipt.loadedLibraryPath,
+    expectedLibraryPath,
+    targetPlatform,
+  ) ? "passed" : "failed";
+  const librarySha256 = String(nativeReceipt.librarySha256 ?? "");
+  const libraryBytes = Number(nativeReceipt.libraryBytes ?? 0);
+  const architectures = targetPlatform === "macos"
+    ? macLibraryArchitectures(nativeReceipt.loadedLibraryPath, log)
+    : { status: "not-required" };
+  const nativeLibraries = {
+    status: nativeReceipt.status ?? null,
+    ffmpegVersion: nativeReceipt.ffmpegVersion ?? null,
+    mpvVersion: nativeReceipt.mpvVersion ?? null,
+    loadedLibraryPath: nativeReceipt.loadedLibraryPath ?? null,
+    executablePath: nativeReceipt.executablePath ?? null,
+    expectedLibraryPath,
+    pathStatus: packagePathStatus,
+    librarySha256,
+    libraryBytes,
+    architectures: architectures.architectures,
+    architectureCheck: architectures,
+  };
+  const nativeAccepted = nativeLibraries.status === "passed" &&
+    acceptsPinnedNativeVersions(nativeLibraries.ffmpegVersion, nativeLibraries.mpvVersion, targetPlatform) &&
+    packagePathStatus === "passed" &&
+    /^[a-f0-9]{64}$/u.test(librarySha256) && libraryBytes > 0 &&
+    (targetPlatform !== "macos" || architectures.status === "passed" || process.platform !== "darwin");
+  const frameReceipt = receipt.checks?.videoFrame ?? {};
+  const screenshot = inspectPng(screenshotPath);
+  const videoFrameStatus = screenshot.status === "passed" &&
+      frameReceipt.status === "passed" &&
+      frameReceipt.path === screenshotPath &&
+      frameReceipt.sha256 === screenshot.sha256 &&
+      Number(frameReceipt.bytes) === screenshot.bytes &&
+      Number(frameReceipt.width) === screenshot.width &&
+      Number(frameReceipt.height) === screenshot.height &&
+      screenshot.width > 0 && screenshot.height > 0
+    ? "passed"
+    : "failed";
+  const videoFrame = {
+    path: screenshotPath ?? null,
+    ...screenshot,
+    status: videoFrameStatus,
+  };
+  const seekReceipt = receipt.checks?.seek ?? {};
+  const requestedPositionMs = Number(seekReceipt.requestedPositionMs ?? 0);
+  const actualPositionMs = Number(seekReceipt.actualPositionMs ?? 0);
+  const seek = {
+    status: seekReceipt.status === "passed" &&
+        requestedPositionMs === 1000 &&
+        actualPositionMs >= 800 && actualPositionMs <= 2000 &&
+        actualPositionMs < durationMs
+      ? "passed"
+      : "failed",
+    requestedPositionMs,
+    actualPositionMs,
+  };
+  const subtitleReceipt = receipt.checks?.subtitles ?? {};
+  const subtitles = {
+    status: subtitleReceipt.status === "passed" &&
+        subtitleReceipt.active === true &&
+        typeof subtitleReceipt.text === "string" &&
+        subtitleReceipt.text.includes("Dacx release smoke fixture") &&
+        subtitleFixtureMatch
+      ? "passed"
+      : "failed",
+    active: subtitleReceipt.active === true,
+    text: typeof subtitleReceipt.text === "string" ? subtitleReceipt.text : null,
+    fixtureMatch: subtitleFixtureMatch,
+  };
+  const versionMatches = receipt.checks?.versionMatches === true;
   const valid =
-    receipt.schema === "dacx.e2e.desktop-playback.v1" &&
+    receipt.schema === "dacx.e2e.desktop-playback.v2" &&
     receipt.version === version &&
     receipt.runId === runId &&
     receipt.status === "passed" &&
@@ -872,21 +1202,37 @@ function readPlaybackReceipt(filePath, { runId, version, fixtureSha256, startedA
     durationMs > 0 &&
     playing &&
     !errorText &&
-    fixtureMatch;
+    fixtureMatch &&
+    subtitleFixtureMatch &&
+    versionMatches &&
+    platformMatch &&
+    nativeAccepted &&
+    videoFrame.status === "passed" &&
+    seek.status === "passed" &&
+    subtitles.status === "passed";
   return {
     status: valid ? "passed" : "failed",
+    releaseProof: valid,
     schema: receipt.schema ?? null,
     version: receipt.version ?? null,
     runId: receipt.runId ?? null,
+    platform: receiptPlatform,
+    platformMatch,
+    versionMatches,
+    nativeLibraries,
+    videoFrame,
+    seek,
+    subtitles,
     durationMs,
     playing,
     error: errorText,
     fixtureMatch,
-    reason: valid ? undefined : "Playback receipt did not prove duration, playing state, version, run, and no error",
+    subtitleFixtureMatch,
+    reason: valid ? undefined : "Playback receipt did not prove the pinned loaded library, FFmpeg/mpv versions, decoded video frame, seek, active subtitle, candidate version/run, and fixture hashes",
   };
 }
 
-function spawnForSmoke({ command, launchArgs, fixture, smokeMs, log, playbackReport, version, fixtureSha256 }) {
+function spawnForSmoke({ command, launchArgs, fixture, subtitleFixture, smokeMs, log, playbackReport, version, fixtureSha256, subtitleFixtureSha256, platform }) {
   return new Promise((resolve) => {
     const started = Date.now();
     const runId = crypto.randomUUID();
@@ -911,6 +1257,7 @@ function spawnForSmoke({ command, launchArgs, fixture, smokeMs, log, playbackRep
     if (playbackReport) {
       try {
         fs.rmSync(playbackReport, { force: true });
+        fs.rmSync(`${playbackReport}.frame.png`, { force: true });
       } catch (error) {
         log.push({ reason: `Could not clear stale playback report: ${error.message}` });
       }
@@ -927,7 +1274,9 @@ function spawnForSmoke({ command, launchArgs, fixture, smokeMs, log, playbackRep
         DACX_E2E_VERSION: String(version),
         DACX_E2E_RUN_ID: runId,
         ...(fixture ? { DACX_E2E_FIXTURE: fixture } : {}),
+        ...(subtitleFixture ? { DACX_E2E_SUBTITLE_FIXTURE: subtitleFixture } : {}),
         ...(playbackReport ? { DACX_E2E_REPORT: playbackReport } : {}),
+        ...(playbackReport ? { DACX_E2E_FRAME_SCREENSHOT: `${playbackReport}.frame.png` } : {}),
       },
     });
     const append = (chunk) => {
@@ -961,7 +1310,11 @@ function spawnForSmoke({ command, launchArgs, fixture, smokeMs, log, playbackRep
         runId,
         version: String(version),
         fixtureSha256,
+        subtitleFixtureSha256,
+        screenshotPath: playbackReport ? `${playbackReport}.frame.png` : null,
         startedAt: started,
+        platform,
+        log,
       });
       const status = error
         ? "failed"
@@ -1007,7 +1360,7 @@ async function packageSmoke(args) {
   if (!args.version) throw new Error("--version is required for package proof");
   const artifact = path.resolve(args.artifact);
   const report = {
-    schema: "dacx.e2e.package.v2",
+    schema: "dacx.e2e.package.v3",
     version: String(args.version),
     status: "failed",
     releaseProof: false,
@@ -1069,13 +1422,24 @@ async function packageSmoke(args) {
     const fixtureDir = path.join(path.dirname(path.resolve(args.report)), "fixtures");
     const fixtureReportPath = path.join(fixtureDir, "fixture-report.json");
     createFixtures(fixtureDir, fixtureReportPath);
-    fixture = path.join(fixtureDir, FIXTURE_WAV);
+    fixture = path.join(fixtureDir, FIXTURE_AVI);
   }
+  let subtitleFixture = args.subtitle_fixture
+    ? path.resolve(args.subtitle_fixture)
+    : fixture
+      ? path.join(path.dirname(fixture), `${path.basename(fixture, path.extname(fixture))}.srt`)
+      : null;
+  if (!subtitleFixture && fixture) subtitleFixture = path.join(path.dirname(fixture), FIXTURE_SRT);
   if (fixture) {
     report.fixture = {
       path: fixture,
       exists: fs.existsSync(fixture),
       sha256: fs.existsSync(fixture) ? sha256File(fixture) : null,
+      subtitlePath: subtitleFixture,
+      subtitleExists: Boolean(subtitleFixture && fs.existsSync(subtitleFixture)),
+      subtitleSha256: subtitleFixture && fs.existsSync(subtitleFixture)
+        ? sha256File(subtitleFixture)
+        : null,
     };
   }
 
@@ -1115,6 +1479,8 @@ async function packageSmoke(args) {
     preparation,
     metadata: report.checks.proofMetadata,
     launchArgs: preparation.launchArgs,
+    log,
+    reportPath: args.report,
   });
 
   report.checks.trust = runTrustChecks(platform, artifact, executable, args, log);
@@ -1123,6 +1489,11 @@ async function packageSmoke(args) {
     report.checks.launch = {
       status: "skipped",
       reason: "--no-launch supplied; this report cannot be release proof",
+    };
+  } else if (format === "flatpak" && report.checks.executableBinding.status !== "passed") {
+    report.checks.launch = {
+      status: "failed",
+      reason: "Flatpak launch requires inspected candidate and installed commit binding",
     };
   } else if (!executable || report.checks.executable.status !== "passed") {
     report.checks.launch = {
@@ -1134,17 +1505,25 @@ async function packageSmoke(args) {
       status: "failed",
       reason: `Fixture does not exist: ${fixture}`,
     };
+  } else if (!subtitleFixture || !fs.existsSync(subtitleFixture)) {
+    report.checks.launch = {
+      status: "failed",
+      reason: `Subtitle fixture does not exist: ${subtitleFixture ?? "(not supplied)"}`,
+    };
   } else {
     report.checks.launch = await spawnForSmoke(
       {
         command: executable,
         launchArgs: preparation.launchArgs ?? [],
         fixture,
+        subtitleFixture,
         smokeMs: Number(args.smoke_ms ?? DEFAULT_SMOKE_MS),
         log,
         playbackReport: args.playback_report ? path.resolve(args.playback_report) : null,
         version: String(args.version),
         fixtureSha256: report.fixture?.sha256 ?? null,
+        subtitleFixtureSha256: report.fixture?.subtitleSha256 ?? null,
+        platform,
       },
     );
   }
@@ -1152,9 +1531,8 @@ async function packageSmoke(args) {
   const allChecks = [
     report.checks.artifact.exists,
     report.checks.format.status === "passed",
-    report.checks.hash.status !== "failed",
-    report.checks.checksums.status !== "failed",
-    report.checks.hash.status === "passed" || report.checks.checksums.status === "passed",
+    report.checks.hash.status === "passed",
+    report.checks.checksums.status === "passed",
     report.checks.version.status === "passed",
     report.checks.proofMetadata.status === "passed",
     report.checks.prepare.status !== "failed",
@@ -1179,18 +1557,24 @@ async function packageSmoke(args) {
   ].some((check) => check?.status === "failed");
   report.releaseProof = allChecks.every(Boolean);
   report.status = report.releaseProof ? "passed" : anyFailed ? "failed" : "incomplete";
+  const proofExitCode = report.status === "passed" ? 0 : report.status === "incomplete" ? 2 : 1;
+
+  report.stagingCleanup = preparation.cleanup
+    ? await cleanupStagingDirectory(preparation.cleanup)
+    : { status: "skipped", reason: "No package staging directory was created" };
+  if (report.stagingCleanup.status === "failed") {
+    log.push({
+      command: "staging cleanup",
+      output: `${report.stagingCleanup.error.code ?? "unknown"}: ${report.stagingCleanup.error.message}`,
+    });
+  }
+
   report.log = log
     .map((entry) => `${entry.command ?? "check"}\n${entry.output ?? entry.reason ?? ""}`)
     .join("\n\n");
-  try {
-    report.logPath = writeLog(args.report, report.log);
-    writeReport(args.report, report);
-    return report.status === "passed" ? 0 : report.status === "incomplete" ? 2 : 1;
-  } finally {
-    if (preparation.cleanup) {
-      fs.rmSync(preparation.cleanup, { recursive: true, force: true });
-    }
-  }
+  report.logPath = writeLog(args.report, report.log);
+  writeReport(args.report, report);
+  return proofExitCode;
 }
 
 async function main(argv) {

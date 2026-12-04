@@ -89,12 +89,13 @@ function copyDirSync(src, dest) {
   }
 }
 
-function ensurePortableBundle() {
+async function ensurePortableBundle() {
   const portable = path.join(root, "build", "linux-portable", "bundle");
   if (
     fs.existsSync(path.join(portable, "dacx")) &&
     fs.existsSync(path.join(portable, "lib"))
   ) {
+    await vendorLinuxNativeLibs(portable);
     return portable;
   }
   const shared = path.join(root, "build", "linux", "x64", "release", "bundle");
@@ -110,7 +111,7 @@ function ensurePortableBundle() {
     force: true,
   });
   copyDirSync(shared, portable);
-  vendorLinuxNativeLibs(portable);
+  await vendorLinuxNativeLibs(portable);
   return portable;
 }
 
@@ -135,14 +136,14 @@ function resolveManifestPath() {
   );
 }
 
-function main() {
+async function main() {
   if (process.platform !== "linux") {
     throw new Error("Flatpak bundling is only supported on Linux hosts.");
   }
 
   const manifestPath = resolveManifestPath();
 
-  ensurePortableBundle();
+  await ensurePortableBundle();
 
   const noticesPath = path.join(root, "build", "THIRD_PARTY_NOTICES.txt");
   if (!fs.existsSync(noticesPath)) {
@@ -201,13 +202,11 @@ function main() {
   console.log(`Created Flatpak bundle: ${bundlePath}`);
 }
 
-try {
-  main();
-} catch (error) {
+main().catch((error) => {
   const message =
     error && typeof error === "object" && "message" in error
       ? String(error.message)
       : String(error);
   console.error(`Flatpak bundle failed: ${message}`);
-  process.exit(1);
-}
+  process.exitCode = 1;
+});

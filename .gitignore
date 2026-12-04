@@ -18,6 +18,9 @@ build/
 .env.*
 !.env.example
 
+# Flutter crash reports
+flutter_*.log
+
 # OS
 .DS_Store
 Thumbs.db
@@ -30,6 +33,9 @@ Thumbs.db
 coverage/
 .lcov
 test-results/
+
+# Pinned libmpv binaries (npm run get:libmpv); only checksums.json and README.md are tracked
+resources/libmpv/*/
 
 # Release artifacts
 release/

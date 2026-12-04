@@ -259,7 +259,15 @@ cp -R "$APP_BUNDLE" "$DMG_STAGE/Dacx.app"
 ln -s /Applications "$DMG_STAGE/Applications"
 
 hdiutil create -volname "Dacx" -srcfolder "$DMG_STAGE" \
-  -ov -format UDZO "$DMG_PATH"
+  -ov -format ULMO "$DMG_PATH"
+
+# LZMA image (macOS 10.15+). Prove the format and integrity before signing.
+DMG_FORMAT="$(hdiutil imageinfo "$DMG_PATH" | awk '/^Format:/ {print $2; exit}')"
+if [ "$DMG_FORMAT" != "ULMO" ]; then
+  echo "ERROR: $DMG_NAME is ${DMG_FORMAT:-an unknown format}, expected ULMO." >&2
+  exit 1
+fi
+hdiutil verify -quiet "$DMG_PATH"
 
 rm -rf "$DMG_STAGE"
 

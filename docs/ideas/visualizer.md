@@ -85,7 +85,7 @@ Option A **does not** require patching libmpv source. It **does** require shippi
 
 **Linux**
 
-- AppImage / deb / rpm / Flatpak: either ship the same custom libmpv stack **or** rely on system libmpv **only if** capability probing proves `showfreqs` exists; otherwise disable the toggle with a clear message.
+- AppImage / tar / Flatpak: ship the same custom libmpv stack and enable the toggle only when capability probing proves `showfreqs` exists; otherwise disable it with a clear message. DEB/RPM are historical formats, retired in 1.1.0.
 - Prefer one strategy long-term (ship consistent libs) so behavior matches Win/mac.
 
 See also [`docs/NATIVE_DEPENDENCIES.md`](../NATIVE_DEPENDENCIES.md).

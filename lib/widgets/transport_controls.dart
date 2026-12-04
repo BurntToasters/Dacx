@@ -5,6 +5,7 @@ import '../l10n/app_localizations.dart';
 import '../models/playable_source.dart';
 import '../playback/playback_speed_policy.dart';
 import '../services/settings_service.dart';
+import 'widget_geometry.dart';
 
 class TransportControls extends StatelessWidget {
   static const double fullLayoutMinWidth = 848.0;
@@ -12,6 +13,8 @@ class TransportControls extends StatelessWidget {
   final bool isPlaying;
   final double volume;
   final bool hasMedia;
+  final bool? canGoPrevious;
+  final bool? canGoNext;
   final double speed;
   final LoopMode loopMode;
   final List<String> recentFiles;
@@ -28,7 +31,7 @@ class TransportControls extends StatelessWidget {
   final VoidCallback? onPrevious;
   final VoidCallback? onNext;
   final VoidCallback? onToggleQueue;
-  final VoidCallback? onMoreActions;
+  final ValueChanged<Rect>? onMoreActions;
   final VoidCallback? onToggleMute;
   final VoidCallback? onCycleSpeed;
 
@@ -52,6 +55,8 @@ class TransportControls extends StatelessWidget {
     required this.onSettingsPressed,
     this.onPrevious,
     this.onNext,
+    this.canGoPrevious,
+    this.canGoNext,
     this.onToggleQueue,
     this.onMoreActions,
     this.onToggleMute,
@@ -275,7 +280,7 @@ class TransportControls extends StatelessWidget {
     return IconButton(
       icon: const Icon(Icons.skip_previous),
       tooltip: l10n.tooltipPreviousTrack,
-      onPressed: hasMedia ? onPrevious : null,
+      onPressed: hasMedia && (canGoPrevious ?? true) ? onPrevious : null,
       iconSize: 22,
       visualDensity: compact ? VisualDensity.compact : null,
     );
@@ -285,7 +290,7 @@ class TransportControls extends StatelessWidget {
     return IconButton(
       icon: const Icon(Icons.skip_next),
       tooltip: l10n.tooltipNextTrack,
-      onPressed: hasMedia ? onNext : null,
+      onPressed: hasMedia && (canGoNext ?? true) ? onNext : null,
       iconSize: 22,
       visualDensity: compact ? VisualDensity.compact : null,
     );
@@ -355,6 +360,12 @@ class TransportControls extends StatelessWidget {
     );
   }
 
+  IconData get _volumeIcon {
+    if (volume <= 0) return Icons.volume_off;
+    if (volume < 50) return Icons.volume_down;
+    return Icons.volume_up;
+  }
+
   Widget _muteButton(AppLocalizations l10n) {
     return Semantics(
       label: volume == 0
@@ -362,7 +373,7 @@ class TransportControls extends StatelessWidget {
           : l10n.volumePercent(volume.round()),
       button: onToggleMute != null,
       child: IconButton(
-        icon: Icon(volume == 0 ? Icons.volume_off : Icons.volume_up, size: 20),
+        icon: Icon(_volumeIcon, size: 20),
         tooltip: volume == 0 ? l10n.tooltipUnmute : l10n.tooltipMute,
         onPressed: onToggleMute,
         visualDensity: VisualDensity.compact,
@@ -384,14 +395,19 @@ class TransportControls extends StatelessWidget {
         onPressed: onToggleQueue,
       ),
       if (onMoreActions != null)
-        IconButton(
-          icon: const Icon(Icons.more_vert),
-          tooltip: l10n.tooltipMore,
-          iconSize: 20,
-          visualDensity: density,
-          // Always enabled: Open URL / keybinds / enqueue must work
-          // on the empty state (Win/Linux have no File → Open URL).
-          onPressed: onMoreActions,
+        Builder(
+          builder: (buttonContext) => IconButton(
+            icon: const Icon(Icons.more_vert),
+            tooltip: l10n.tooltipMore,
+            iconSize: 20,
+            visualDensity: density,
+            // Always enabled: Open URL / keybinds / enqueue must work
+            // on the empty state (Win/Linux have no File → Open URL).
+            onPressed: () {
+              final anchor = globalRectOfContext(buttonContext);
+              if (anchor != null) onMoreActions!(anchor);
+            },
+          ),
         ),
       // Settings gear
       IconButton(

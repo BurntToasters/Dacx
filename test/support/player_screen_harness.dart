@@ -25,12 +25,31 @@ import 'package:dacx/theme/window_visuals.dart';
 /// Shared harness for [PlayerScreen] widget tests.
 abstract final class PlayerScreenHarness {
   static const windowManagerChannel = MethodChannel('window_manager');
+
+  static Future<void> _emitWindowEvent(String eventName) {
+    return TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .handlePlatformMessage(
+          windowManagerChannel.name,
+          windowManagerChannel.codec.encodeMethodCall(
+            MethodCall('onEvent', {'eventName': eventName}),
+          ),
+          (_) {},
+        );
+  }
+
   static bool _fullscreen = false;
   static final List<bool> fullscreenCalls = <bool>[];
   static Size _windowSize = const Size(1200, 800);
   static Offset _windowPosition = Offset.zero;
   static final List<MethodCall> windowManagerCalls = <MethodCall>[];
   static final List<MethodCall> windowMethodsCalls = <MethodCall>[];
+  static bool windowMaximized = false;
+  static bool windowMinimized = false;
+  static final List<HarnessFilePickerCall> filePickerCalls =
+      <HarnessFilePickerCall>[];
+
+  /// Extra picker entries with a null path (unreadable), appended to `pickFiles`.
+  static int filePickerUnreadableEntries = 0;
 
   /// Force the mocked window-manager fullscreen flag (without going through F).
   @visibleForTesting
@@ -87,7 +106,11 @@ abstract final class PlayerScreenHarness {
     _windowPosition = Offset.zero;
     windowManagerCalls.clear();
     windowMethodsCalls.clear();
+    windowMaximized = false;
+    windowMinimized = false;
+    filePickerCalls.clear();
     filePickerPaths = null;
+    filePickerUnreadableEntries = 0;
     filePickerSavePath = null;
     _previousFilePicker = FilePickerPlatform.instance;
     FilePickerPlatform.instance = _HarnessFilePicker();
@@ -98,7 +121,9 @@ abstract final class PlayerScreenHarness {
       windowManagerCalls.add(call);
       switch (call.method) {
         case 'isMaximized':
-          return false;
+          return windowMaximized;
+        case 'isMinimized':
+          return windowMinimized;
         case 'isFullScreen':
           return _fullscreen;
         case 'setFullScreen':
@@ -107,8 +132,17 @@ abstract final class PlayerScreenHarness {
               ? args
               : (args as Map<Object?, Object?>)['isFullScreen'] as bool? ??
                     false;
+          final changed = _fullscreen != enabled;
           _fullscreen = enabled;
           fullscreenCalls.add(enabled);
+          // The real plugin reports the finished transition as an event.
+          if (changed) {
+            scheduleMicrotask(
+              () => _emitWindowEvent(
+                enabled ? 'enter-full-screen' : 'leave-full-screen',
+              ),
+            );
+          }
           return null;
         case 'getBounds':
           return {
@@ -131,6 +165,8 @@ abstract final class PlayerScreenHarness {
           }
           return null;
         case 'setAlwaysOnTop':
+        case 'setAspectRatio':
+        case 'setMinimumSize':
           return null;
         case 'getTitleBarHeight':
           return 0;
@@ -220,6 +256,10 @@ abstract final class PlayerScreenHarness {
     messenger.setMockMethodCallHandler(openFileMethodsChannel, null);
     messenger.setMockMethodCallHandler(filePickerChannel, null);
     messenger.setMockMethodCallHandler(bookmarkChannel, null);
+    windowMaximized = false;
+    windowMinimized = false;
+    windowManagerCalls.clear();
+    filePickerCalls.clear();
     final previous = _previousFilePicker;
     if (previous != null) {
       FilePickerPlatform.instance = previous;
@@ -239,6 +279,7 @@ abstract final class PlayerScreenHarness {
     List<String>? initialDropPaths,
     PlayableSource? initialPendingLoad,
     String? initialFile,
+    List<String>? initialQueueFiles,
     ValueNotifier<String?>? osdMessageProbe,
     Completer<void>? screenshotOperationForTesting,
     StreamController<MediaSessionCommand>? mediaSessionCommandsForTesting,
@@ -267,6 +308,7 @@ abstract final class PlayerScreenHarness {
         initialDropPaths: initialDropPaths,
         initialPendingLoad: initialPendingLoad,
         initialFile: initialFile,
+        initialQueueFiles: initialQueueFiles ?? const [],
         osdMessageProbe: osdMessageProbe,
         screenshotOperationForTesting: screenshotOperationForTesting,
         mediaSessionCommandsForTesting: mediaSessionCommandsForTesting,
@@ -283,15 +325,31 @@ abstract final class PlayerScreenHarness {
   }
 }
 
+class HarnessFilePickerCall {
+  const HarnessFilePickerCall({
+    required this.kind,
+    this.type,
+    this.allowedExtensions,
+    this.initialDirectory,
+    this.allowMultiple = false,
+  });
+
+  final String kind;
+  final FileType? type;
+  final List<String>? allowedExtensions;
+  final String? initialDirectory;
+  final bool allowMultiple;
+}
+
 base class _HarnessPlatformFile extends PlatformFile {
   _HarnessPlatformFile(this._path)
-    : name = _path
-          .split(RegExp(r'[/\\]'))
-          .where((part) => part.isNotEmpty)
-          .last,
-      uri = _uriForPath(_path);
+    : name = _path == null
+          ? 'unreadable'
+          : _path.split(RegExp(r'[/\\]')).where((part) => part.isNotEmpty).last,
+      uri = _path == null ? Uri() : _uriForPath(_path);
 
-  final String _path;
+  /// Null models a picker entry with no local path.
+  final String? _path;
 
   static Uri _uriForPath(String path) {
     final windows = path.contains(r'\') || RegExp(r'^[a-zA-Z]:').hasMatch(path);
@@ -338,6 +396,14 @@ final class _HarnessFilePicker extends FilePickerPlatform {
     LinuxOptions linuxOptions = const LinuxOptions(),
     WebOptions webOptions = const WebOptions(),
   }) async {
+    PlayerScreenHarness.filePickerCalls.add(
+      HarnessFilePickerCall(
+        kind: 'pickFile',
+        type: type,
+        allowedExtensions: allowedExtensions,
+        initialDirectory: initialDirectory,
+      ),
+    );
     final paths = PlayerScreenHarness.filePickerPaths;
     if (paths == null || paths.isEmpty) return null;
     return _HarnessPlatformFile(paths.first);
@@ -357,9 +423,22 @@ final class _HarnessFilePicker extends FilePickerPlatform {
     LinuxOptions linuxOptions = const LinuxOptions(),
     WebOptions webOptions = const WebOptions(),
   }) async {
-    final paths = PlayerScreenHarness.filePickerPaths;
-    if (paths == null || paths.isEmpty) return const [];
-    return [for (final path in paths) _HarnessPlatformFile(path)];
+    PlayerScreenHarness.filePickerCalls.add(
+      HarnessFilePickerCall(
+        kind: 'pickFiles',
+        type: type,
+        allowedExtensions: allowedExtensions,
+        initialDirectory: initialDirectory,
+        allowMultiple: true,
+      ),
+    );
+    final paths = PlayerScreenHarness.filePickerPaths ?? const <String>[];
+    final unreadable = PlayerScreenHarness.filePickerUnreadableEntries;
+    if (paths.isEmpty && unreadable == 0) return const [];
+    return [
+      for (final path in paths) _HarnessPlatformFile(path),
+      for (var i = 0; i < unreadable; i++) _HarnessPlatformFile(null),
+    ];
   }
 
   @override
@@ -371,6 +450,12 @@ final class _HarnessFilePicker extends FilePickerPlatform {
     LinuxOptions linuxOptions = const LinuxOptions(),
     WebOptions webOptions = const WebOptions(),
   }) async {
+    PlayerScreenHarness.filePickerCalls.add(
+      HarnessFilePickerCall(
+        kind: 'getDirectoryPath',
+        initialDirectory: initialDirectory,
+      ),
+    );
     return null;
   }
 
@@ -386,6 +471,12 @@ final class _HarnessFilePicker extends FilePickerPlatform {
     LinuxOptions linuxOptions = const LinuxOptions(),
     WebOptions webOptions = const WebOptions(),
   }) async {
+    PlayerScreenHarness.filePickerCalls.add(
+      HarnessFilePickerCall(
+        kind: 'saveFile',
+        initialDirectory: initialDirectory,
+      ),
+    );
     final path = PlayerScreenHarness.filePickerSavePath;
     if (path == null || path.isEmpty) return null;
     File(path).writeAsBytesSync(bytes);

@@ -16,6 +16,21 @@
   "settingsMinimizeToTraySubtitle": "Close button hides Dacx instead of quitting. Use Quit from the tray menu to exit.",
   "trayShow": "Show Dacx",
   "trayQuit": "Quit",
+  "trayNext": "Next",
+  "trayPrevious": "Previous",
+  "trayTooltipTrack": "{title} · Dacx",
+  "@trayTooltipTrack": {
+    "description": "System tray tooltip while media is loaded.",
+    "placeholders": { "title": { "type": "String", "example": "Song Title" } }
+  },
+  "trayTooltipTrackArtist": "{title} - {artist} · Dacx",
+  "@trayTooltipTrackArtist": {
+    "description": "System tray tooltip while media with a known artist is loaded.",
+    "placeholders": {
+      "title": { "type": "String", "example": "Song Title" },
+      "artist": { "type": "String", "example": "The Artist" }
+    }
+  },
   "settingsRememberWindow": "Remember window size & position",
   "settingsAllowMultipleWindows": "Allow multiple windows",
   "settingsCheckForUpdatesOnLaunch": "Check for updates on launch",
@@ -40,7 +55,7 @@
   "settingsExperimentalStoredPrefsHint": "Stored experimental options (Linux compositor blur) turn back on when you re-enable this",
   "snackDropPathInaccessible": "Some dropped files are outside the sandbox or inaccessible",
   "missingLibmpvTitle": "Playback engine not found",
-  "missingLibmpvBody": "Dacx needs libmpv. Official AppImage, tar, and Flatpak builds bundle it — this screen means that copy is missing or unloadable. For deb/rpm or a source build, install your distro package (Debian/Ubuntu: libmpv2, Fedora: mpv-libs, Arch: mpv) and launch again.",
+  "missingLibmpvBody": "Dacx needs libmpv. Official Linux builds bundle the pinned library; this copy is missing or unloadable. Older DEB/RPM installs without a bundled copy may need your distro package (Debian/Ubuntu: libmpv2, Fedora: mpv-libs, Arch: mpv); install it and launch again.",
   "missingLibmpvQuit": "Quit",
   "osdVolume": "Volume {value}%",
   "@osdVolume": {
@@ -159,6 +174,11 @@
   "snackFileNotFound": "File not found. It may have moved or been deleted.",
   "snackFileLoadPermissionDenied": "Permission denied. Check file access and try again.",
   "snackFileLoadFailed": "Could not open file. Try another file.",
+  "snackLoadFailuresSummary": "{count, plural, =1{1 file could not be opened} other{{count} files could not be opened}}",
+  "@snackLoadFailuresSummary": {
+    "description": "One summary shown when several files in a batch fail to load.",
+    "placeholders": { "count": { "type": "int", "example": "12" } }
+  },
   "snackQueueTruncated": "Queue is full ({max} items). Skipped {count} file(s).",
   "@snackQueueTruncated": {
     "placeholders": {
@@ -183,6 +203,8 @@
   "@snackFolderScanFailed": {
     "placeholders": { "detail": { "type": "String", "example": "Permission denied" } }
   },
+  "folderScanMissingDetail": "The folder is missing or unreachable.",
+  "@folderScanMissingDetail": { "description": "Detail for the folder scan failure message when the picked folder does not exist or cannot be reached." },
   "snackFolderScanSkipped": "Skipped {count} unsupported or unreadable item(s).",
   "@snackFolderScanSkipped": {
     "placeholders": { "count": { "type": "int", "example": "4" } }
@@ -196,6 +218,7 @@
   "emptyStateFlatpakMessage": "Use Open File or Open Folder; drag-and-drop only works for Music, Videos, Downloads, and Pictures",
   "emptyStateTipReopenLast": "Tip: Reopen Last (Ctrl/Cmd+R) reopens your previous file; with Resume on, it continues near where you left off",
   "actionDismissTip": "Got it",
+  "emptyStateRecentTitle": "Recent",
   "dropOverlayHint": "Drop media files to play or enqueue",
   "keyCaptureWaiting": "Waiting…",
   "buttonOpenFile": "Open File",
@@ -209,7 +232,7 @@
   "snackPlaylistExportFailed": "Could not save playlist",
   "linuxUpdateGuidanceFlatpak": "Install the new .flatpak from the release page (flatpak install --user …), or remove and reinstall the sideloaded package. Not published on Flathub.",
   "linuxUpdateGuidanceAppImage": "Recommended: manage this AppImage with AppManager (github.com/kem-a/AppManager) for desktop install + updates. Or download the new AppImage from the release page and replace this file.",
-  "linuxUpdateGuidanceDebRpm": "Install the new package (.deb / .rpm) from the release page.",
+  "linuxUpdateGuidanceDebRpm": "This legacy DEB/RPM package is no longer published. Remove it with your distro package manager, then install the AppImage or Flatpak from the release page.",
   "linuxUpdateGuidancePortable": "Download the latest Linux build from the release page and replace this install.",
   "linuxUpdateGuidanceGeneric": "Download the latest Linux build from the release page.",
   "settingsLinuxUpdateHint": "Linux self-update is not built in; use your package type’s update path.",
@@ -248,6 +271,7 @@
   "menuLoadExternalAudio": "Load external audio…",
   "menuLoadExternalSubtitle": "Load external subtitle…",
   "menuMixAllAudioTracks": "Mix all audio tracks (Experimental)",
+  "menuTracks": "Tracks",
   "menuSleepTimer": "Sleep timer",
   "menuSleepTimerOff": "Off",
   "menuSleepTimerMinutes": "{minutes} minutes",
@@ -360,6 +384,8 @@
       "duration": { "type": "String", "example": "4:56" }
     }
   },
+  "seekDurationToggleShowRemaining": "Total duration. Click to show remaining time",
+  "seekDurationToggleShowTotal": "Remaining time. Click to show total duration",
   "semanticsAccentColor": "Accent color {name}",
   "@semanticsAccentColor": {
     "placeholders": { "name": { "type": "String" } }
@@ -384,6 +410,14 @@
   "updateDialogDownloadManually": "Download the update manually",
   "updateActionInstall": "Install",
   "updateActionView": "View",
+  "updateActionLater": "Later",
+  "updateWhatsNewTitle": "What's new",
+  "updateWhatsNewMore": "+{count} more",
+  "@updateWhatsNewMore": {
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "updateReleaseNotesAction": "Release notes",
+  "updateDialogCancelling": "Cancelling…",
 
   "snackUpdatedToVersion": "Updated to v{version}",
   "@snackUpdatedToVersion": {
@@ -421,6 +455,7 @@
   "updateOutcomeGatekeeperRejected": "Self-update is not available on this build (missing signing configuration).",
   "updateOutcomeSpawnFailed": "Could not launch the installer.",
   "updateOutcomeStarted": "Update started.",
+  "updateOutcomeCancelled": "Update cancelled.",
 
   "windowMinimize": "Minimize window",
   "windowMaximize": "Maximize window",
@@ -605,6 +640,18 @@
   "@shortcutAudioDelayForward": { "description": "Shortcut action." },
   "shortcutAddPlaybackMarker": "Add playback marker",
   "@shortcutAddPlaybackMarker": { "description": "Shortcut action." },
+  "shortcutToggleQueue": "Toggle play queue",
+  "@shortcutToggleQueue": { "description": "Shortcut action." },
+  "shortcutStop": "Stop",
+  "@shortcutStop": { "description": "Shortcut action." },
+  "shortcutOpenSettings": "Open settings",
+  "@shortcutOpenSettings": { "description": "Shortcut action." },
+  "shortcutShowMediaInfo": "Show media info",
+  "@shortcutShowMediaInfo": { "description": "Shortcut action." },
+  "shortcutSeekForwardLarge": "Seek forward 30 seconds",
+  "@shortcutSeekForwardLarge": { "description": "Shortcut action." },
+  "shortcutSeekBackLarge": "Seek backward 30 seconds",
+  "@shortcutSeekBackLarge": { "description": "Shortcut action." },
   "seekLoopRangeSemantics": "A-B repeat range: {start} to {end}",
   "@seekLoopRangeSemantics": {
     "description": "Screen reader label for the A-B range on the seek bar.",
@@ -614,5 +661,43 @@
   "@seekMarkerSemantics": {
     "description": "Screen reader label for a playback marker tick on the seek bar.",
     "placeholders": { "label": { "type": "String", "example": "Intro" } }
-  }
+  },
+  "snackStreamPlaybackFailed": "Could not play this stream.",
+  "@snackStreamPlaybackFailed": { "description": "Snackbar shown when the engine fails to play a URL stream." },
+  "semanticsBuffering": "Buffering",
+  "@semanticsBuffering": { "description": "Screen reader label for the buffering indicator while a stream loads." },
+  "eqBandLabel": "{band} band",
+  "@eqBandLabel": {
+    "description": "Screen reader label for an equalizer band slider. The placeholder is the frequency label, for example 60 Hz.",
+    "placeholders": { "band": { "type": "String", "example": "60 Hz" } }
+  },
+  "eqBandValue": "{gain} dB",
+  "@eqBandValue": {
+    "description": "Screen reader value for an equalizer band slider. The placeholder is the gain in dB.",
+    "placeholders": { "gain": { "type": "String", "example": "+3.0" } }
+  },
+  "queueItemCount": "{count, plural, =1{1 item} other{{count} items}}",
+  "@queueItemCount": {
+    "description": "Number of items in the play queue, shown under the queue drawer title.",
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "windowTitleWithMedia": "{title} - Dacx",
+  "@windowTitleWithMedia": {
+    "description": "Window title while media is loaded. The placeholder is the media title.",
+    "placeholders": { "title": { "type": "String", "example": "Song Title" } }
+  },
+  "mediaInfoVideoCodec": "Video codec",
+  "@mediaInfoVideoCodec": { "description": "Label for the video codec row in the media info dialog." },
+  "mediaInfoAudioCodec": "Audio codec",
+  "@mediaInfoAudioCodec": { "description": "Label for the audio codec row in the media info dialog." },
+  "mediaInfoBitrate": "Bitrate",
+  "@mediaInfoBitrate": { "description": "Label for the bitrate row in the media info dialog." },
+  "mediaInfoSampleRate": "Sample rate",
+  "@mediaInfoSampleRate": { "description": "Label for the audio sample rate row in the media info dialog." },
+  "mediaInfoChannels": "Channels",
+  "@mediaInfoChannels": { "description": "Label for the audio channel count row in the media info dialog." },
+  "mediaInfoFrameRate": "Frame rate",
+  "@mediaInfoFrameRate": { "description": "Label for the video frame rate row in the media info dialog." },
+  "mediaInfoFileSize": "File size",
+  "@mediaInfoFileSize": { "description": "Label for the file size row in the media info dialog." }
 }

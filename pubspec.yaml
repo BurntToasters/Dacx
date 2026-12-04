@@ -1,7 +1,7 @@
 name: dacx
 description: "Quick, lightweight cross-platform media player."
 publish_to: 'none'
-version: 1.0.2+10002
+version: 1.1.0-beta.1+10100
 
 environment:
   sdk: ^3.13.0
@@ -67,12 +67,6 @@ flutter:
 
 dependency_overrides:
   media_kit_libs_macos_video:
-    git:
-      url: https://github.com/media-kit/media-kit.git
-      ref: c533e446755f51cf53c7e57aea873f2aa5355f81
-      path: libs/macos/media_kit_libs_macos_video
+    path: libs/macos/media_kit_libs_macos_video
   media_kit_libs_windows_video:
-    git:
-      url: https://github.com/media-kit/media-kit.git
-      ref: c533e446755f51cf53c7e57aea873f2aa5355f81
-      path: libs/windows/media_kit_libs_windows_video
+    path: libs/windows/media_kit_libs_windows_video

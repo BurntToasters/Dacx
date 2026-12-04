@@ -416,19 +416,15 @@ packages:
     dependency: "direct main"
     description:
       path: "libs/macos/media_kit_libs_macos_video"
-      ref: c533e446755f51cf53c7e57aea873f2aa5355f81
-      resolved-ref: c533e446755f51cf53c7e57aea873f2aa5355f81
-      url: "https://github.com/media-kit/media-kit.git"
-    source: git
+      relative: true
+    source: path
     version: "1.1.5"
   media_kit_libs_windows_video:
     dependency: "direct main"
     description:
       path: "libs/windows/media_kit_libs_windows_video"
-      ref: c533e446755f51cf53c7e57aea873f2aa5355f81
-      resolved-ref: c533e446755f51cf53c7e57aea873f2aa5355f81
-      url: "https://github.com/media-kit/media-kit.git"
-    source: git
+      relative: true
+    source: path
     version: "1.0.12"
   media_kit_video:
     dependency: "direct main"

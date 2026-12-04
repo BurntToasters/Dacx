@@ -17,8 +17,6 @@
  *
  * Linux produces:
  *   release/Dacx-Linux-x86_64.tar.gz (portable tarball; vendored libmpv)
- *   release/Dacx-Linux-amd64.deb     (Debian package via dpkg-deb; distro libmpv)
- *   release/Dacx-Linux-x86_64.rpm    (RPM package via rpmbuild; distro libmpv)
  *   release/Dacx-Linux-x86_64.AppImage (AppImage via appimagetool; vendored libmpv)
  *   release/Dacx-Linux-x86_64.flatpak  (Flatpak bundle; vendored libmpv)
  */
@@ -29,8 +27,9 @@ import { execSync } from "child_process";
 import { fileURLToPath } from "url";
 import { loadLocalDotEnv } from "./xcode-env.js";
 import releaseVersion from "./release-version.cjs";
-import { checkWindowsLibmpvArchives } from "./check-native-libs.js";
+import { runWindowsMsiAfterLibmpvCheck } from "./check-native-libs.js";
 import { checkUnwantedNativeLibs } from "./check-unwanted-native-libs.js";
+import { resolveLibmpvFiles } from "./get-libmpv.js";
 
 const { toMsiVersion } = releaseVersion;
 import {
@@ -145,6 +144,27 @@ function semverToDebianVersion(semver) {
 function run(cmd, opts = {}) {
   console.log(`  $ ${cmd}`);
   return execSync(cmd, { stdio: "inherit", cwd: root, ...opts });
+}
+
+// LZMA-compressed image (macOS 10.15+), smaller than zlib UDZO. See
+// scripts/mac-dmg.failures.md.
+function assertUlmoDmg(dmgPath) {
+  const info = execSync(`hdiutil imageinfo "${dmgPath}"`, { cwd: root, encoding: "utf-8" });
+  const format = info.match(/^Format:\s*(\S+)/m)?.[1];
+  if (format !== "ULMO") {
+    throw new Error(`${path.basename(dmgPath)} is ${format ?? "an unknown format"}, expected ULMO.`);
+  }
+  run(`hdiutil verify -quiet "${dmgPath}"`);
+}
+
+function isNotarizedDmg(dmgPath) {
+  if (!fs.existsSync(dmgPath)) return false;
+  try {
+    execSync(`xcrun stapler validate "${dmgPath}"`, { cwd: root, stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function runSilent(cmd, opts = {}) {
@@ -539,12 +559,10 @@ function listFilesRecursive(baseDir) {
 
 // ── Windows ────────────────────────────────────────────────────
 
-function packageWindows() {
+async function packageWindows() {
+  const windowsBuildRoot = path.join(root, "build", "windows", "x64");
   const buildDir = path.join(
-    root,
-    "build",
-    "windows",
-    "x64",
+    windowsBuildRoot,
     "runner",
     "Release",
   );
@@ -553,16 +571,8 @@ function packageWindows() {
     console.error("Run 'npm run build:win' first.");
     process.exit(1);
   }
-  const nativeLibs = checkWindowsLibmpvArchives(
-    path.join(root, "build", "windows", "x64"),
-  );
-  if (!nativeLibs.passed) {
-    for (const failure of nativeLibs.failures) console.error(failure);
-    console.error(
-      "Delete build/windows/x64/libmpv and any unpinned mpv-dev archive, then rebuild.",
-    );
-    process.exit(1);
-  }
+  const resolvedLibmpv = await resolveLibmpvFiles("win-x64", { rootDir: root });
+  const libmpvStageDir = path.join(windowsBuildRoot, "libmpv");
 
   assertWindowsRuntimeDllsPresent(buildDir);
   assertNoUnwantedNativeLibs(buildDir);
@@ -573,7 +583,12 @@ function packageWindows() {
   removeIfExists(path.join(buildDir, "portable.txt"));
 
   // MSI only; Windows portable ZIP is no longer shipped (unsupported).
-  buildWindowsMsiInstaller(buildDir, audioIconFileName);
+  runWindowsMsiAfterLibmpvCheck(
+    libmpvStageDir,
+    buildDir,
+    resolvedLibmpv,
+    () => buildWindowsMsiInstaller(buildDir, audioIconFileName),
+  );
   console.log("  ✓ Dacx-Windows-x64.msi (portable ZIP not packaged)");
 }
 
@@ -795,7 +810,7 @@ ${renderWixApplicationSearchRegistrationComponent({ indent: "      " })}
 // ── macOS ──────────────────────────────────────────────────────
 
 function packageMac() {
-  const appBundle = path.join(
+  const buildAppBundle = path.join(
     root,
     "build",
     "macos",
@@ -804,70 +819,86 @@ function packageMac() {
     "Release",
     "Dacx.app",
   );
-  if (!fs.existsSync(appBundle)) {
-    console.error(`App bundle not found: ${appBundle}`);
+  if (!fs.existsSync(buildAppBundle)) {
+    console.error(`App bundle not found: ${buildAppBundle}`);
     console.error("Run 'npm run build:mac' first.");
     process.exit(1);
   }
 
-  ensureMacAudioFileIconInBundle(appBundle);
-  const macResources = path.join(appBundle, "Contents", "Resources");
-  installLegalFilesInDir(macResources);
-
-  // 1. Zip (may already exist from mac-codesign.sh)
-  const codesignZipPattern = /^dacx-(?:.*-)?macos\.zip$/i;
-  const existing = fs
-    .readdirSync(releaseDir)
-    .filter((f) => codesignZipPattern.test(f));
-  if (existing.length > 0) {
-    console.log(`  ✓ ${existing[0]} (from mac-codesign.sh)`);
-  } else {
-    const zipName = "Dacx-macOS.zip";
-    const zipPath = path.join(releaseDir, zipName);
-    removeIfExists(zipPath);
-    run(`ditto -c -k --keepParent "${appBundle}" "${zipPath}"`);
-    console.log(`  ✓ ${zipName} (unsigned)`);
-  }
-
-  // 2. DMG
-  const dmgName = "Dacx-macOS.dmg";
-  const dmgPath = path.join(releaseDir, dmgName);
-  removeIfExists(dmgPath);
-
-  // Create a temporary DMG staging directory
-  const dmgStage = path.join(root, "build", "dmg-stage");
-  if (fs.existsSync(dmgStage)) {
-    run(`rm -rf "${dmgStage}"`);
-  }
-  fs.mkdirSync(dmgStage, { recursive: true });
-
-  // Copy app bundle and create Applications symlink
-  run(`cp -R "${appBundle}" "${dmgStage}/Dacx.app"`);
-  run(`ln -s /Applications "${dmgStage}/Applications"`);
-
-  // Create DMG
-  run(
-    `hdiutil create -volname "Dacx" -srcfolder "${dmgStage}" ` +
-      `-ov -format UDZO "${dmgPath}"`,
+  // The local package path adds resources after Flutter's build has completed.
+  // Work on a disposable copy so the build product keeps its original seal,
+  // then ad-hoc sign the prepared copy so nested frameworks and the main app
+  // share a usable unsigned identity. Developer ID releases use mac-codesign.sh.
+  const packageWorkspace = fs.mkdtempSync(
+    path.join(root, "build", "macos-package-"),
   );
+  const appBundle = path.join(packageWorkspace, "Dacx.app");
+  try {
+    run(`ditto "${buildAppBundle}" "${appBundle}"`);
+    ensureMacAudioFileIconInBundle(appBundle);
+    const macResources = path.join(appBundle, "Contents", "Resources");
+    installLegalFilesInDir(macResources);
+    run(`codesign --force --deep --sign - --timestamp=none "${appBundle}"`);
+    run(`codesign --verify --deep --strict "${appBundle}"`);
 
-  // Clean up staging
-  run(`rm -rf "${dmgStage}"`);
+    // 1. Zip (may already exist from mac-codesign.sh)
+    const codesignZipPattern = /^dacx-(?:.*-)?macos\.zip$/i;
+    const existing = fs
+      .readdirSync(releaseDir)
+      .filter((f) => codesignZipPattern.test(f));
+    const explicitUnsignedQa = process.env.APPLE_SIGNING_IDENTITY === "";
+    if (existing.length > 0 && !explicitUnsignedQa) {
+      console.log(`  ✓ ${existing[0]} (from mac-codesign.sh)`);
+    } else {
+      const zipName = "Dacx-macOS.zip";
+      const zipPath = path.join(releaseDir, zipName);
+      removeIfExists(zipPath);
+      run(`ditto -c -k --keepParent "${appBundle}" "${zipPath}"`);
+      console.log(`  ✓ ${zipName} (unsigned)`);
+    }
 
-  // If we have a signing identity, sign the DMG too
-  if (process.env.APPLE_SIGNING_IDENTITY) {
+    // 2. DMG
+    const dmgName = "Dacx-macOS.dmg";
+    const dmgPath = path.join(releaseDir, dmgName);
+    // Never replace the notarized image from mac-codesign.sh with one holding
+    // this ad-hoc-signed copy. See scripts/mac-dmg.failures.md.
+    if (!explicitUnsignedQa && isNotarizedDmg(dmgPath)) {
+      console.log(`  ✓ ${dmgName} (notarized, from mac-codesign.sh; delete it to rebuild)`);
+      return;
+    }
+    removeIfExists(dmgPath);
+
+    const dmgStage = path.join(packageWorkspace, "dmg-stage");
+    fs.mkdirSync(dmgStage, { recursive: true });
+
+    // Copy app bundle and create Applications symlink
+    run(`cp -R "${appBundle}" "${dmgStage}/Dacx.app"`);
+    run(`ln -s /Applications "${dmgStage}/Applications"`);
+
+    // Create DMG
     run(
-      `codesign --force --sign "${process.env.APPLE_SIGNING_IDENTITY}" "${dmgPath}"`,
+      `hdiutil create -volname "Dacx" -srcfolder "${dmgStage}" ` +
+        `-ov -format ULMO "${dmgPath}"`,
     );
-    console.log(`  ✓ ${dmgName} (signed)`);
-  } else {
-    console.log(`  ✓ ${dmgName}`);
+    assertUlmoDmg(dmgPath);
+
+    // If we have a signing identity, sign the DMG too
+    if (process.env.APPLE_SIGNING_IDENTITY) {
+      run(
+        `codesign --force --sign "${process.env.APPLE_SIGNING_IDENTITY}" "${dmgPath}"`,
+      );
+      console.log(`  ✓ ${dmgName} (signed)`);
+    } else {
+      console.log(`  ✓ ${dmgName}`);
+    }
+  } finally {
+    fs.rmSync(packageWorkspace, { recursive: true, force: true });
   }
 }
 
 // ── Linux ──────────────────────────────────────────────────────
 
-function packageLinux() {
+async function packageLinux() {
   const buildDir = path.join(
     root,
     "build",
@@ -882,6 +913,7 @@ function packageLinux() {
     process.exit(1);
   }
   assertNoUnwantedNativeLibs(buildDir);
+  removeRetiredLinuxPackages();
 
   const packagingDir = path.join(root, "linux", "packaging");
   const desktopFile = path.join(packagingDir, "dacx.desktop");
@@ -889,12 +921,9 @@ function packageLinux() {
   const iconFile = findIcon();
   installLegalFilesInDir(buildDir);
 
-  // Distro packages keep host Depends (libmpv2 / mpv-libs). Vendor libmpv
-  // only into the portable copy used by tar / AppImage / Flatpak.
-  buildDeb(buildDir, desktopFile, iconFile);
-  buildRpm(buildDir, desktopFile, iconFile);
-
-  const portableBundle = stagePortableLinuxBundle(buildDir);
+  // 1.1.0 ships the portable Linux formats only. The retired builders below
+  // remain dormant for recovery of historical package installations.
+  const portableBundle = await stagePortableLinuxBundle(buildDir);
 
   const tarName = "Dacx-Linux-x86_64.tar.gz";
   const tarPath = path.join(releaseDir, tarName);
@@ -907,9 +936,18 @@ function packageLinux() {
   buildAppImage(portableBundle, desktopFile, iconFile);
 
   buildFlatpak(portableBundle);
+  removeRetiredLinuxPackages();
 }
 
-function stagePortableLinuxBundle(buildDir) {
+function removeRetiredLinuxPackages() {
+  if (!fs.existsSync(releaseDir)) return;
+  for (const entry of fs.readdirSync(releaseDir)) {
+    if (!/\.(?:deb|rpm)(?:\.(?:asc|sig|sha256))?$/iu.test(entry)) continue;
+    fs.rmSync(path.join(releaseDir, entry), { recursive: true, force: true });
+  }
+}
+
+async function stagePortableLinuxBundle(buildDir) {
   const portableRoot = path.join(root, "build", "linux-portable");
   const portableBundle = path.join(portableRoot, "bundle");
   if (fs.existsSync(portableRoot)) {
@@ -927,7 +965,7 @@ function stagePortableLinuxBundle(buildDir) {
     console.error("  Install: sudo apt-get install -y patchelf");
     process.exit(1);
   }
-  vendorLinuxNativeLibs(portableBundle);
+  await vendorLinuxNativeLibs(portableBundle);
   return portableBundle;
 }
 
@@ -946,7 +984,7 @@ function findIcon() {
   }
 
   // If no icon found, warn and return null
-  console.warn("  ⚠ No icon.png found; .deb/.rpm/.AppImage will lack an icon.");
+  console.warn("  ⚠ No icon.png found; the AppImage will lack an icon.");
   console.warn("    Place a 256x256+ PNG at assets/icon/icon.png");
   return null;
 }
@@ -972,6 +1010,8 @@ function installHicolorIcons(shareRoot, fallbackIconFile) {
   fs.copyFileSync(fallbackIconFile, path.join(destDir, "dacx.png"));
 }
 
+// Dormant legacy builders: retained for maintainer recovery, never called by
+// the normal release path after the 1.1.0 DEB/RPM retirement.
 function buildDeb(buildDir, desktopFile, iconFile) {
   if (!hasCommand("dpkg-deb")) {
     console.warn("  ⚠ dpkg-deb not found; skipping .deb");
@@ -1269,7 +1309,7 @@ function buildFlatpak(portableBundle) {
     return;
   }
 
-  // Non-fatal: a Flatpak failure must not discard the tarball/.deb/.rpm/.AppImage
+  // Non-fatal: a Flatpak failure must not discard the supported tarball/AppImage
   // already produced in this same run. flatpak-bundle.js prints the exact
   // output path (with the correct arch) on success.
   try {
@@ -1316,13 +1356,13 @@ console.log(`\nPackaging Dacx v${VERSION} for ${platform}...\n`);
 
 switch (platform) {
   case "win":
-    packageWindows();
+    await packageWindows();
     break;
   case "mac":
     packageMac();
     break;
   case "linux":
-    packageLinux();
+    await packageLinux();
     break;
   default:
     console.error(`Unknown platform: ${platform}`);
