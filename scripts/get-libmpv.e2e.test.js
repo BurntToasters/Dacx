@@ -18,6 +18,7 @@ import {
   resolveLibmpvFiles,
   sevenZipCandidates,
   sevenZipInstallHint,
+  sevenZipExecutable,
 } from "./get-libmpv.js";
 
 const repoRoot = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -98,14 +99,7 @@ function packageInputs(target) {
 }
 
 function createRealArchive(target) {
-  const candidates = process.platform === "win32"
-    ? ["7z.exe", "7zz.exe", "7za.exe", "7z", "7zz", "7za"]
-    : ["7zz", "7z", "7za"];
-  const executable = candidates.find((candidate) => {
-    const result = spawnSync(candidate, ["--help"], { encoding: "utf8", windowsHide: true });
-    return !result.error && (result.status === 0 || result.status === 1);
-  });
-  assert.ok(executable, "real 7z E2E requires 7zz, 7z, or 7za");
+  const executable = sevenZipExecutable();
 
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), "dacx-libmpv-real-7z-"));
   const payloadDir = path.join(workspace, "payload");

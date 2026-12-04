@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { buildChecksumsManifest, checksumsPath, resolveLibmpvFiles } from "./get-libmpv.js";
+import { buildChecksumsManifest, checksumsPath, resolveLibmpvFiles, sevenZipExecutable } from "./get-libmpv.js";
 import { stageLinuxLibmpv } from "./stage-linux-libmpv.js";
 
 import {
@@ -78,17 +78,7 @@ async function resolveRealLinuxLibmpvFixture(root) {
   };
   normalizeMtimes(payloadDir);
 
-  const candidates = process.platform === "win32"
-    ? ["7z.exe", "7zz.exe", "7za.exe", "7z", "7zz", "7za"]
-    : ["7zz", "7z", "7za"];
-  const archiver = candidates.find((candidate) => {
-    const result = spawnSync(candidate, ["--help"], {
-      encoding: "utf8",
-      windowsHide: true,
-    });
-    return !result.error && (result.status === 0 || result.status === 1);
-  });
-  assert.ok(archiver, "portable Linux staging E2E requires 7zz, 7z, or 7za");
+  const archiver = sevenZipExecutable();
   const archivePath = path.join(root, "libmpv_linux_x64.7z");
   const archived = spawnSync(
     archiver,

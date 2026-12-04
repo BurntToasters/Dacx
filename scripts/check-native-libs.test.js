@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { buildChecksumsManifest, checksumsPath, resolveLibmpvFiles } from "./get-libmpv.js";
+import { buildChecksumsManifest, checksumsPath, resolveLibmpvFiles, sevenZipExecutable } from "./get-libmpv.js";
 import { WINDOWS_RUNTIME_FILES, stageResolvedWindowsLibmpv } from "./stage-windows-libmpv.js";
 import {
   checkWindowsLibmpvRuntime,
@@ -60,14 +60,7 @@ function builderPackageInputs() {
 }
 
 function createActualSevenZip(payload, workspace) {
-  const candidates = process.platform === "win32"
-    ? ["7z.exe", "7zz.exe", "7za.exe", "7z", "7zz", "7za"]
-    : ["7zz", "7z", "7za"];
-  const executable = candidates.find((candidate) => {
-    const result = spawnSync(candidate, ["--help"], { encoding: "utf8", windowsHide: true });
-    return !result.error && (result.status === 0 || result.status === 1);
-  });
-  assert.ok(executable, "Windows libmpv E2E requires the 7-Zip CLI used by the provider");
+  const executable = sevenZipExecutable();
 
   const payloadDir = path.join(workspace, "payload");
   fs.mkdirSync(payloadDir, { recursive: true });
@@ -177,9 +170,12 @@ function createStageCommandStub(workspace, expectedScript, callLog) {
     const script = [
       "@echo off",
       "setlocal",
-      `if /I not "%~1"=="${expectedScript}" exit /b 41`,
+      // CMake passes the stager with forward slashes.
+      "set \"DACX_STAGE_SCRIPT=%~1\"",
+      "set \"DACX_STAGE_SCRIPT=%DACX_STAGE_SCRIPT:/=\\%\"",
+      `if /I not "%DACX_STAGE_SCRIPT%"=="${expectedScript}" exit /b 41`,
       "if not \"%~2\"==\"--destination\" exit /b 42",
-      ...required.map((name) => `if not exist "%~3\\${name.replaceAll("/", "\\\\")}" exit /b 43`),
+      ...required.map((name) => `if not exist "%~3\\${name.replaceAll("/", "\\")}" exit /b 43`),
       "echo %~3>>\"%DACX_WINDOWS_STAGE_LOG%\"",
       "exit /b 0",
       "",
@@ -201,6 +197,11 @@ function createStageCommandStub(workspace, expectedScript, callLog) {
   ].join("\n"));
   fs.chmodSync(stub, 0o755);
   return stub;
+}
+
+// CMake reads backslashes in quoted arguments as escapes.
+function cmakePath(value) {
+  return value.replaceAll("\\", "/");
 }
 
 async function records(name, operation) {
@@ -334,30 +335,38 @@ test("real CMake configure/build resolves the provider through Flutter's symlink
         "endfunction()",
         "add_library(flutter INTERFACE)",
         "add_library(flutter_wrapper_plugin INTERFACE)",
-        `target_include_directories(flutter INTERFACE \"${fakeFlutterDir}\")`,
-        `target_include_directories(flutter_wrapper_plugin INTERFACE \"${fakeFlutterDir}\")`,
-        `add_subdirectory(\"${linkDir.replaceAll("\\", "/")}/windows\" provider)`,
+        `target_include_directories(flutter INTERFACE \"${cmakePath(fakeFlutterDir)}\")`,
+        `target_include_directories(flutter_wrapper_plugin INTERFACE \"${cmakePath(fakeFlutterDir)}\")`,
+        `add_subdirectory(\"${cmakePath(linkDir)}/windows\" provider)`,
         "add_custom_target(media_kit_video_plugin)",
-        `include(\"${path.join(repoRoot, "windows", "cmake", "dacx-windows-plugin-dependencies.cmake").replaceAll("\\", "/")}\")`,
+        `include(\"${cmakePath(path.join(repoRoot, "windows", "cmake", "dacx-windows-plugin-dependencies.cmake"))}\")`,
         "get_target_property(_media_kit_video_deps media_kit_video_plugin MANUALLY_ADDED_DEPENDENCIES)",
         "foreach(_required media_kit_libs_windows_video_LIBMPV_VERIFY media_kit_libs_windows_video_ANGLE_EXTRACT)",
         "  if(NOT _required IN_LIST _media_kit_video_deps)",
         "    message(FATAL_ERROR \"media_kit_video_plugin is missing build dependency ${_required}: ${_media_kit_video_deps}\")",
         "  endif()",
         "endforeach()",
-        `file(WRITE \"${dependencyRecord}\" \"\${_media_kit_video_deps}\")`,
+        `file(WRITE \"${cmakePath(dependencyRecord)}\" \"\${_media_kit_video_deps}\")`,
         "add_executable(media_kit_video_consumer_probe",
-        `  \"${consumerPath}\")`,
+        `  \"${cmakePath(consumerPath)}\")`,
         "target_include_directories(media_kit_video_consumer_probe PRIVATE \"${CMAKE_BINARY_DIR}/libmpv/include\")",
-        "target_link_libraries(media_kit_video_consumer_probe PRIVATE \"${CMAKE_BINARY_DIR}/libmpv/libmpv.dll.a\")",
+        // The fixture import library is not a real archive, so the probe checks its path instead of linking it.
+        "if(NOT EXISTS \"${CMAKE_BINARY_DIR}/libmpv/libmpv.dll.a\")",
+        "  message(FATAL_ERROR \"media_kit_video link input libmpv/libmpv.dll.a is missing\")",
+        "endif()",
         "add_dependencies(media_kit_video_consumer_probe media_kit_video_plugin)",
+        // Visual Studio generators otherwise write the probe to a per-config subdirectory.
+        "set_target_properties(media_kit_video_consumer_probe PROPERTIES",
+        "  RUNTIME_OUTPUT_DIRECTORY \"${CMAKE_BINARY_DIR}\" RUNTIME_OUTPUT_DIRECTORY_DEBUG \"${CMAKE_BINARY_DIR}\")",
         "",
       ].join("\n"));
 
       const stageScriptPath = path.join(repoRoot, "scripts", "stage-windows-libmpv.js");
       const callLog = path.join(workspace, "stage-calls.txt");
       const fakeNode = createStageCommandStub(workspace, stageScriptPath, callLog);
-      const configure = spawnSync("cmake", ["-S", workspace, "-B", cmakeBuildDir,
+      // Like Flutter, pin the x64 platform so an ARM64 host does not default to ARM64.
+      const platformArgs = process.platform === "win32" && !process.env.CMAKE_GENERATOR ? ["-A", "x64"] : [];
+      const configure = spawnSync("cmake", ["-S", workspace, "-B", cmakeBuildDir, ...platformArgs,
         `-DDACX_NODE_EXECUTABLE=${fakeNode}`], {
         encoding: "utf8",
         env: { ...process.env, DACX_EXPECTED_STAGE_SCRIPT: stageScriptPath, DACX_WINDOWS_STAGE_LOG: callLog },
@@ -378,7 +387,9 @@ test("real CMake configure/build resolves the provider through Flutter's symlink
       assert.match(recordedDependencies, /media_kit_libs_windows_video_ANGLE_EXTRACT/);
       const stageCalls = fs.readFileSync(callLog, "utf8").trim().split(/\r?\n/);
       assert.equal(stageCalls.length, 2, "configure and the consumer build must each validate the staged provider");
-      assert.ok(stageCalls.every((directory) => path.resolve(directory) === expectedStageDir));
+      const comparablePath = (value) => process.platform === "win32" ? path.resolve(value).toLowerCase() : path.resolve(value);
+      assert.ok(stageCalls.every((directory) => comparablePath(directory) === comparablePath(expectedStageDir)),
+        `stage calls ${JSON.stringify(stageCalls)} must target ${expectedStageDir}`);
       checks.push({
         name: "CMake configure/build used ephemeral plugin symlink and media_kit consumer paths",
         status: "passed",
