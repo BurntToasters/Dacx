@@ -53,6 +53,11 @@ npm run release:linux
 The Windows machine creates the shared GitHub draft. macOS and Linux wait for the
 same draft. Each machine uploads its artifacts and signatures; none publishes it.
 
+If the draft targets a different commit than this checkout, the draft step stops.
+To accept it anyway, append `-- --skip-check` (for example
+`npm run release:mac -- --skip-check`). This sets `FORCE_UPLOAD=1` for the
+draft, build, and upload steps only, not for `release:prepare`.
+
 ## Verify draft before publishing
 
 Create a passing package proof report for **every shipped format** under:
