@@ -7,6 +7,7 @@ import '../l10n/app_localizations.dart';
 import '../models/chapter_info.dart';
 import '../playback/player_controller.dart';
 import '../services/seek_preview_service.dart';
+import '../theme/emphasis_colors.dart';
 
 const int _maxChapterTicks = 200;
 const double _chapterLabelWidth = 240;
@@ -338,8 +339,7 @@ class _SeekSliderWithHoverState extends State<SeekSliderWithHover> {
                         key: ValueKey('seek-chapter-tick-$i'),
                         width: 2,
                         height: 12,
-                        color: Theme.of(context).colorScheme.onSurface
-                            .withValues(alpha: 0.6),
+                        color: Theme.of(context).colorScheme.textMuted,
                       ),
                     ),
                   ),

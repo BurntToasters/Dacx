@@ -14,6 +14,7 @@ const minOverallCoverage = Number.parseFloat(
 );
 const requiredSources = [
   "lib/screens/player_screen.dart",
+  "lib/screens/player/player_screen_layout.dart",
 ];
 
 function fail(message) {

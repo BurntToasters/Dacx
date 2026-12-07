@@ -1392,7 +1392,7 @@ void main() {
 
     await tester.tap(find.byTooltip('Play Queue'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Save Playlist'));
+    await tester.tap(find.byKey(const Key('queue-save-playlist-button')));
     await tester.pumpAndSettle();
 
     expect(find.text('Playlist saved'), findsOneWidget);

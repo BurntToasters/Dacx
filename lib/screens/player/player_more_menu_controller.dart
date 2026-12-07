@@ -102,7 +102,9 @@ class PlayerMoreMenuController {
                 if (closed) return;
                 hasChapters.value = player.chapters.isNotEmpty;
               })
-              .catchError((Object _) {}),
+              .catchError((Object _) {
+                // Chapter refresh is best effort; the menu keeps its last state.
+              }),
         );
       }
 

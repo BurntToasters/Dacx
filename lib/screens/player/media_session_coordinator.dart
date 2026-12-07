@@ -454,7 +454,16 @@ class MediaSessionCoordinator {
               player.volume = pct;
             });
             settings.volume = pct;
-            unawaited(playerService.setVolume(pct).catchError((_) {}));
+            unawaited(
+              playerService.setVolume(pct).catchError((Object e) {
+                log(
+                  'media_session_set_volume_failed',
+                  category: DebugLogCategory.system,
+                  message: e.toString(),
+                  severity: DebugSeverity.warn,
+                );
+              }),
+            );
           });
         }
       case MediaSessionDispatchKind.setRate:
@@ -463,8 +472,26 @@ class MediaSessionCoordinator {
           _deferSetting(() => settings.speed = rate);
         }
       case MediaSessionDispatchKind.raise:
-        unawaited(windowManager.show().catchError((_) {}));
-        unawaited(windowManager.focus().catchError((_) {}));
+        unawaited(
+          windowManager.show().catchError((Object e) {
+            log(
+              'media_session_raise_failed',
+              category: DebugLogCategory.system,
+              message: e.toString(),
+              severity: DebugSeverity.warn,
+            );
+          }),
+        );
+        unawaited(
+          windowManager.focus().catchError((Object e) {
+            log(
+              'media_session_raise_failed',
+              category: DebugLogCategory.system,
+              message: e.toString(),
+              severity: DebugSeverity.warn,
+            );
+          }),
+        );
       case MediaSessionDispatchKind.quit:
         final onQuit = onQuitRequest();
         if (onQuit != null) {
@@ -475,8 +502,22 @@ class MediaSessionCoordinator {
             if (isDisposed()) return;
             try {
               await windowManager.setPreventClose(false);
-            } catch (_) {}
-            await windowManager.destroy().catchError((_) {});
+            } catch (e) {
+              log(
+                'media_session_quit_prevent_close_failed',
+                category: DebugLogCategory.system,
+                message: e.toString(),
+                severity: DebugSeverity.warn,
+              );
+            }
+            await windowManager.destroy().catchError((Object e) {
+              log(
+                'media_session_quit_destroy_failed',
+                category: DebugLogCategory.system,
+                message: e.toString(),
+                severity: DebugSeverity.warn,
+              );
+            });
           }());
         }
       case MediaSessionDispatchKind.noop:

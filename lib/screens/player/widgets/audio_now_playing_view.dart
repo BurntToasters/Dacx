@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 
 import '../../../l10n/app_localizations.dart';
 import '../../../models/playable_source.dart';
+import '../../../theme/emphasis_colors.dart';
 import '../../../theme/glass_decorations.dart';
 import '../../../theme/window_visuals.dart';
 import 'video_surface.dart';
@@ -211,7 +212,7 @@ class AudioNowPlayingView extends StatelessWidget {
             title,
             key: const Key('audio-title'),
             style: titleStyle?.copyWith(
-              color: colorScheme.onSurface.withValues(alpha: 0.88),
+              color: colorScheme.textStrong,
               fontWeight: FontWeight.w500,
               height: 1.2,
             ),
@@ -226,7 +227,7 @@ class AudioNowPlayingView extends StatelessWidget {
             artist,
             key: const Key('audio-artist'),
             style: theme.textTheme.titleSmall?.copyWith(
-              color: colorScheme.onSurface.withValues(alpha: 0.72),
+              color: colorScheme.textMedium,
             ),
             textAlign: align,
             maxLines: 1,
@@ -239,10 +240,7 @@ class AudioNowPlayingView extends StatelessWidget {
           key: const Key('audio-caption'),
           style:
               (compact ? theme.textTheme.bodySmall : theme.textTheme.bodyMedium)
-                  ?.copyWith(
-                    color: colorScheme.onSurface.withValues(alpha: 0.62),
-                    height: 1.2,
-                  ),
+                  ?.copyWith(color: colorScheme.textMuted, height: 1.2),
           textAlign: align,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,

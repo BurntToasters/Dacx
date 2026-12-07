@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 
 import '../l10n/app_localizations.dart';
+import '../theme/emphasis_colors.dart';
 import '../theme/glass_decorations.dart';
 
 /// Custom title bar for Windows and macOS. Returns [SizedBox.shrink] on Linux.
@@ -157,7 +158,7 @@ class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 12,
-                  color: colorScheme.onSurface.withValues(alpha: 0.86),
+                  color: colorScheme.textStrong,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -167,8 +168,8 @@ class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
                 icon: Icons.minimize,
                 semanticLabel: l10n.windowMinimize,
                 onPressed: windowManager.minimize,
-                hoverColor: colorScheme.onSurface.withValues(alpha: 0.08),
-                iconColor: colorScheme.onSurface.withValues(alpha: 0.78),
+                hoverColor: colorScheme.hoverFill,
+                iconColor: colorScheme.textMedium,
               ),
               _WindowButton(
                 icon: _isMaximized ? Icons.filter_none : Icons.crop_square,
@@ -183,8 +184,8 @@ class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
                     await windowManager.maximize();
                   }
                 },
-                hoverColor: colorScheme.onSurface.withValues(alpha: 0.08),
-                iconColor: colorScheme.onSurface.withValues(alpha: 0.78),
+                hoverColor: colorScheme.hoverFill,
+                iconColor: colorScheme.textMedium,
               ),
               _WindowButton(
                 icon: Icons.close,
@@ -192,7 +193,7 @@ class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
                 onPressed: windowManager.close,
                 hoverColor: Colors.red,
                 hoverIconColor: Colors.white,
-                iconColor: colorScheme.onSurface.withValues(alpha: 0.78),
+                iconColor: colorScheme.textMedium,
               ),
             ],
           ],

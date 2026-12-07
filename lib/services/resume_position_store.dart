@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ResumeEntry {
@@ -133,7 +134,11 @@ class FileResumePositionStore implements ResumePositionStore {
     try {
       final file = File(path);
       if (file.existsSync()) file.deleteSync();
-    } catch (_) {}
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('Dacx: resume position clear failed: $e');
+      }
+    }
   }
 
   void _writeAtomically(String contents) {
@@ -146,7 +151,9 @@ class FileResumePositionStore implements ResumePositionStore {
     } catch (_) {
       try {
         if (temp.existsSync()) temp.deleteSync();
-      } catch (_) {}
+      } catch (_) {
+        // Best effort; the original write error is rethrown below.
+      }
       rethrow;
     }
   }

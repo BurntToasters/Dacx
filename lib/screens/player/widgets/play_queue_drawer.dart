@@ -4,6 +4,7 @@ import '../../../models/playable_source.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../services/playlist_service.dart';
 import '../../../playback/player_path_utils.dart';
+import '../../../theme/emphasis_colors.dart';
 import '../../../theme/glass_decorations.dart';
 import '../../../widgets/queue_item_tile.dart';
 
@@ -151,8 +152,7 @@ class _PlayQueueDrawerState extends State<PlayQueueDrawer> {
                                     l10n.queueItemCount(items.length),
                                     style: Theme.of(context).textTheme.bodySmall
                                         ?.copyWith(
-                                          color: colorScheme.onSurface
-                                              .withValues(alpha: 0.6),
+                                          color: colorScheme.textMuted,
                                         ),
                                   ),
                               ],
@@ -193,11 +193,7 @@ class _PlayQueueDrawerState extends State<PlayQueueDrawer> {
                           ? Center(
                               child: Text(
                                 l10n.dialogPlayQueueEmpty,
-                                style: TextStyle(
-                                  color: colorScheme.onSurface.withValues(
-                                    alpha: 0.54,
-                                  ),
-                                ),
+                                style: TextStyle(color: colorScheme.textMuted),
                               ),
                             )
                           : Semantics(
@@ -248,42 +244,54 @@ class _PlayQueueDrawerState extends State<PlayQueueDrawer> {
                     const Divider(height: 1),
                     // Actions at bottom
                     Padding(
-                      padding: const EdgeInsets.all(16.0),
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        alignment: WrapAlignment.center,
+                      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+                      child: Row(
                         children: [
-                          FilledButton.tonalIcon(
-                            onPressed: onAddFiles,
-                            icon: const Icon(Icons.add),
-                            label: Text(l10n.dialogPlayQueueAddFiles),
+                          Expanded(
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: FilledButton.tonalIcon(
+                                key: const Key('queue-add-files-button'),
+                                onPressed: onAddFiles,
+                                icon: const Icon(Icons.add),
+                                label: Text(
+                                  l10n.dialogPlayQueueAddFiles,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                style: FilledButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
-                          FilledButton.tonalIcon(
+                          _FooterIconButton(
                             key: const Key('queue-add-folder-button'),
+                            tooltip: l10n.buttonOpenFolder,
+                            icon: Icons.folder_open,
                             onPressed: () => onAddFolder(playlist.isEmpty),
-                            icon: const Icon(Icons.create_new_folder),
-                            label: Text(l10n.buttonOpenFolder),
                           ),
-                          FilledButton.tonalIcon(
+                          _FooterIconButton(
                             key: const Key('queue-open-playlist-button'),
+                            tooltip: l10n.buttonOpenPlaylist,
+                            icon: Icons.queue_music,
                             onPressed: () => onOpenPlaylist(playlist.isEmpty),
-                            icon: const Icon(Icons.queue_music),
-                            label: Text(l10n.buttonOpenPlaylist),
                           ),
                           if (items.isNotEmpty)
-                            FilledButton.tonalIcon(
+                            _FooterIconButton(
                               key: const Key('queue-save-playlist-button'),
+                              tooltip: l10n.buttonSavePlaylist,
+                              icon: Icons.save_alt,
                               onPressed: onSavePlaylist,
-                              icon: const Icon(Icons.save_alt),
-                              label: Text(l10n.buttonSavePlaylist),
                             ),
                           if (items.isNotEmpty)
-                            FilledButton.tonalIcon(
+                            _FooterIconButton(
                               key: const Key('queue-remove-missing-button'),
+                              tooltip: l10n.actionRemoveMissing,
+                              icon: Icons.cleaning_services,
                               onPressed: onRemoveMissing,
-                              icon: const Icon(Icons.cleaning_services),
-                              label: Text(l10n.actionRemoveMissing),
                             ),
                         ],
                       ),
@@ -295,6 +303,34 @@ class _PlayQueueDrawerState extends State<PlayQueueDrawer> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _FooterIconButton extends StatelessWidget {
+  const _FooterIconButton({
+    super.key,
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+      padding: EdgeInsets.zero,
+      style: IconButton.styleFrom(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      iconSize: 20,
+      tooltip: tooltip,
+      icon: Icon(icon),
+      onPressed: onPressed,
     );
   }
 }

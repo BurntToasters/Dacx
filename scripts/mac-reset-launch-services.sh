@@ -121,7 +121,8 @@ if [[ "$COPY_COUNT" -gt 0 ]]; then
 fi
 
 echo "==> Refreshing Launch Services registrations..."
-if "$LSREGISTER" -h 2>&1 | grep -q -- " -kill"; then
+LS_HELP="$("$LSREGISTER" -h 2>&1 || true)"
+if grep -q -- " -kill" <<<"$LS_HELP"; then
   echo "    Using legacy full reset mode (-kill supported)."
   "$LSREGISTER" -kill -r -domain local -domain system -domain user
 else

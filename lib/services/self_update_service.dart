@@ -17,97 +17,10 @@ import 'update_service.dart';
 import 'windows_system_paths.dart';
 import 'windows_process_ffi.dart';
 
-typedef HttpStreamFn = Future<http.StreamedResponse> Function(
-  http.BaseRequest request,
-);
-typedef ProcessRunFn = Future<ProcessResult> Function(
-  String executable,
-  List<String> arguments,
-);
-typedef WindowsSpawnFn = Future<WindowsSpawnResult> Function(
-  String commandLine, {
-  String? applicationName,
-});
-typedef SelfUpdateDownloadFn = Future<void> Function(
-  String url,
-  File outFile, {
-  void Function(SelfUpdateProgress)? onProgress,
-});
-typedef SelfUpdateFetchTextFn = Future<String> Function(String url);
-typedef SelfUpdateFetchBytesFn = Future<List<int>> Function(String url);
-typedef ValidateWindowsManifestFn = Future<SelfUpdateResult> Function({
-  required List<int> manifestBytes,
-  required List<int> signatureBytes,
-  required String version,
-  required String assetName,
-});
-typedef MacUpdateInstallFn = Future<Map<String, dynamic>?> Function({
-  required String zipUrl,
-  required String checksumHex,
-  required String installedAppPath,
-  required String expectedTeamId,
-  required String expectedVersion,
-  required bool relaunch,
-});
-
-enum SelfUpdateOutcome {
-  unsupportedPlatform,
-  missingAsset,
-  missingChecksums,
-  missingSignature,
-  downloadFailed,
-  checksumMismatch,
-  extractionFailed,
-  signatureInvalid,
-  bundleIdentifierMismatch,
-  versionMismatch,
-  teamIdMismatch,
-  gatekeeperRejected,
-  spawnFailed,
-  spawned,
-  cancelled,
-}
-
-class SelfUpdateCancelledException implements Exception {
-  const SelfUpdateCancelledException();
-
-  @override
-  String toString() => 'Update cancelled';
-}
-
-class SelfUpdateCancelToken {
-  final Completer<void> _cancelled = Completer<void>();
-  bool _locked = false;
-
-  bool get isCancelled => _cancelled.isCompleted;
-  bool get isLocked => _locked;
-  Future<void> get whenCancelled => _cancelled.future;
-
-  bool cancel() {
-    if (_locked) return false;
-    if (!_cancelled.isCompleted) _cancelled.complete();
-    return true;
-  }
-
-  void lock() {
-    _locked = true;
-  }
-}
-
-class SelfUpdateResult {
-  final SelfUpdateOutcome outcome;
-  final String? message;
-  const SelfUpdateResult(this.outcome, {this.message});
-}
-
-class SelfUpdateProgress {
-  final int downloadedBytes;
-  final int? totalBytes;
-  const SelfUpdateProgress(this.downloadedBytes, this.totalBytes);
-  double? get fraction => totalBytes != null && totalBytes! > 0
-      ? downloadedBytes / totalBytes!
-      : null;
-}
+part 'self_update/self_update_types.dart';
+part 'self_update/update_pending_marker.dart';
+part 'self_update/self_update_transfer.dart';
+part 'self_update/self_update_windows_verification.dart';
 
 class SelfUpdateService {
   /// Expected Apple Developer Team ID, baked in at build time via
@@ -471,158 +384,6 @@ class SelfUpdateService {
     return _validateWindowsInstallerSignature(file);
   }
 
-  /// Downloads [url] to [outFile] streaming, calling [onProgress] periodically.
-  /// Throws on HTTP error.
-  Future<void> _downloadTo(
-    String url,
-    File outFile, {
-    void Function(SelfUpdateProgress)? onProgress,
-  }) {
-    final override = _downloadToOverride;
-    if (override != null) {
-      return override(url, outFile, onProgress: onProgress);
-    }
-    return _downloadToImpl(
-      url,
-      outFile,
-      onProgress: onProgress,
-      cancelToken: _activeCancel,
-    );
-  }
-
-  Future<void> _downloadToImpl(
-    String url,
-    File outFile, {
-    void Function(SelfUpdateProgress)? onProgress,
-    SelfUpdateCancelToken? cancelToken,
-  }) async {
-    if (cancelToken != null && cancelToken.isCancelled) {
-      throw const SelfUpdateCancelledException();
-    }
-    await outFile.parent.create(recursive: true);
-    final request = _sendAllowedGet(url, timeout: const Duration(minutes: 5));
-    final http.StreamedResponse resp;
-    if (cancelToken == null) {
-      resp = await request;
-    } else {
-      final raced = await Future.any<http.StreamedResponse?>([
-        request,
-        cancelToken.whenCancelled.then<http.StreamedResponse?>((_) => null),
-      ]);
-      if (raced == null) {
-        unawaited(
-          request.then<void>(
-            (response) => response.stream.listen(null).cancel(),
-            onError: (Object _) {},
-          ),
-        );
-        throw const SelfUpdateCancelledException();
-      }
-      resp = raced;
-    }
-    if (resp.statusCode != 200) {
-      throw StateError('HTTP ${resp.statusCode} from $url');
-    }
-    final total = resp.contentLength;
-    var downloaded = 0;
-    final sink = outFile.openWrite();
-    var completed = false;
-    try {
-      final done = Completer<void>();
-      final subscription = resp.stream.listen(
-        (chunk) {
-          sink.add(chunk);
-          downloaded += chunk.length;
-          onProgress?.call(SelfUpdateProgress(downloaded, total));
-        },
-        onError: (Object error, StackTrace stack) {
-          if (!done.isCompleted) done.completeError(error, stack);
-        },
-        onDone: () {
-          if (!done.isCompleted) done.complete();
-        },
-        cancelOnError: true,
-      );
-      if (cancelToken != null) {
-        unawaited(
-          cancelToken.whenCancelled.then<void>((_) async {
-            if (done.isCompleted) return;
-            await subscription.cancel();
-            if (!done.isCompleted) {
-              done.completeError(const SelfUpdateCancelledException());
-            }
-          }),
-        );
-      }
-      await done.future;
-      completed = true;
-    } finally {
-      await sink.flush();
-      await sink.close();
-      if (!completed) {
-        // Drop the partial download so a stalled or failed transfer never
-        // lingers in the update cache.
-        try {
-          await outFile.delete();
-        } catch (_) {}
-      }
-    }
-  }
-
-  /// Computes hex SHA256 of [file] by streaming the bytes through digest.
-  Future<String> _computeSha256(File file) async {
-    final digest = await sha256.bind(file.openRead()).first;
-    return digest.toString().toLowerCase();
-  }
-
-  /// Fetches [url] as text. Throws on HTTP error.
-  Future<String> _fetchText(String url) {
-    final override = _fetchTextOverride;
-    if (override != null) return override(url);
-    return _fetchTextImpl(url);
-  }
-
-  Future<String> _fetchTextImpl(String url) async {
-    final resp = await _sendAllowedGet(
-      url,
-      timeout: const Duration(seconds: 30),
-    );
-    if (resp.statusCode != 200) {
-      throw StateError('HTTP ${resp.statusCode} from $url');
-    }
-    return utf8.decode(await resp.stream.toBytes());
-  }
-
-  Future<List<int>> _fetchBytes(String url) {
-    final override = _fetchBytesOverride;
-    if (override != null) return override(url);
-    return _fetchBytesImpl(url);
-  }
-
-  Future<List<int>> _fetchBytesImpl(String url) async {
-    final resp = await _sendAllowedGet(
-      url,
-      timeout: const Duration(seconds: 30),
-    );
-    if (resp.statusCode != 200) {
-      throw StateError('HTTP ${resp.statusCode} from $url');
-    }
-    return resp.stream.toBytes();
-  }
-
-  Future<http.StreamedResponse> _sendAllowedGet(
-    String url, {
-    required Duration timeout,
-  }) {
-    return fetchAllowedGetFollowingRedirects(
-      url: url,
-      timeout: timeout,
-      httpStream: _httpStream,
-      isAllowedUrl: isAllowedDownloadUrl,
-      maxRedirects: _maxDownloadRedirects,
-    );
-  }
-
   /// Top-level orchestrator. On success returns [SelfUpdateOutcome.spawned]
   /// Caller should then call `exit(0)` (the spawned helper/watchdog has
   /// taken over).
@@ -680,25 +441,6 @@ class SelfUpdateService {
       }
     }
     return result;
-  }
-
-  Future<void> _cleanUpdateCache() async {
-    try {
-      final dir = updateCacheDir();
-      if (!dir.existsSync()) return;
-      for (final entity in dir.listSync()) {
-        final name = p.basename(entity.path).toLowerCase();
-        if (entity is File &&
-            (name.endsWith('.msi') ||
-                name.endsWith('.zip') ||
-                name.endsWith('.ps1') ||
-                name.endsWith('.vbs'))) {
-          entity.deleteSync();
-        } else if (entity is Directory && name == 'extracted') {
-          entity.deleteSync(recursive: true);
-        }
-      }
-    } catch (_) {}
   }
 
   // ─────────────────────────────────────────────── Windows path
@@ -759,7 +501,13 @@ class SelfUpdateService {
       if (cancelToken.isCancelled) {
         try {
           await msiPath.delete();
-        } catch (_) {}
+        } catch (e) {
+          _log(
+            'self_update_cancel_cleanup_failed',
+            message: e.toString(),
+            severity: DebugSeverity.warn,
+          );
+        }
         return const SelfUpdateResult(SelfUpdateOutcome.cancelled);
       }
       cancelToken.lock();
@@ -772,7 +520,13 @@ class SelfUpdateService {
     } on SelfUpdateCancelledException {
       try {
         await msiPath.delete();
-      } catch (_) {}
+      } catch (e) {
+        _log(
+          'self_update_cancel_cleanup_failed',
+          message: e.toString(),
+          severity: DebugSeverity.warn,
+        );
+      }
       return const SelfUpdateResult(SelfUpdateOutcome.cancelled);
     } catch (e) {
       return SelfUpdateResult(
@@ -906,129 +660,6 @@ class SelfUpdateService {
     return const SelfUpdateResult(SelfUpdateOutcome.spawned);
   }
 
-  Future<SelfUpdateResult> _validateWindowsManifest({
-    required List<int> manifestBytes,
-    required List<int> signatureBytes,
-    required String version,
-    required String assetName,
-  }) {
-    final override = _validateWindowsManifestOverride;
-    if (override != null) {
-      return override(
-        manifestBytes: manifestBytes,
-        signatureBytes: signatureBytes,
-        version: version,
-        assetName: assetName,
-      );
-    }
-    return _validateWindowsManifestImpl(
-      manifestBytes: manifestBytes,
-      signatureBytes: signatureBytes,
-      version: version,
-      assetName: assetName,
-    );
-  }
-
-  Future<SelfUpdateResult> _validateWindowsManifestImpl({
-    required List<int> manifestBytes,
-    required List<int> signatureBytes,
-    required String version,
-    required String assetName,
-  }) async {
-    final single = _windowsManifestPublicKeyOverride;
-    final publicKeys = [
-      ...(single != null
-          ? [single]
-          : (_windowsManifestPublicKeysOverride ??
-                UpdateTrustConfig.windowsManifestPublicKeysBase64)),
-    ].map((key) => key.trim()).where((key) => key.isNotEmpty).toList();
-    if (publicKeys.isEmpty) {
-      return const SelfUpdateResult(
-        SelfUpdateOutcome.signatureInvalid,
-        message: 'Self-update is misconfigured: Windows update manifest public key is not set.',
-      );
-    }
-
-    var isValid = false;
-    Object? lastError;
-    for (final publicKey in publicKeys) {
-      try {
-        if (await verifyEd25519Signature(
-          message: manifestBytes,
-          signature: signatureBytes,
-          publicKeyBase64: publicKey,
-        )) {
-          isValid = true;
-          break;
-        }
-      } catch (e) {
-        lastError = e;
-      }
-    }
-    if (!isValid && lastError != null) {
-      return SelfUpdateResult(
-        SelfUpdateOutcome.signatureInvalid,
-        message: lastError.toString(),
-      );
-    }
-    if (!isValid) {
-      return const SelfUpdateResult(
-        SelfUpdateOutcome.signatureInvalid,
-        message: 'Windows update manifest signature is invalid.',
-      );
-    }
-
-    final decoded = jsonDecode(utf8.decode(manifestBytes));
-    if (decoded is! Map<String, dynamic>) {
-      return const SelfUpdateResult(
-        SelfUpdateOutcome.signatureInvalid,
-        message: 'Windows update manifest is malformed.',
-      );
-    }
-    if (decoded['version'] != version) {
-      return SelfUpdateResult(
-        SelfUpdateOutcome.versionMismatch,
-        message: 'expected $version, got "${decoded['version']}"',
-      );
-    }
-    final app = decoded['app'];
-    if (app is! String || app.toLowerCase() != 'dacx') {
-      return const SelfUpdateResult(
-        SelfUpdateOutcome.signatureInvalid,
-        message: 'Windows update manifest app field is invalid.',
-      );
-    }
-    final platform = decoded['platform'];
-    if (platform is! String || platform.toLowerCase() != 'windows-x64') {
-      return const SelfUpdateResult(
-        SelfUpdateOutcome.signatureInvalid,
-        message: 'Windows update manifest platform field is invalid.',
-      );
-    }
-    final releasedAt = decoded['released_at'];
-    if (releasedAt is String) {
-      final ts = DateTime.tryParse(releasedAt)?.toUtc();
-      final now = DateTime.now().toUtc();
-      if (ts == null ||
-          ts.isBefore(DateTime.utc(2024)) ||
-          ts.isAfter(now.add(const Duration(hours: 1)))) {
-        return const SelfUpdateResult(
-          SelfUpdateOutcome.signatureInvalid,
-          message:
-              'Windows update manifest released_at is invalid or out of range.',
-        );
-      }
-    }
-    final assets = decoded['assets'];
-    if (assets is! Map || assets[assetName] is! String) {
-      return const SelfUpdateResult(
-        SelfUpdateOutcome.checksumMismatch,
-        message: 'Windows update manifest does not include the MSI asset.',
-      );
-    }
-    return const SelfUpdateResult(SelfUpdateOutcome.spawned);
-  }
-
   static String? hashFromWindowsManifest(
     List<int> manifestBytes,
     String assetName,
@@ -1071,63 +702,6 @@ class SelfUpdateService {
     ].join(' ');
   }
 
-  Future<SelfUpdateResult> _validateWindowsInstallerSignature(File file) async {
-    final expected = normalizeCertificateThumbprint(
-      _expectedWindowsSignerThumbprintOverride ??
-          expectedWindowsSignerThumbprint,
-    );
-    final expectedPublisher =
-        (_expectedWindowsSignerPublisherOverride ??
-                expectedWindowsSignerPublisher)
-            .trim();
-    if (expected.isEmpty && expectedPublisher.isEmpty) {
-      return const SelfUpdateResult(
-        SelfUpdateOutcome.signatureInvalid,
-        message: 'Self-update is misconfigured: DACX_WINDOWS_SIGNER_THUMBPRINT or DACX_WINDOWS_SIGNER_PUBLISHER was not set at build time.',
-      );
-    }
-
-    final authenticodeCommand = buildWindowsAuthenticodeCommand(file.path);
-    final result = await _processRun(WindowsSystemPaths.powershell(), [
-      '-NoProfile',
-      '-ExecutionPolicy',
-      'Bypass',
-      '-Command',
-      authenticodeCommand,
-    ]);
-    if (result.exitCode != 0) {
-      return SelfUpdateResult(
-        SelfUpdateOutcome.signatureInvalid,
-        message: result.stderr.toString(),
-      );
-    }
-
-    final parsed = parseAuthenticodeStatus(result.stdout.toString());
-    if (parsed.status != 'Valid') {
-      return SelfUpdateResult(
-        SelfUpdateOutcome.signatureInvalid,
-        message: parsed.message.isNotEmpty
-            ? parsed.message
-            : 'Authenticode status: ${parsed.status}',
-      );
-    }
-    if (expectedPublisher.isNotEmpty &&
-        parsed.publisher.toLowerCase() != expectedPublisher.toLowerCase()) {
-      return SelfUpdateResult(
-        SelfUpdateOutcome.signatureInvalid,
-        message:
-            'expected publisher $expectedPublisher, got "${parsed.publisher}"',
-      );
-    }
-    if (expected.isNotEmpty && parsed.thumbprint != expected) {
-      return SelfUpdateResult(
-        SelfUpdateOutcome.signatureInvalid,
-        message: 'expected signer $expected, got "${parsed.thumbprint}"',
-      );
-    }
-    return const SelfUpdateResult(SelfUpdateOutcome.spawned);
-  }
-
   /// Builds the full command line passed to `CreateProcessW` to launch a
   /// PowerShell `-EncodedCommand` bootstrap with no console window.
   @visibleForTesting
@@ -1152,7 +726,11 @@ class SelfUpdateService {
         ),
       );
       if (helper.existsSync()) return helper.path;
-    } catch (_) {}
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('Dacx: update helper path probe failed: $e');
+      }
+    }
     return null;
   }
 
@@ -1362,57 +940,4 @@ exit 0
   static const MethodChannel _macUpdateChannel = MethodChannel(
     macUpdateChannelName,
   );
-}
-
-/// Persists "an update was just spawned" so the next launch can show a
-/// success/failure snackbar. Format: JSON `{target_version, started_at_ms,
-/// channel}`.
-class UpdatePendingMarker {
-  static const _fileName = 'update_pending.json';
-
-  static File _file() {
-    final dir = SelfUpdateService.updateCacheDir();
-    return File(p.join(dir.path, _fileName));
-  }
-
-  static Future<void> write({
-    required String targetVersion,
-    required String channel,
-  }) async {
-    try {
-      final f = _file();
-      await f.parent.create(recursive: true);
-      await f.writeAsString(
-        jsonEncode({
-          'target_version': targetVersion,
-          'started_at_ms': DateTime.now().millisecondsSinceEpoch,
-          'channel': channel,
-        }),
-        flush: true,
-      );
-    } catch (e) {
-      if (kDebugMode) {
-        debugPrint('Dacx: UpdatePendingMarker.write failed: $e');
-      }
-    }
-  }
-
-  static Map<String, Object?>? readAndClear() {
-    final f = _file();
-    if (!f.existsSync()) return null;
-    try {
-      final raw = f.readAsStringSync();
-      f.deleteSync();
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map) return null;
-      return <String, Object?>{
-        for (final entry in decoded.entries) entry.key.toString(): entry.value,
-      };
-    } catch (_) {
-      try {
-        f.deleteSync();
-      } catch (_) {}
-    }
-    return null;
-  }
 }

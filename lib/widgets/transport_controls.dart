@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:path/path.dart' as p;
 
 import '../l10n/app_localizations.dart';
-import '../models/playable_source.dart';
 import '../playback/playback_speed_policy.dart';
+import '../playback/recent_entry_presentation.dart';
 import '../services/settings_service.dart';
+import 'recent_entry_icon.dart';
 import 'widget_geometry.dart';
 
 class TransportControls extends StatelessWidget {
@@ -118,13 +118,15 @@ class TransportControls extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.start,
             children: [
-              _buildOpenButton(context, l10n),
+              _buildOpenButton(l10n),
+              const SizedBox(width: 8),
               IconButton(
                 key: const Key('reopen-last-transport-button'),
                 icon: const Icon(Icons.history),
                 tooltip: l10n.tooltipReopenLast,
                 onPressed: onReopenLast,
               ),
+              if (_recents.isNotEmpty) _recentsButton(context, l10n),
             ],
           ),
         ),
@@ -192,7 +194,8 @@ class TransportControls extends StatelessWidget {
     return Row(
       children: [
         IconButton(
-          icon: const Icon(Icons.folder_open),
+          key: const Key('open-file-transport-button'),
+          icon: const Icon(Icons.file_open_outlined),
           tooltip: l10n.tooltipOpenFile,
           onPressed: onOpenFile,
           visualDensity: VisualDensity.compact,
@@ -228,7 +231,7 @@ class TransportControls extends StatelessWidget {
           PopupMenuItem<VoidCallback>(
             value: onOpenFolder!,
             child: ListTile(
-              leading: const Icon(Icons.create_new_folder),
+              leading: const Icon(Icons.folder_open),
               title: Text(l10n.tooltipOpenFolder),
             ),
           ),
@@ -270,7 +273,7 @@ class TransportControls extends StatelessWidget {
           PopupMenuItem<VoidCallback>(
             key: ValueKey<String>('compact-recent-$path'),
             value: () => onRecentFileSelected(path),
-            child: Text(_recentLabel(path), overflow: TextOverflow.ellipsis),
+            child: _recentItemContent(path),
           ),
       ],
     );
@@ -420,27 +423,37 @@ class TransportControls extends StatelessWidget {
     ];
   }
 
-  String _recentLabel(String path) {
-    final source = PlayableSource.fromStored(path);
-    final name = source?.displayName ?? p.basename(path).trim();
-    return name.isEmpty ? path : name;
+  Widget _recentItemContent(String path) {
+    final entry = RecentEntryPresentation.fromStored(path);
+    return Row(
+      children: [
+        Icon(recentEntryIcon(entry.kind), size: 18),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Text(
+            entry.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    );
   }
 
-  Widget _buildOpenButton(BuildContext context, AppLocalizations l10n) {
-    final recents = _recents;
-
+  Widget _buildOpenButton(AppLocalizations l10n) {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         IconButton(
-          icon: const Icon(Icons.folder_open),
+          key: const Key('open-file-transport-button'),
+          icon: const Icon(Icons.file_open_outlined),
           tooltip: l10n.tooltipOpenFile,
           onPressed: onOpenFile,
         ),
         if (onOpenFolder != null)
           IconButton(
             key: const Key('open-folder-transport-button'),
-            icon: const Icon(Icons.create_new_folder),
+            icon: const Icon(Icons.folder_open),
             tooltip: l10n.tooltipOpenFolder,
             onPressed: onOpenFolder,
           ),
@@ -451,22 +464,30 @@ class TransportControls extends StatelessWidget {
             tooltip: l10n.tooltipOpenUrl,
             onPressed: onOpenUrl,
           ),
-        if (recents.isNotEmpty)
-          PopupMenuButton<String>(
-            tooltip: l10n.tooltipRecentFiles,
-            position: PopupMenuPosition.over,
-            icon: const Icon(Icons.arrow_drop_down),
-            onSelected: onRecentFileSelected,
-            itemBuilder: (context) => recents.map((path) {
-              return PopupMenuItem<String>(
-                key: ValueKey<String>(path),
-                value: path,
-                child: Text(
-                  _recentLabel(path),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              );
-            }).toList(),
+      ],
+    );
+  }
+
+  /// Slim caret that sits right after Reopen Last, so it reads as its menu.
+  Widget _recentsButton(BuildContext context, AppLocalizations l10n) {
+    final iconColor = Theme.of(context).colorScheme.onSurfaceVariant;
+    return PopupMenuButton<String>(
+      tooltip: l10n.tooltipRecentFiles,
+      position: PopupMenuPosition.over,
+      offset: Offset(0, -(_recents.length * kMinInteractiveDimension + 16)),
+      borderRadius: BorderRadius.circular(14),
+      onSelected: onRecentFileSelected,
+      child: SizedBox(
+        width: 28,
+        height: 48,
+        child: Center(child: Icon(Icons.arrow_drop_down, color: iconColor)),
+      ),
+      itemBuilder: (context) => [
+        for (final path in _recents)
+          PopupMenuItem<String>(
+            key: ValueKey<String>(path),
+            value: path,
+            child: _recentItemContent(path),
           ),
       ],
     );

@@ -228,7 +228,16 @@ class SourceLoadCoordinator {
         forcePlay: forcePlay,
         isPlaying: player.isPlaying,
       )) {
-        unawaited(playerService.playPause().catchError((_) {}));
+        unawaited(
+          playerService.playPause().catchError((Object e) {
+            log(
+              'source_load_autoplay_failed',
+              category: DebugLogCategory.playback,
+              message: e.toString(),
+              severity: DebugSeverity.warn,
+            );
+          }),
+        );
         return;
       }
       if (SourceOpenPolicy.shouldRestartSameFile(

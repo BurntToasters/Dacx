@@ -68,7 +68,9 @@ class IdleInhibitService {
         await _setNativeInhibit(wantDisplay);
       }
     });
-    _setPlayingSerial = run.catchError((Object _) {});
+    _setPlayingSerial = run.catchError((Object _) {
+      // The caller awaits run and sees any error; the serial chain only needs to continue.
+    });
     return run;
   }
 
@@ -157,7 +159,11 @@ class IdleInhibitService {
       if (client != null && linuxClientForTesting == null) {
         try {
           await client.close();
-        } catch (_) {}
+        } catch (e) {
+          if (kDebugMode) {
+            debugPrint('Dacx: idle inhibit client close failed: $e');
+          }
+        }
       }
       return;
     }

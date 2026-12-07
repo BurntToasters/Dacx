@@ -71,7 +71,11 @@ class PlayerShortcutDispatcher {
       focusNode.requestFocus();
     }
     if (refocusNativeWindow) {
-      unawaited(windowManager.focus().catchError((_) {}));
+      unawaited(
+        windowManager.focus().catchError((_) {
+          // Refocus is best effort; the key press is already handled.
+        }),
+      );
     }
   }
 

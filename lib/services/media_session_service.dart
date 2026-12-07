@@ -78,7 +78,16 @@ class MediaSessionService {
       if (identical(_mprisProbeCompleter, completer)) {
         _mprisProbeCompleter = null;
       }
-      unawaited(client?.close().catchError((_) {}));
+      unawaited(
+        client?.close().catchError((Object e) {
+          debugLog.log(
+            category: DebugLogCategory.system,
+            event: 'mpris_probe_client_close_failed',
+            message: e.toString(),
+            severity: DebugSeverity.warn,
+          );
+        }),
+      );
     }
   }
 

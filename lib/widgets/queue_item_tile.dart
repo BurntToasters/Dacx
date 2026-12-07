@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../theme/emphasis_colors.dart';
+
 class QueueItemTile extends StatefulWidget {
   const QueueItemTile({
     super.key,
@@ -139,7 +141,7 @@ class _QueueItemTileState extends State<QueueItemTile> {
                           size: 18,
                           color: isCurrent
                               ? colorScheme.primary
-                              : colorScheme.onSurface.withValues(alpha: 0.54),
+                              : colorScheme.textMuted,
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -167,18 +169,14 @@ class _QueueItemTileState extends State<QueueItemTile> {
                                 ? Icon(
                                     Icons.drag_handle,
                                     size: 18,
-                                    color: colorScheme.onSurface.withValues(
-                                      alpha: 0.40,
-                                    ),
+                                    color: colorScheme.textFaint,
                                   )
                                 : ReorderableDragStartListener(
                                     index: reorderIndex,
                                     child: Icon(
                                       Icons.drag_handle,
                                       size: 18,
-                                      color: colorScheme.onSurface.withValues(
-                                        alpha: 0.40,
-                                      ),
+                                      color: colorScheme.textFaint,
                                     ),
                                   ),
                           ),

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:media_kit/media_kit.dart';
 
 import '../playback/player_path_utils.dart';
@@ -305,7 +306,10 @@ class PlayerService implements IPlayerService {
     _disposed = true;
     try {
       await player.dispose();
-    } catch (_) {
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('Dacx: player dispose failed: $e');
+      }
     } finally {
       await _errorController.close();
     }
