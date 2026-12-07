@@ -11,6 +11,7 @@ import 'package:path/path.dart' as p;
 
 import 'allowed_get_redirect.dart';
 import 'debug_log_service.dart';
+import 'macos_install_location_service.dart';
 import 'trusted_http.dart';
 import 'update_trust_config.dart';
 import 'update_service.dart';
@@ -491,7 +492,50 @@ class SelfUpdateService {
 
     final cacheDir = updateCacheDir();
     final msiPath = File(p.join(cacheDir.path, p.basename(asset.name)));
+    var spawned = false;
+    try {
+      final result = await _installWindowsMsi(
+        info,
+        cancelToken,
+        asset: asset,
+        checksums: checksums,
+        manifest: manifest,
+        manifestSignature: manifestSignature,
+        cacheDir: cacheDir,
+        msiPath: msiPath,
+        onProgress: onProgress,
+      );
+      spawned = result.outcome == SelfUpdateOutcome.spawned;
+      return result;
+    } finally {
+      // Any outcome other than a successful spawn leaves no MSI in the cache.
+      if (!spawned) await _deleteDownloadedMsi(msiPath);
+    }
+  }
 
+  Future<void> _deleteDownloadedMsi(File msiPath) async {
+    try {
+      if (msiPath.existsSync()) await msiPath.delete();
+    } catch (e) {
+      _log(
+        'self_update_cancel_cleanup_failed',
+        message: e.toString(),
+        severity: DebugSeverity.warn,
+      );
+    }
+  }
+
+  Future<SelfUpdateResult> _installWindowsMsi(
+    UpdateInfo info,
+    SelfUpdateCancelToken cancelToken, {
+    required UpdateAsset asset,
+    required UpdateAsset checksums,
+    required UpdateAsset manifest,
+    required UpdateAsset manifestSignature,
+    required Directory cacheDir,
+    required File msiPath,
+    void Function(SelfUpdateProgress)? onProgress,
+  }) async {
     String checksumsBody;
     List<int> manifestBytes;
     List<int> manifestSignatureBytes;
@@ -499,15 +543,6 @@ class SelfUpdateService {
       await cacheDir.create(recursive: true);
       await _downloadTo(asset.downloadUrl, msiPath, onProgress: onProgress);
       if (cancelToken.isCancelled) {
-        try {
-          await msiPath.delete();
-        } catch (e) {
-          _log(
-            'self_update_cancel_cleanup_failed',
-            message: e.toString(),
-            severity: DebugSeverity.warn,
-          );
-        }
         return const SelfUpdateResult(SelfUpdateOutcome.cancelled);
       }
       cancelToken.lock();
@@ -518,15 +553,6 @@ class SelfUpdateService {
       );
       manifestSignatureBytes = base64Decode(manifestSignatureBody.trim());
     } on SelfUpdateCancelledException {
-      try {
-        await msiPath.delete();
-      } catch (e) {
-        _log(
-          'self_update_cancel_cleanup_failed',
-          message: e.toString(),
-          severity: DebugSeverity.warn,
-        );
-      }
       return const SelfUpdateResult(SelfUpdateOutcome.cancelled);
     } catch (e) {
       return SelfUpdateResult(
@@ -636,7 +662,13 @@ class SelfUpdateService {
           message: spawn.error ?? 'CreateProcessW failed',
         );
       }
-      if (spawn.exitCode != null && spawn.exitCode != 0) {
+      if (spawn.exitCode == null) {
+        return const SelfUpdateResult(
+          SelfUpdateOutcome.spawnFailed,
+          message: 'helper bootstrap timed out',
+        );
+      }
+      if (spawn.exitCode != 0) {
         return SelfUpdateResult(
           SelfUpdateOutcome.spawnFailed,
           message: 'helper bootstrap exit ${spawn.exitCode}',
@@ -703,10 +735,11 @@ class SelfUpdateService {
   }
 
   /// Builds the full command line passed to `CreateProcessW` to launch a
-  /// PowerShell `-EncodedCommand` bootstrap with no console window.
+  /// PowerShell `-EncodedCommand` bootstrap with no console window. The first
+  /// token becomes argv[0] when lpApplicationName is set, so it is the program.
   @visibleForTesting
   static String buildWindowsHelperLaunchCommandLine(String encodedCommand) {
-    return '-NoProfile -ExecutionPolicy Bypass '
+    return 'powershell.exe -NoProfile -ExecutionPolicy Bypass '
         '-WindowStyle Hidden -EncodedCommand $encodedCommand';
   }
 
@@ -827,6 +860,10 @@ exit 0
 
   // ─────────────────────────────────────────────── macOS path
 
+  /// Test override for the running app bundle path. Null reads the real one.
+  @visibleForTesting
+  static String? runningBundlePathOverride;
+
   Future<SelfUpdateResult> _applyMacos(
     UpdateInfo info, {
     void Function(SelfUpdateProgress)? onProgress,
@@ -837,6 +874,17 @@ exit 0
         SelfUpdateOutcome.gatekeeperRejected,
         message: 'Self-update is misconfigured: DACX_APPLE_TEAM_ID was not set at build time.',
       );
+    }
+    // The XPC helper installs over /Applications/Dacx.app; any other bundle
+    // would be quit and never replaced.
+    final bundlePath =
+        runningBundlePathOverride ??
+        MacosInstallLocationService.appBundlePathForExecutable(
+          Platform.resolvedExecutable,
+        );
+    if (bundlePath != null &&
+        bundlePath != MacosInstallLocationService.expectedAppPath) {
+      return const SelfUpdateResult(SelfUpdateOutcome.notInApplications);
     }
     final asset =
         pickAsset(info.assets, '-macos.zip') ??

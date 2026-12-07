@@ -7,7 +7,6 @@ import '../../l10n/app_localizations.dart';
 import '../../models/playable_source.dart';
 import '../../playback/file_picker_path.dart';
 import '../../playback/m3u_playlist.dart';
-import '../../playback/media_folder_scanner.dart';
 import '../../playback/source_load_validation_policy.dart';
 import '../../services/debug_log_service.dart';
 import '../../services/path_probe.dart';
@@ -107,7 +106,7 @@ class PlayerOpenActions {
         log('file_picker_invalid_path', severity: DebugSeverity.warn);
         continue;
       }
-      if (M3uPlaylist.isPlaylistPath(path)) {
+      if (await M3uPlaylist.isImportablePlaylist(path)) {
         log(
           'file_picker_playlist_skipped',
           detailsBuilder: () => {'path': path},
@@ -151,11 +150,9 @@ class PlayerOpenActions {
         }
         return;
       }
-      final scan = await MediaFolderScanner.scan(
-        folder,
-        maxItems: PlaylistService.maxQueueItems,
-      );
-      if (!isMounted()) return;
+      final outcome = await sourceLoad.scanFolder(folder.trim());
+      if (outcome == null || !isMounted()) return;
+      final scan = outcome.result;
       if (scan.paths.isEmpty) {
         if (isMounted()) {
           showMessage(strings.snackNoSupportedMediaInFolder);
@@ -164,7 +161,8 @@ class PlayerOpenActions {
       }
       sourceLoad.enqueue(
         scan.paths,
-        playNow: playNow,
+        playNow: outcome.loadStarted ? false : playNow,
+        appendOnly: outcome.loadStarted,
         origin: SourceOrigin.folderDialog,
       );
       if (isMounted() && (scan.skipped > 0 || scan.truncated > 0)) {
@@ -266,7 +264,9 @@ class PlayerOpenActions {
     log('playlist_export_requested', category: DebugLogCategory.ui);
     final strings = l10n();
     try {
-      final content = M3uPlaylist.encode(playlist().items);
+      final items = playlist().items;
+      final omitted = M3uPlaylist.omittedCount(items);
+      final content = M3uPlaylist.encode(items);
       final path = await pickers.pickPlaylistSavePath(
         dialogTitle: strings.buttonSavePlaylist,
         content: content,
@@ -274,12 +274,17 @@ class PlayerOpenActions {
       if (path == null) return;
       pickers.rememberLastOpenDirectory(path);
       if (!isMounted()) return;
-      showMessage(strings.snackPlaylistExportSaved);
+      showMessage(
+        omitted > 0
+            ? strings.snackPlaylistExportSavedSkipped(omitted)
+            : strings.snackPlaylistExportSaved,
+      );
       log(
         'playlist_exported',
         detailsBuilder: () => {
           'path': path,
-          'count': '${playlist().items.length}',
+          'count': '${items.length}',
+          'omitted': '$omitted',
         },
       );
     } on PlatformException catch (e) {
@@ -404,7 +409,7 @@ class PlayerOpenActions {
       final sources = <PlayableSource>[];
       for (final path in paths) {
         await sourceLoad.captureBookmarkFor(path);
-        if (M3uPlaylist.isPlaylistPath(path)) {
+        if (await M3uPlaylist.isImportablePlaylist(path)) {
           try {
             sources.addAll(await M3uPlaylist.parseFile(path));
           } catch (e) {

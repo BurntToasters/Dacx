@@ -7,6 +7,8 @@ import '../services/settings_service.dart';
 import 'recent_entry_icon.dart';
 import 'widget_geometry.dart';
 
+const double _speedChipWidth = 72.0;
+
 class TransportControls extends StatelessWidget {
   static const double fullLayoutMinWidth = 848.0;
 
@@ -35,6 +37,10 @@ class TransportControls extends StatelessWidget {
   final VoidCallback? onToggleMute;
   final VoidCallback? onCycleSpeed;
 
+  /// Active Reopen Last and Open URL shortcut text; null when unbound.
+  final String? reopenLastShortcut;
+  final String? openUrlShortcut;
+
   const TransportControls({
     super.key,
     required this.isPlaying,
@@ -61,7 +67,14 @@ class TransportControls extends StatelessWidget {
     this.onMoreActions,
     this.onToggleMute,
     this.onCycleSpeed,
+    this.reopenLastShortcut,
+    this.openUrlShortcut,
   });
+
+  String _tooltip(AppLocalizations l10n, String label, String? shortcut) {
+    if (shortcut == null || shortcut.isEmpty) return label;
+    return l10n.tooltipWithShortcut(label, shortcut);
+  }
 
   void _cycleLoopMode() {
     final next = switch (loopMode) {
@@ -123,7 +136,11 @@ class TransportControls extends StatelessWidget {
               IconButton(
                 key: const Key('reopen-last-transport-button'),
                 icon: const Icon(Icons.history),
-                tooltip: l10n.tooltipReopenLast,
+                tooltip: _tooltip(
+                  l10n,
+                  l10n.tooltipReopenLast,
+                  reopenLastShortcut,
+                ),
                 onPressed: onReopenLast,
               ),
               if (_recents.isNotEmpty) _recentsButton(context, l10n),
@@ -222,9 +239,12 @@ class TransportControls extends StatelessWidget {
       itemBuilder: (context) => [
         PopupMenuItem<VoidCallback>(
           value: onReopenLast,
-          child: ListTile(
-            leading: const Icon(Icons.history),
-            title: Text(l10n.tooltipReopenLast),
+          child: Tooltip(
+            message: _tooltip(l10n, l10n.tooltipReopenLast, reopenLastShortcut),
+            child: ListTile(
+              leading: const Icon(Icons.history),
+              title: Text(l10n.tooltipReopenLast),
+            ),
           ),
         ),
         if (onOpenFolder != null)
@@ -238,9 +258,12 @@ class TransportControls extends StatelessWidget {
         if (onOpenUrl != null)
           PopupMenuItem<VoidCallback>(
             value: onOpenUrl!,
-            child: ListTile(
-              leading: const Icon(Icons.link),
-              title: Text(l10n.tooltipOpenUrl),
+            child: Tooltip(
+              message: _tooltip(l10n, l10n.tooltipOpenUrl, openUrlShortcut),
+              child: ListTile(
+                leading: const Icon(Icons.link),
+                title: Text(l10n.tooltipOpenUrl),
+              ),
             ),
           ),
         const PopupMenuDivider(),
@@ -324,32 +347,18 @@ class TransportControls extends StatelessWidget {
   }
 
   Widget _speedChip(AppLocalizations l10n) {
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 180),
-      switchInCurve: Curves.easeOutCubic,
-      switchOutCurve: Curves.easeInCubic,
-      transitionBuilder: (child, animation) {
-        return FadeTransition(
-          opacity: animation,
-          child: SizeTransition(
-            axis: Axis.horizontal,
-            alignment: Alignment.centerLeft,
-            sizeFactor: animation,
-            child: child,
-          ),
-        );
-      },
-      child: Tooltip(
-        key: ValueKey<double>(speed),
-        message: l10n.tooltipCycleSpeed,
+    return Tooltip(
+      message: l10n.tooltipCycleSpeed,
+      // Fixed width so Previous does not move when the label changes.
+      child: SizedBox(
+        width: _speedChipWidth,
         child: TextButton(
           key: const Key('transport-speed-chip'),
           onPressed: onCycleSpeed,
           style: TextButton.styleFrom(
-            minimumSize: Size.zero,
+            minimumSize: const Size(48, 24),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-            visualDensity: VisualDensity.compact,
           ),
           child: Text(
             PlaybackSpeedPolicy.formatLabel(speed),
@@ -461,7 +470,7 @@ class TransportControls extends StatelessWidget {
           IconButton(
             key: const Key('open-url-transport-button'),
             icon: const Icon(Icons.link),
-            tooltip: l10n.tooltipOpenUrl,
+            tooltip: _tooltip(l10n, l10n.tooltipOpenUrl, openUrlShortcut),
             onPressed: onOpenUrl,
           ),
       ],

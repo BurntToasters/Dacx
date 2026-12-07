@@ -33,7 +33,7 @@ PlayQueueDrawer _drawer(PlaylistService playlist, List<String> calls) =>
       onShowMediaInfo: () {},
       onSetShuffle: (_) {},
       onClearQueue: () {},
-      onActivateItem: (_) {},
+      onActivateItem: (_) async => true,
       onRemoveItem: (_) {},
       onAddFiles: () => calls.add('files'),
       onAddFolder: (empty) => calls.add('folder:$empty'),

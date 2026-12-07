@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -202,15 +201,7 @@ class _PlayerMoreMenuHostState extends State<_PlayerMoreMenuHost> {
   }
 
   String? _shortcutHint(PlayerShortcutAction action) {
-    final bound =
-        _config.settings.keybinds[action.name] ??
-        defaultKeybinds[action] ??
-        const <String>[];
-    if (bound.isEmpty) return null;
-    return PlayerShortcutsService.formatAcceleratorForDisplay(
-      PlayerShortcutsService.normalizeAccelerator(bound.first),
-      useMacSymbols: Platform.isMacOS,
-    );
+    return PlayerShortcutsService.displayHint(_config.settings, action);
   }
 
   Widget _icon(IconData icon) => Icon(icon, size: 18);
@@ -252,6 +243,7 @@ class _PlayerMoreMenuHostState extends State<_PlayerMoreMenuHost> {
     PlayerShortcutAction? shortcut,
     bool closeOnActivate = false,
     bool experimental = false,
+    bool ellipsis = true,
   }) {
     final cs = Theme.of(context).colorScheme;
     final iconColor = experimental
@@ -280,7 +272,11 @@ class _PlayerMoreMenuHostState extends State<_PlayerMoreMenuHost> {
         ],
       ),
       onPressed: onPressed,
-      child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+      child: Text(
+        label,
+        maxLines: ellipsis ? 1 : null,
+        overflow: ellipsis ? TextOverflow.ellipsis : null,
+      ),
     );
   }
 
@@ -440,6 +436,7 @@ class _PlayerMoreMenuHostState extends State<_PlayerMoreMenuHost> {
         label: l10n.menuMiniPlayer,
         value: _config.compactMode(),
         closeOnActivate: true,
+        ellipsis: false,
         shortcut: PlayerShortcutAction.toggleCompactMode,
         onPressed: () => _result = 'compact',
       ),

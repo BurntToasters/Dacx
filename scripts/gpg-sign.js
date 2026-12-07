@@ -6,8 +6,13 @@ import crypto from "crypto";
 import { execSync, spawnSync } from "child_process";
 import { fileURLToPath } from "url";
 import githubCli from "./github-cli.cjs";
+import verifyDraftRelease from "./verify-draft-release.cjs";
+import { isDirectExecution } from "./direct-execution.js";
 
 const { assertGitHubCliAuthenticated, githubApi, uploadReleaseAsset } = githubCli;
+// Per-platform asset names that verify-draft-release.cjs checks.
+const { PLATFORM_PROOF_ASSETS } = verifyDraftRelease;
+const PLATFORM_BY_PROCESS = { win32: "windows", darwin: "macos", linux: "linux" };
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, "..");
@@ -16,7 +21,6 @@ const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf-8")
 
 const VERSION = pkg.version;
 const TAG = `v${VERSION}`;
-const IS_PRERELEASE = /-(?:beta|alpha|rc)(?:[.-]?\d+)?/i.test(VERSION);
 
 const GPG_KEY_ID = process.env.GPG_KEY_ID;
 const GPG_PASSPHRASE = process.env.GPG_PASSPHRASE;
@@ -120,11 +124,12 @@ function cleanArtifactName(name) {
   return cleanArtifactBaseName(name);
 }
 
-function shouldUploadReleaseEntry(name) {
-  return !isRetiredLinuxPackageArtifact(name) && (
-    isArtifact(name) ||
-    name.endsWith(".asc") ||
-    isChecksumTextName(name) ||
+// Files this run stages in release/ for upload: platform assets, their .asc, checksums and manifests.
+function isStagedOutput(name, expectedAssets) {
+  const base = name.endsWith(".asc") ? name.slice(0, -4) : name;
+  return (
+    expectedAssets.has(base) ||
+    isChecksumTextName(base) ||
     isUpdateManifestName(name) ||
     isUpdateManifestSigName(name)
   );
@@ -140,7 +145,19 @@ function artifactMatchesVersion(name) {
 
 // ── File collection ──────────────────────────────────────────
 
-function clearReleaseStaging(preserveNames = new Set()) {
+// DACX_SIGN_PLATFORM picks the platform; unset falls back to the machine running the signer.
+function resolveSignPlatform() {
+  const override = (process.env.DACX_SIGN_PLATFORM || "").trim();
+  const platform = override || PLATFORM_BY_PROCESS[process.platform] || process.platform;
+  if (!Object.hasOwn(PLATFORM_PROOF_ASSETS, platform)) {
+    throw new Error(
+      `Unknown platform "${platform}" for DACX_SIGN_PLATFORM. Use windows, macos or linux.`,
+    );
+  }
+  return platform;
+}
+
+function clearReleaseStaging(preserveNames, expectedAssets) {
   if (!fs.existsSync(releaseDir)) return;
   for (const name of fs.readdirSync(releaseDir)) {
     if (preserveNames.has(name)) continue;
@@ -152,16 +169,7 @@ function clearReleaseStaging(preserveNames = new Set()) {
       continue;
     }
     if (!isFile) continue;
-    if (
-      isRetiredLinuxPackageArtifact(name) ||
-      isArtifact(name) ||
-      name.endsWith(".asc") ||
-      isChecksumTextName(name) ||
-      isUpdateManifestName(name) ||
-      isUpdateManifestSigName(name)
-    ) {
-      fs.rmSync(fullPath, { force: true });
-    }
+    if (isStagedOutput(name, expectedAssets)) fs.rmSync(fullPath, { force: true });
   }
 }
 
@@ -171,24 +179,6 @@ function clearRetiredLinuxPackageArtifacts() {
     if (!isRetiredLinuxPackageArtifact(name)) continue;
     fs.rmSync(path.join(releaseDir, name), { recursive: true, force: true });
   }
-}
-
-function pickNewestByBasename(paths) {
-  const latest = new Map();
-  for (const filePath of paths) {
-    const name = path.basename(filePath);
-    let stat;
-    try {
-      stat = fs.statSync(filePath);
-    } catch {
-      continue;
-    }
-    const current = latest.get(name);
-    if (!current || stat.mtimeMs > current.mtimeMs) {
-      latest.set(name, { filePath, mtimeMs: stat.mtimeMs });
-    }
-  }
-  return Array.from(latest.values()).map((entry) => entry.filePath);
 }
 
 function walk(dir, results = []) {
@@ -204,51 +194,7 @@ function walk(dir, results = []) {
   return results;
 }
 
-function normalizePreStagedArtifacts(staged) {
-  const selected = new Map();
-
-  for (const filePath of staged) {
-    const originalName = path.basename(filePath);
-    const cleanName = cleanArtifactName(originalName);
-    let stat;
-    try {
-      stat = fs.statSync(filePath);
-    } catch {
-      continue;
-    }
-
-    const current = selected.get(cleanName);
-    if (!current || stat.mtimeMs > current.mtimeMs) {
-      selected.set(cleanName, {
-        filePath,
-        mtimeMs: stat.mtimeMs,
-        originalName,
-      });
-    }
-  }
-
-  const canonicalPaths = new Set();
-  for (const [cleanName, entry] of selected) {
-    const dest = path.join(releaseDir, cleanName);
-    canonicalPaths.add(path.resolve(dest));
-    if (path.resolve(entry.filePath) !== path.resolve(dest)) {
-      fs.copyFileSync(entry.filePath, dest);
-      console.log(`  + ${entry.originalName} → ${cleanName}`);
-    }
-  }
-
-  for (const filePath of staged) {
-    if (!canonicalPaths.has(path.resolve(filePath))) {
-      fs.rmSync(filePath, { force: true });
-    }
-  }
-
-  return Array.from(selected.keys())
-    .sort((a, b) => a.localeCompare(b))
-    .map((name) => path.join(releaseDir, name));
-}
-
-function collectArtifacts() {
+function collectArtifacts(expectedAssets) {
   fs.mkdirSync(releaseDir, { recursive: true });
   clearRetiredLinuxPackageArtifacts();
 
@@ -256,66 +202,61 @@ function collectArtifacts() {
   const found = discovered.filter((filePath) =>
     artifactMatchesVersion(path.basename(filePath)),
   );
+  if (found.length < discovered.length) {
+    console.log(`  ~ Skipped ${discovered.length - found.length} artifact(s) not matching ${VERSION}`);
+  }
 
-  if (found.length > 0) {
-    if (found.length < discovered.length) {
-      console.log(`  ~ Skipped ${discovered.length - found.length} artifact(s) not matching ${VERSION}`);
+  // Keep only this platform's assets, newest source per name. Everything else is listed and left alone.
+  const newestByName = new Map();
+  for (const src of found) {
+    const originalName = path.basename(src);
+    const cleanName = cleanArtifactName(originalName);
+    if (!expectedAssets.has(cleanName)) {
+      console.log(`  - ${originalName} (ignored: not an expected asset)`);
+      continue;
     }
-
     // Resolve selection BEFORE clearing so stat() can read existing files.
-    const selected = pickNewestByBasename(found);
-
-    // Identify sources that live in release/ so clearReleaseStaging preserves them.
-    const preserveNames = new Set();
-    for (const src of selected) {
-      if (path.resolve(path.dirname(src)) === path.resolve(releaseDir)) {
-        preserveNames.add(path.basename(src));
-      }
-    }
-
-    clearReleaseStaging(preserveNames);
-
-    const collected = [];
-    for (const src of selected) {
-      const originalName = path.basename(src);
-      const cleanName = cleanArtifactName(originalName);
-      const dest = path.join(releaseDir, cleanName);
-      if (path.resolve(src) !== path.resolve(dest)) {
-        fs.copyFileSync(src, dest);
-        // Remove the old name if it was in release/ and got renamed
-        if (preserveNames.has(originalName)) {
-          fs.rmSync(src, { force: true });
-        }
-      }
-      if (cleanName !== originalName) {
-        console.log(`  + ${originalName} → ${cleanName}`);
-      } else {
-        console.log(`  + ${originalName}`);
-      }
-      collected.push(dest);
-    }
-    return collected;
+    const mtimeMs = fs.statSync(src).mtimeMs;
+    const current = newestByName.get(cleanName);
+    if (!current || mtimeMs > current.mtimeMs) newestByName.set(cleanName, { src, mtimeMs });
   }
 
-  const staged = fs
-    .readdirSync(releaseDir)
-    .filter(
-      (n) =>
-        isArtifact(n) &&
-        artifactMatchesVersion(n) &&
-        !n.endsWith(".asc") &&
-        !isChecksumTextName(n),
-    )
-    .map((n) => path.join(releaseDir, n));
-
-  if (staged.length === 0) {
-    console.error("No build artifacts found in:", SEARCH_DIRS.join(", "));
-    console.error("  Build the project first, or place artifacts in release/");
-    process.exit(1);
+  const missing = [...expectedAssets].filter((name) => !newestByName.has(name));
+  if (missing.length > 0) {
+    throw new Error(`Missing expected asset(s) for ${TAG}: ${missing.join(", ")}`);
   }
 
-  console.log(`  Found ${staged.length} pre-staged artifact(s) in release/`);
-  return normalizePreStagedArtifacts(staged);
+  const selected = [...newestByName.entries()].sort(([a], [b]) => a.localeCompare(b));
+
+  // Identify sources that live in release/ so clearReleaseStaging preserves them.
+  const preserveNames = new Set();
+  for (const [, { src }] of selected) {
+    if (path.resolve(path.dirname(src)) === path.resolve(releaseDir)) {
+      preserveNames.add(path.basename(src));
+    }
+  }
+
+  clearReleaseStaging(preserveNames, expectedAssets);
+
+  const collected = [];
+  for (const [cleanName, { src }] of selected) {
+    const originalName = path.basename(src);
+    const dest = path.join(releaseDir, cleanName);
+    if (path.resolve(src) !== path.resolve(dest)) {
+      fs.copyFileSync(src, dest);
+      // Remove the old name if it was in release/ and got renamed
+      if (preserveNames.has(originalName)) {
+        fs.rmSync(src, { force: true });
+      }
+    }
+    if (cleanName !== originalName) {
+      console.log(`  + ${originalName} → ${cleanName}`);
+    } else {
+      console.log(`  + ${originalName}`);
+    }
+    collected.push(dest);
+  }
+  return collected;
 }
 
 // ── Checksums ────────────────────────────────────────────────
@@ -463,33 +404,36 @@ function ghRequest(method, endpoint, body) {
   return Promise.resolve(githubApi(method, endpoint, body));
 }
 
-async function getOrCreateRelease() {
-  try {
-    return await ghRequest(
-      "GET",
-      `/repos/${REPO_OWNER}/${REPO_NAME}/releases/tags/${TAG}`,
-    );
-  } catch (err) {
-    if (!String(err?.message ?? err).includes("404")) throw err;
-  }
+const RELEASE_PAGE_SIZE = 100;
 
-  try {
-    const releases = await ghRequest(
+// Reads every page of the release listing. Never creates a release.
+async function listAllReleases(api) {
+  const releases = [];
+  for (let page = 1; ; page += 1) {
+    const batch = await api(
       "GET",
-      `/repos/${REPO_OWNER}/${REPO_NAME}/releases?per_page=30`,
+      `/repos/${REPO_OWNER}/${REPO_NAME}/releases?per_page=${RELEASE_PAGE_SIZE}&page=${page}`,
     );
-    const draft = releases.find((r) => r.draft && r.tag_name === TAG);
-    if (draft) return draft;
-  } catch (err) {
-    if (!String(err?.message ?? err).includes("404")) throw err;
+    if (!Array.isArray(batch)) throw new Error("GitHub returned an unexpected release listing.");
+    releases.push(...batch);
+    if (batch.length < RELEASE_PAGE_SIZE) return releases;
   }
+}
 
-  return await ghRequest("POST", `/repos/${REPO_OWNER}/${REPO_NAME}/releases`, {
-    tag_name: TAG,
-    name: `Dacx ${VERSION}`,
-    draft: true,
-    prerelease: IS_PRERELEASE,
-  });
+async function findReleaseForTag({ api = githubApi, allowPublished = false } = {}) {
+  const matches = (await listAllReleases(api)).filter((r) => r.tag_name === TAG);
+  const drafts = matches.filter((r) => r.draft);
+  const published = matches.filter((r) => !r.draft);
+  if (published.length > 0 && !allowPublished) {
+    throw new Error(`Release ${TAG} is published. Pass --allow-published to upload to it.`);
+  }
+  const release = drafts[0] ?? published[0];
+  if (!release) {
+    throw new Error(
+      `No draft release for ${TAG}. Run node scripts/ensure-draft-release.cjs first.`,
+    );
+  }
+  return release;
 }
 
 async function listReleaseAssets(releaseId) {
@@ -528,7 +472,9 @@ async function uploadAssetWithReplace(release, filePath) {
 // ── Main ─────────────────────────────────────────────────────
 
 async function main() {
-  console.log(`\nDacx ${VERSION}: release pipeline\n`);
+  const platform = resolveSignPlatform();
+  const expectedAssets = new Set(PLATFORM_PROOF_ASSETS[platform]);
+  console.log(`\nDacx ${VERSION} (${platform}): release pipeline\n`);
   assertGitHubCliAuthenticated();
 
   console.log("[1/4] Checking GPG...");
@@ -548,7 +494,7 @@ async function main() {
   }
 
   console.log("[2/4] Collecting artifacts...");
-  const artifacts = collectArtifacts();
+  const artifacts = collectArtifacts(expectedAssets);
 
   console.log("[3/4] Generating checksums & signing...");
   const checksumFiles = generateChecksums(artifacts);
@@ -560,12 +506,13 @@ async function main() {
   }
 
   console.log("[4/4] Uploading to GitHub...");
-  const release = await getOrCreateRelease();
+  const allowPublished = process.argv.slice(2).includes("--allow-published");
+  const release = await findReleaseForTag({ allowPublished });
   console.log(`  Release: ${release.html_url || TAG}`);
 
   const everything = fs
     .readdirSync(releaseDir)
-    .filter((name) => shouldUploadReleaseEntry(name))
+    .filter((name) => isStagedOutput(name, expectedAssets))
     .map((n) => path.join(releaseDir, n));
 
   for (const f of everything) {
@@ -576,7 +523,11 @@ async function main() {
   console.log(`\nDone; ${TAG} uploaded as ${release.draft ? "draft" : "published"}.\n`);
 }
 
-main().catch((err) => {
-  console.error(err.message || err);
-  process.exit(1);
-});
+if (isDirectExecution(import.meta.url)) {
+  main().catch((err) => {
+    console.error(err.message || err);
+    process.exit(1);
+  });
+}
+
+export { collectArtifacts, findReleaseForTag };

@@ -46,6 +46,7 @@ enum SelfUpdateOutcome {
   versionMismatch,
   teamIdMismatch,
   gatekeeperRejected,
+  notInApplications,
   spawnFailed,
   spawned,
   cancelled,

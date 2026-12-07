@@ -19,3 +19,14 @@ code and output. It must not misreport either way in these cases:
   and the run is reported as passed.
 - The output stops before Flutter prints a final summary, and the run is
   reported as passed.
+
+# Gate Status Failure Inventory
+
+`node scripts/test-all.js` must not report a non-failing step as PASS, and must
+not let lint or a SKIP/ADVISORY step change the exit code. It must not misreport
+in these cases:
+
+- A build smoke that skipped (`BUILD_SMOKE_SKIPPED:` marker, exit 0) is shown as PASS.
+- `outdated` or `cacert` is shown as PASS instead of ADVISORY.
+- A failing `npm run lint` does not fail `test:all`.
+- A SKIP or ADVISORY step fails the run, or a real failure is counted as SKIP or ADVISORY.

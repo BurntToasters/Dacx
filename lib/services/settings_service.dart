@@ -16,6 +16,7 @@ import 'bookmark_service.dart';
 import 'instance_mode_service.dart';
 import 'path_probe.dart';
 import 'resume_position_store.dart';
+import 'settings/safe_prefs.dart';
 import 'window_metrics.dart';
 
 part 'settings/settings_host.dart';
@@ -154,20 +155,37 @@ class SettingsService extends _SettingsHost
         _resumePersistInFlight != null);
   }
 
+  /// Re-reads preferences that another Dacx window may have written.
+  Future<void> refreshFromDisk() async {
+    await flushPendingWrites();
+    try {
+      await _prefs.reload();
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('Dacx: settings refresh failed: $e');
+      }
+      return;
+    }
+    _recentFilesCache = null;
+    _eqBandsCache = null;
+    _keybindsCache = null;
+    notifyListeners();
+  }
+
   @override
   double? _readDouble(String key) => _pendingWrites.containsKey(key)
       ? _pendingWrites[key] as double?
-      : _prefs.getDouble(key);
+      : _prefs.doubleOrNull(key);
 
   @override
   int? _readInt(String key) => _pendingWrites.containsKey(key)
       ? _pendingWrites[key] as int?
-      : _prefs.getInt(key);
+      : _prefs.intOrNull(key);
 
   @override
   String? _readString(String key) => _pendingWrites.containsKey(key)
       ? _pendingWrites[key] as String?
-      : _prefs.getString(key);
+      : _prefs.stringOrNull(key);
 
   @override
   bool _commitBool(String key, bool current, bool value) {
@@ -217,7 +235,7 @@ class SettingsService extends _SettingsHost
         // with the current wall-clock so subsequent LRU eviction has a starting
         // ordering; v1 key is removed.
         (prefs) {
-          final raw = prefs.getString('resume_positions_v1');
+          final raw = prefs.stringOrNull('resume_positions_v1');
           if (raw == null) return;
           try {
             final decoded = jsonDecode(raw);
@@ -256,7 +274,7 @@ class SettingsService extends _SettingsHost
     // Fresh install: no settings keys have been written yet; stamp the
     // current schema version and skip running any migrations.
     final hasAnyKey = _prefs.getKeys().isNotEmpty;
-    final stored = _prefs.getInt(_kSchemaVersion);
+    final stored = _prefs.intOrNull(_kSchemaVersion);
     if (!hasAnyKey) {
       _prefs.setInt(_kSchemaVersion, currentSchemaVersion);
       return;
@@ -272,13 +290,14 @@ class SettingsService extends _SettingsHost
   }
 
   int get schemaVersion =>
-      _prefs.getInt(_kSchemaVersion) ?? currentSchemaVersion;
+      _prefs.intOrNull(_kSchemaVersion) ?? currentSchemaVersion;
 
   /// Persisted preference keys. Renaming requires a migration; keep in sync with
   /// [test/services/frozen_identifiers_test.dart].
   static const Set<String> frozenPreferenceKeys = {
     _kSchemaVersion,
     _kVolume,
+    _kVolumeBeforeMute,
     _kSpeed,
     _kLoopMode,
     _kUpdateChannel,
@@ -372,7 +391,7 @@ class SettingsService extends _SettingsHost
   List<PlaybackMarker> playbackMarkersFor(String source) {
     final normalized = source.trim();
     if (!_isSafeFilePath(normalized)) return const [];
-    final raw = _prefs.getString(_kPlaybackMarkers);
+    final raw = _prefs.stringOrNull(_kPlaybackMarkers);
     if (raw == null || raw.isEmpty) return const [];
     try {
       final decoded = jsonDecode(raw);
@@ -427,8 +446,20 @@ class SettingsService extends _SettingsHost
     _commitDeferred(_kVolume, volume, v.clamp(0.0, 100.0));
   }
 
+  /// Volume to restore when unmuting. Stored as 1 to 100.
+  double get volumeBeforeMute {
+    final stored = _readDouble(_kVolumeBeforeMute);
+    if (stored == null || !stored.isFinite) return 100.0;
+    return stored.clamp(1.0, 100.0);
+  }
+
+  set volumeBeforeMute(double v) {
+    if (v.isNaN) return;
+    _commitDeferred(_kVolumeBeforeMute, volumeBeforeMute, v.clamp(1.0, 100.0));
+  }
+
   double get speed {
-    final raw = _prefs.getDouble(_kSpeed) ?? 1.0;
+    final raw = _prefs.doubleOrNull(_kSpeed) ?? 1.0;
     return raw.clamp(0.25, 4.0);
   }
 
@@ -441,7 +472,7 @@ class SettingsService extends _SettingsHost
   }
 
   LoopMode get loopMode {
-    final s = _prefs.getString(_kLoopMode);
+    final s = _prefs.stringOrNull(_kLoopMode);
     return LoopMode.values.firstWhere(
       (m) => m.name == s,
       orElse: () => LoopMode.none,
@@ -449,7 +480,7 @@ class SettingsService extends _SettingsHost
   }
 
   UpdateChannel get updateChannel {
-    final s = _prefs.getString(_kUpdateChannel);
+    final s = _prefs.stringOrNull(_kUpdateChannel);
     return UpdateChannel.values.firstWhere(
       (c) => c.name == s,
       orElse: () => UpdateChannel.auto,
@@ -464,13 +495,13 @@ class SettingsService extends _SettingsHost
     _commitString(_kLoopMode, loopMode.name, m.name);
   }
 
-  bool get autoPlay => _prefs.getBool(_kAutoPlay) ?? true;
+  bool get autoPlay => _prefs.boolOrNull(_kAutoPlay) ?? true;
   set autoPlay(bool v) {
     _commitBool(_kAutoPlay, autoPlay, v);
   }
 
   ThemeMode get themeMode {
-    final s = _prefs.getString(_kTheme);
+    final s = _prefs.stringOrNull(_kTheme);
     return switch (s) {
       'light' => ThemeMode.light,
       'system' => ThemeMode.system,
@@ -489,7 +520,7 @@ class SettingsService extends _SettingsHost
   }
 
   AccentColor get accentColor {
-    final s = _prefs.getString(_kAccent);
+    final s = _prefs.stringOrNull(_kAccent);
     return AccentColor.values.firstWhere(
       (a) => a.name == s,
       orElse: () => AccentColor.blueGrey,
@@ -500,18 +531,18 @@ class SettingsService extends _SettingsHost
     _commitString(_kAccent, accentColor.name, c.name);
   }
 
-  bool get alwaysOnTop => _prefs.getBool(_kAlwaysOnTop) ?? false;
+  bool get alwaysOnTop => _prefs.boolOrNull(_kAlwaysOnTop) ?? false;
   set alwaysOnTop(bool v) {
     _commitBool(_kAlwaysOnTop, alwaysOnTop, v);
   }
 
   /// When true, closing the window hides to the system tray instead of quitting.
-  bool get minimizeToTray => _prefs.getBool(_kMinimizeToTray) ?? false;
+  bool get minimizeToTray => _prefs.boolOrNull(_kMinimizeToTray) ?? false;
   set minimizeToTray(bool v) {
     _commitBool(_kMinimizeToTray, minimizeToTray, v);
   }
 
-  bool get rememberWindow => _prefs.getBool(_kRememberWindow) ?? true;
+  bool get rememberWindow => _prefs.boolOrNull(_kRememberWindow) ?? true;
   set rememberWindow(bool v) {
     _commitBool(_kRememberWindow, rememberWindow, v);
   }
@@ -551,7 +582,7 @@ class SettingsService extends _SettingsHost
     if (_readDouble(_kWindowY) != pos.dy) _deferWrite(_kWindowY, pos.dy);
   }
 
-  bool get windowMaximized => _prefs.getBool(_kWindowMaximized) ?? false;
+  bool get windowMaximized => _prefs.boolOrNull(_kWindowMaximized) ?? false;
   set windowMaximized(bool value) {
     if (windowMaximized == value) return;
     _prefs.setBool(_kWindowMaximized, value);
@@ -588,12 +619,12 @@ class SettingsService extends _SettingsHost
     return true;
   }
 
-  bool get updateCheckEnabled => _prefs.getBool(_kUpdateCheck) ?? true;
+  bool get updateCheckEnabled => _prefs.boolOrNull(_kUpdateCheck) ?? true;
   set updateCheckEnabled(bool v) {
     _commitBool(_kUpdateCheck, updateCheckEnabled, v);
   }
 
-  int get lastUpdateCheck => _prefs.getInt(_kLastUpdateCheck) ?? 0;
+  int get lastUpdateCheck => _prefs.intOrNull(_kLastUpdateCheck) ?? 0;
   set lastUpdateCheck(int epoch) {
     if (lastUpdateCheck == epoch) return;
     _prefs.setInt(_kLastUpdateCheck, epoch);
@@ -607,7 +638,7 @@ class SettingsService extends _SettingsHost
   }
 
   String get hwDec {
-    final stored = _prefs.getString(_kHwDec);
+    final stored = _prefs.stringOrNull(_kHwDec);
     if (stored != null) return stored;
     // Prefer automatic hardware acceleration on fresh installs.
     return 'auto';
@@ -635,7 +666,7 @@ class SettingsService extends _SettingsHost
     );
   }
 
-  bool get windowBlurEnabled => _prefs.getBool(_kWindowBlurEnabled) ?? false;
+  bool get windowBlurEnabled => _prefs.boolOrNull(_kWindowBlurEnabled) ?? false;
 
   set windowBlurEnabled(bool value) {
     _commitBool(_kWindowBlurEnabled, windowBlurEnabled, value);
@@ -657,36 +688,36 @@ class SettingsService extends _SettingsHost
   }
 
   bool get experimentalFeaturesEnabled =>
-      _prefs.getBool(_kExperimentalFeaturesEnabled) ?? false;
+      _prefs.boolOrNull(_kExperimentalFeaturesEnabled) ?? false;
 
   set experimentalFeaturesEnabled(bool value) {
     _commitBool(
       _kExperimentalFeaturesEnabled,
-      _prefs.getBool(_kExperimentalFeaturesEnabled) ?? false,
+      _prefs.boolOrNull(_kExperimentalFeaturesEnabled) ?? false,
       value,
     );
   }
 
   bool get linuxCompositorBlurExperimental {
     if (!experimentalFeaturesEnabled) return false;
-    return _prefs.getBool(_kLinuxCompositorBlurExperimental) ?? false;
+    return _prefs.boolOrNull(_kLinuxCompositorBlurExperimental) ?? false;
   }
 
   set linuxCompositorBlurExperimental(bool value) {
     _commitBool(
       _kLinuxCompositorBlurExperimental,
-      _prefs.getBool(_kLinuxCompositorBlurExperimental) ?? false,
+      _prefs.boolOrNull(_kLinuxCompositorBlurExperimental) ?? false,
       value,
     );
   }
 
-  bool get debugModeEnabled => _prefs.getBool(_kDebugModeEnabled) ?? false;
+  bool get debugModeEnabled => _prefs.boolOrNull(_kDebugModeEnabled) ?? false;
 
   set debugModeEnabled(bool value) {
     _commitBool(_kDebugModeEnabled, debugModeEnabled, value);
   }
 
-  bool get eqEnabled => _prefs.getBool(_kEqEnabled) ?? false;
+  bool get eqEnabled => _prefs.boolOrNull(_kEqEnabled) ?? false;
   set eqEnabled(bool v) {
     _commitBool(_kEqEnabled, eqEnabled, v);
   }
@@ -743,7 +774,7 @@ class SettingsService extends _SettingsHost
 
   @override
   String? get screenshotDir {
-    final v = _prefs.getString(_kScreenshotDir)?.trim();
+    final v = _prefs.stringOrNull(_kScreenshotDir)?.trim();
     if (v == null || v.isEmpty) return null;
     if (!_isSafeDirectoryPath(v)) return null;
     return v;
@@ -751,7 +782,7 @@ class SettingsService extends _SettingsHost
 
   set screenshotDir(String? value) {
     final n = value?.trim() ?? '';
-    final previous = _prefs.getString(_kScreenshotDir);
+    final previous = _prefs.stringOrNull(_kScreenshotDir);
     if (n.isEmpty || !_isSafeDirectoryPath(n)) {
       if (previous == null) return;
       _prefs.remove(_kScreenshotDir);
@@ -764,7 +795,7 @@ class SettingsService extends _SettingsHost
   }
 
   String get screenshotFormat {
-    final v = _prefs.getString(_kScreenshotFormat);
+    final v = _prefs.stringOrNull(_kScreenshotFormat);
     if (v == 'png' || v == 'jpg') return v!;
     return 'png';
   }
@@ -774,17 +805,18 @@ class SettingsService extends _SettingsHost
     _commitString(_kScreenshotFormat, screenshotFormat, v);
   }
 
-  bool get osdEnabled => _prefs.getBool(_kOsdEnabled) ?? true;
+  bool get osdEnabled => _prefs.boolOrNull(_kOsdEnabled) ?? true;
   set osdEnabled(bool v) {
     _commitBool(_kOsdEnabled, osdEnabled, v);
   }
 
-  bool get seekPreviewEnabled => _prefs.getBool(_kSeekPreviewEnabled) ?? false;
+  bool get seekPreviewEnabled =>
+      _prefs.boolOrNull(_kSeekPreviewEnabled) ?? false;
   set seekPreviewEnabled(bool v) {
     _commitBool(_kSeekPreviewEnabled, seekPreviewEnabled, v);
   }
 
-  bool get showRemainingTime => _prefs.getBool(_kShowRemainingTime) ?? false;
+  bool get showRemainingTime => _prefs.boolOrNull(_kShowRemainingTime) ?? false;
   set showRemainingTime(bool v) {
     _commitBool(_kShowRemainingTime, showRemainingTime, v);
   }
@@ -798,15 +830,19 @@ class SettingsService extends _SettingsHost
   bool get multiAudioMix {
     if (!PlaybackMixPolicy.userFacingEnabled) return false;
     if (!experimentalFeaturesEnabled) return false;
-    return _prefs.getBool(_kMultiAudioMix) ?? false;
+    return _prefs.boolOrNull(_kMultiAudioMix) ?? false;
   }
 
   set multiAudioMix(bool v) {
     if (!PlaybackMixPolicy.userFacingEnabled) return;
-    _commitBool(_kMultiAudioMix, _prefs.getBool(_kMultiAudioMix) ?? false, v);
+    _commitBool(
+      _kMultiAudioMix,
+      _prefs.boolOrNull(_kMultiAudioMix) ?? false,
+      v,
+    );
   }
 
-  bool get mediaSessionEnabled => _prefs.getBool(_kMediaSession) ?? true;
+  bool get mediaSessionEnabled => _prefs.boolOrNull(_kMediaSession) ?? true;
   set mediaSessionEnabled(bool v) {
     _commitBool(_kMediaSession, mediaSessionEnabled, v);
   }
@@ -816,7 +852,7 @@ class SettingsService extends _SettingsHost
   Map<String, List<String>> get keybinds {
     final cached = _keybindsCache;
     if (cached != null) return cached;
-    final raw = _prefs.getString(_kKeybinds);
+    final raw = _prefs.stringOrNull(_kKeybinds);
     Map<String, List<String>> result;
     if (raw == null) {
       result = const {};
@@ -869,24 +905,24 @@ class SettingsService extends _SettingsHost
   }
 
   @override
-  bool get resumePlaybackEnabled => _prefs.getBool(_kResumeEnabled) ?? true;
+  bool get resumePlaybackEnabled => _prefs.boolOrNull(_kResumeEnabled) ?? true;
   set resumePlaybackEnabled(bool v) {
     _commitBool(_kResumeEnabled, resumePlaybackEnabled, v);
   }
 
-  bool get playlistShuffle => _prefs.getBool(_kPlaylistShuffle) ?? false;
+  bool get playlistShuffle => _prefs.boolOrNull(_kPlaylistShuffle) ?? false;
   set playlistShuffle(bool v) {
     _commitBool(_kPlaylistShuffle, playlistShuffle, v);
   }
 
   bool get emptyStateTipDismissed =>
-      _prefs.getBool(_kEmptyStateTipDismissed) ?? false;
+      _prefs.boolOrNull(_kEmptyStateTipDismissed) ?? false;
   set emptyStateTipDismissed(bool v) {
     _commitBool(_kEmptyStateTipDismissed, emptyStateTipDismissed, v);
   }
 
   bool get allowMultipleInstances =>
-      _prefs.getBool(_kAllowMultipleInstances) ?? false;
+      _prefs.boolOrNull(_kAllowMultipleInstances) ?? false;
   set allowMultipleInstances(bool v) {
     if (allowMultipleInstances == v) return;
     _prefs.setBool(_kAllowMultipleInstances, v);

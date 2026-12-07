@@ -9,6 +9,7 @@ import 'package:flutter_acrylic/flutter_acrylic.dart';
 import 'package:macos_window_utils/macos_window_utils.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:path/path.dart' as p;
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app/window_startup.dart';
@@ -24,6 +25,7 @@ import 'services/hardware_acceleration_service.dart';
 import 'services/instance_mode_service.dart';
 import 'services/player_remote.dart';
 import 'services/macos_install_location_service.dart';
+import 'services/merging_preferences_store.dart';
 import 'services/playlist_service.dart';
 import 'services/preferences_recovery.dart';
 import 'services/resume_position_store.dart';
@@ -45,6 +47,11 @@ void main(List<String> args) async {
   _installKeyboardStateRecovery();
   final playbackRuntimeReady = _ensurePlaybackRuntime();
   await Window.initialize();
+
+  // Legacy Windows and Linux stores rewrite a cached copy of the whole file.
+  if (Platform.isWindows || Platform.isLinux) {
+    SharedPreferencesStorePlatform.instance = MergingPreferencesStore();
+  }
 
   String? recoveredPreferences;
   final prefs = await PreferencesRecovery.load(
@@ -563,6 +570,7 @@ class _DacxAppState extends State<DacxApp>
   @override
   void onWindowFocus() {
     unawaited(_syncKeyboardState());
+    unawaited(widget.settings.refreshFromDisk());
     if (Platform.isWindows && _isEffectiveBlurEnabled(widget.settings)) {
       unawaited(_applyWindowVisualSettings(fromFocus: true));
     }

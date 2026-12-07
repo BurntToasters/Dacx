@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'settings/safe_prefs.dart';
+
 class ResumeEntry {
   final int positionMs;
   final int lastAccessMs;
@@ -61,7 +63,7 @@ class PrefsResumePositionStore implements ResumePositionStore {
 
   @override
   Map<String, ResumeEntry> load() =>
-      ResumePositionStore.decode(_prefs.getString(key));
+      ResumePositionStore.decode(_prefs.stringOrNull(key));
 
   @override
   Future<Map<String, ResumeEntry>> save(

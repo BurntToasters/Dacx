@@ -125,7 +125,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
   late final PlayerShortcutDispatcher _shortcuts = PlayerShortcutDispatcher(
     settings: _settings,
     isActive: () => mounted && !_isDisposed,
-    routeIsCurrent: _playerRouteIsCurrent,
+    // The More menu is an OverlayEntry, so the route stays current while it is open.
+    routeIsCurrent: () => !_moreMenu.isMenuOpen && _playerRouteIsCurrent(),
     hasMedia: () => _currentFile != null,
     isEndDrawerOpen: () => _scaffoldKey.currentState?.isEndDrawerOpen ?? false,
     onEscape: _handleEscapeBack,

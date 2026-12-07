@@ -69,6 +69,13 @@ class _QueueItemTileState extends State<QueueItemTile> {
     final label = reorderLabel == null
         ? baseLabel
         : '$baseLabel. $reorderLabel';
+    // 24 logical pixels is the minimum drag target.
+    final handle = SizedBox.square(
+      dimension: 24,
+      child: Center(
+        child: Icon(Icons.drag_handle, size: 18, color: colorScheme.textFaint),
+      ),
+    );
     return Semantics(
       label: label,
       selected: isCurrent,
@@ -166,18 +173,10 @@ class _QueueItemTileState extends State<QueueItemTile> {
                           child: Tooltip(
                             message: reorderLabel,
                             child: reorderIndex == null
-                                ? Icon(
-                                    Icons.drag_handle,
-                                    size: 18,
-                                    color: colorScheme.textFaint,
-                                  )
+                                ? handle
                                 : ReorderableDragStartListener(
                                     index: reorderIndex,
-                                    child: Icon(
-                                      Icons.drag_handle,
-                                      size: 18,
-                                      color: colorScheme.textFaint,
-                                    ),
+                                    child: handle,
                                   ),
                           ),
                         ),
@@ -185,9 +184,12 @@ class _QueueItemTileState extends State<QueueItemTile> {
                         child: IconButton(
                           icon: const Icon(Icons.close, size: 16),
                           tooltip: widget.removeLabel,
-                          visualDensity: VisualDensity.compact,
+                          visualDensity: VisualDensity.standard,
                           padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(),
+                          constraints: const BoxConstraints(
+                            minWidth: 24,
+                            minHeight: 24,
+                          ),
                           onPressed: onRemove,
                         ),
                       ),

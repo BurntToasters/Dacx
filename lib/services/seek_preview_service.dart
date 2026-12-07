@@ -11,9 +11,15 @@ import '../playback/seek_preview_utils.dart';
 /// muted secondary [Player] that we seek to the requested timestamp and
 /// screenshot on demand.
 class SeekPreviewService {
-  SeekPreviewService({@visibleForTesting this._captureForTesting});
+  SeekPreviewService({
+    @visibleForTesting this._captureForTesting,
+    @visibleForTesting this._ensureForTesting,
+    @visibleForTesting this._openForTesting,
+  });
 
   final Future<Uint8List?> Function(int key)? _captureForTesting;
+  final Future<void> Function()? _ensureForTesting;
+  final Future<void> Function(String path)? _openForTesting;
 
   @visibleForTesting
   void markReadyForTesting(String path) => _loadedPath = path;
@@ -84,7 +90,17 @@ class SeekPreviewService {
     _cache.clear();
     _prefetchQueue.clear();
     _prefetchScheduled.clear();
-    await _ensurePlayer();
+    _loadedPath = null;
+    final ensure = _ensureForTesting;
+    await (ensure != null ? ensure() : _ensurePlayer());
+    if (_disposed || generation != _sourceGeneration) return;
+    final open = _openForTesting;
+    if (open != null) {
+      await open(normalized);
+      if (_disposed || generation != _sourceGeneration) return;
+      _loadedPath = normalized;
+      return;
+    }
     final p = _player;
     if (p == null) return;
     try {
@@ -97,6 +113,8 @@ class SeekPreviewService {
           debugPrint('Dacx: seek-preview setVolume failed: $e');
         }
       }
+      // setVolume is another await; a newer source may have started.
+      if (_disposed || generation != _sourceGeneration) return;
       _loadedPath = normalized;
     } catch (e) {
       if (_disposed || generation != _sourceGeneration) return;

@@ -78,6 +78,19 @@ class TrackChapterController {
 
   final _mixLoadState = PlaybackMixLoadState();
   bool _mixReloadInFlight = false;
+  String? _rememberedSubtitleId;
+
+  /// The remembered track when it still exists, else the first real track.
+  SubtitleTrack _subtitleToRestore(List<SubtitleTrack> subtitles) {
+    final remembered = _rememberedSubtitleId;
+    for (final track in subtitles) {
+      if (remembered != null && track.id == remembered) return track;
+    }
+    return subtitles.firstWhere(
+      (t) => t.id != 'no' && t.id != 'auto',
+      orElse: SubtitleTrack.auto,
+    );
+  }
 
   void onAlbumArtTracks(Tracks tracks) {
     final artChange = player.onTracksStream(tracks);
@@ -173,6 +186,7 @@ class TrackChapterController {
         )];
     final ok = await playerService.setSubtitleTrack(next);
     if (!ok) return;
+    _rememberSubtitle(next.id);
     player.subtitlesVisible = next.id != 'no';
     showOsd(
       next.id == 'no'
@@ -183,20 +197,24 @@ class TrackChapterController {
     );
   }
 
+  /// Keeps the id of the last real subtitle track so toggling back restores it.
+  void _rememberSubtitle(String? id) {
+    if (id == null || id == 'no' || id == 'auto') return;
+    _rememberedSubtitleId = id;
+  }
+
   Future<void> toggleSubtitleVisibility() async {
     final l10n = this.l10n();
     final tracks = player.currentTracks;
     if (tracks == null) return;
     if (player.subtitlesVisible) {
+      _rememberSubtitle(player.currentTrackSelection?.subtitle.id);
       final ok = await playerService.setSubtitleTrack(SubtitleTrack.no());
       if (!ok) return;
       player.subtitlesVisible = false;
       showOsd(l10n.osdSubtitlesOff);
     } else {
-      final candidate = tracks.subtitle.firstWhere(
-        (t) => t.id != 'no' && t.id != 'auto',
-        orElse: SubtitleTrack.auto,
-      );
+      final candidate = _subtitleToRestore(tracks.subtitle);
       final ok = await playerService.setSubtitleTrack(candidate);
       if (!ok) return;
       player.subtitlesVisible = true;
@@ -238,6 +256,7 @@ class TrackChapterController {
   Future<void> selectSubtitleTrackFromPicker(SubtitleTrack selected) async {
     final ok = await playerService.setSubtitleTrack(selected);
     if (!ok) return;
+    _rememberSubtitle(selected.id);
     player.subtitlesVisible = selected.id != 'no';
   }
 
@@ -350,8 +369,16 @@ class TrackChapterController {
       delta: delta,
       chapterCount: player.chapters.length,
     );
+    if (ChapterNavigationPolicy.isBlockedStep(
+      currentIndex: idx,
+      next: next,
+      delta: delta,
+    )) {
+      return;
+    }
     final ok = await playerService.setChapter(next);
-    if (!ok) return;
+    // The chapter list can shrink while the seek is in flight.
+    if (!ok || next >= player.chapters.length) return;
     showOsd(l10n.osdChapter(player.chapters[next].title));
   }
 

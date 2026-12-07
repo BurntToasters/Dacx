@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import '../../../playback/player_controller.dart';
+import '../../../services/player_shortcuts_service.dart';
 import '../../../services/settings_service.dart';
 import '../../../widgets/osd_overlay.dart';
 import 'audio_now_playing_view.dart';
@@ -76,6 +77,10 @@ class MediaSurface extends StatelessWidget {
           onReopenLast: onReopenLast,
           recentFiles: recentFiles,
           onOpenRecent: onOpenRecent,
+          reopenLastShortcut: PlayerShortcutsService.displayHint(
+            settings,
+            PlayerShortcutAction.reopenLast,
+          ),
         ),
       );
     }
@@ -175,6 +180,7 @@ class MediaSurface extends StatelessWidget {
                     transientMessage: PlayerController.stripOsdTimestamp(
                       player.osdTransientMessage,
                     ),
+                    transientToken: player.osdTransientMessage,
                   ),
                 ),
             ],

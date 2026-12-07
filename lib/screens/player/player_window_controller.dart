@@ -52,7 +52,7 @@ class PlayerWindowController extends ChangeNotifier {
   bool _waitingForHoldRelease = false;
   bool _fullscreenToggleInFlight = false;
   // macOS ignores toggleFullScreen while the enter animation runs, and
-  // styleMask reports fullscreen as soon as it starts. Completed on enter.
+  // styleMask reports fullscreen as soon as it starts. Completed on enter or leave.
   Completer<void>? _enterFullscreenTransition;
   static const _enterTransitionLimit = Duration(seconds: 3);
   bool _isFullscreen = false;
@@ -292,15 +292,18 @@ class PlayerWindowController extends ChangeNotifier {
     _setCompactGeometryHold(true);
     try {
       try {
-        final size = await windowManager.getSize();
-        final position = await windowManager.getPosition();
-        final maximized = await windowManager.isMaximized();
+        // Leave fullscreen first: its size is not the windowed size to restore.
         if (await windowManager.isFullScreen()) {
+          if (Platform.isMacOS) _enterFullscreenTransition = Completer<void>();
           await windowManager.setFullScreen(false);
+          await _awaitEnterTransition();
           if (isMounted()) {
             _isFullscreen = false;
           }
         }
+        final size = await windowManager.getSize();
+        final position = await windowManager.getPosition();
+        final maximized = await windowManager.isMaximized();
         if (maximized) {
           await windowManager.unmaximize();
         }

@@ -438,22 +438,24 @@ void main() {
       report.pass('M2.1');
     });
 
-    testWidgets('M2.2 title falls back to the display name without a tag', (
-      tester,
-    ) async {
-      final player = _TaggedPlayer();
-      await pumpPlayer(
-        tester,
-        prefs: {'media_session_enabled': false},
-        player: player,
-        pending: PlayableSource.file(trackA),
-      );
-      await settle(tester);
+    testWidgets(
+      'M2.2 title falls back to the file name without extension when untagged',
+      (tester) async {
+        final player = _TaggedPlayer();
+        await pumpPlayer(
+          tester,
+          prefs: {'media_session_enabled': false},
+          player: player,
+          pending: PlayableSource.file(trackA),
+        );
+        await settle(tester);
 
-      expect(find.text('a.mp3'), findsWidgets);
-      expect(find.text('Artist A'), findsNothing);
-      report.pass('M2.2');
-    });
+        expect(find.text('a'), findsWidgets);
+        expect(find.text('a.mp3'), findsNothing);
+        expect(find.text('Artist A'), findsNothing);
+        report.pass('M2.2');
+      },
+    );
 
     testWidgets('M2.3 the OS bridge only receives metadata when enabled', (
       tester,

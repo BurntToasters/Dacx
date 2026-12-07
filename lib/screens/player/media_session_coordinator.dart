@@ -206,9 +206,12 @@ class MediaSessionCoordinator {
       // Metadata is best-effort; title falls back to display name.
     }
     if (gen != null && !playback.isLoadCurrent(gen)) return;
-    final title = (metaTitle != null && metaTitle.trim().isNotEmpty)
+    final tagTitle = (metaTitle != null && metaTitle.trim().isNotEmpty)
         ? metaTitle.trim()
-        : source.displayName;
+        : null;
+    // The OS media session keeps the file name; on-screen titles drop the extension.
+    final title = tagTitle ?? source.displayName;
+    final displayTitle = tagTitle ?? PlayerController.titleFor(source);
     final artistName = (artist != null && artist.trim().isNotEmpty)
         ? artist.trim()
         : null;
@@ -217,7 +220,7 @@ class MediaSessionCoordinator {
         : null;
     if (isMounted()) {
       update(() {
-        _displayTitle = title;
+        _displayTitle = displayTitle;
         _displayArtist = artistName;
         _displayAlbum = albumName;
       });

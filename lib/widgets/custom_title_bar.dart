@@ -13,6 +13,10 @@ import '../theme/glass_decorations.dart';
 class CustomTitleBar extends StatefulWidget {
   const CustomTitleBar({super.key, this.title = 'Dacx'});
 
+  /// Tests show the window buttons on any host; null keeps the platform rule.
+  @visibleForTesting
+  static bool? debugWindowControlsOverride;
+
   /// Text shown next to the icon; long text is cut with an ellipsis.
   final String title;
 
@@ -126,78 +130,90 @@ class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
     final isMac = Platform.isMacOS;
     final l10n = AppLocalizations.of(context);
 
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onPanStart: (_) {
-        unawaited(windowManager.startDragging());
-      },
-      onDoubleTap: () async {
-        if (await windowManager.isMaximized()) {
-          await windowManager.unmaximize();
-        } else {
-          await windowManager.maximize();
-        }
-      },
-      child: GlassChrome(
-        height: isMac ? 38 : 32,
-        child: Row(
-          children: [
-            SizedBox(width: isMac ? 72 : 12),
-            Icon(
-              Icons.play_circle_outline,
-              size: 16,
-              color: colorScheme.primary.withValues(alpha: 0.92),
-            ),
-            const SizedBox(width: 8),
-            // Expanded, not Flexible plus a spacer: two flex children split
-            // the free space and push the window buttons off the right edge.
-            Expanded(
-              child: Text(
-                widget.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: colorScheme.textStrong,
-                  fontWeight: FontWeight.w600,
+    final showWindowControls =
+        CustomTitleBar.debugWindowControlsOverride ?? !isMac;
+
+    return GlassChrome(
+      height: isMac ? 38 : 32,
+      child: Row(
+        children: [
+          // Only the title area drags and maximises; the buttons sit outside it.
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onPanStart: (_) {
+                unawaited(windowManager.startDragging());
+              },
+              onDoubleTap: () async {
+                if (await windowManager.isMaximized()) {
+                  await windowManager.unmaximize();
+                } else {
+                  await windowManager.maximize();
+                }
+              },
+              child: SizedBox.expand(
+                child: Row(
+                  children: [
+                    SizedBox(width: isMac ? 72 : 12),
+                    Icon(
+                      Icons.play_circle_outline,
+                      size: 16,
+                      color: colorScheme.primary.withValues(alpha: 0.92),
+                    ),
+                    const SizedBox(width: 8),
+                    // Expanded, not Flexible plus a spacer: two flex children
+                    // split the free space and push the buttons off the right edge.
+                    Expanded(
+                      child: Text(
+                        widget.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colorScheme.textStrong,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
-            if (!isMac && _customControlsConfirmed) ...[
-              _WindowButton(
-                icon: Icons.minimize,
-                semanticLabel: l10n.windowMinimize,
-                onPressed: windowManager.minimize,
-                hoverColor: colorScheme.hoverFill,
-                iconColor: colorScheme.textMedium,
-              ),
-              _WindowButton(
-                icon: _isMaximized ? Icons.filter_none : Icons.crop_square,
-                iconSize: _isMaximized ? 14 : 16,
-                semanticLabel: _isMaximized
-                    ? l10n.windowRestore
-                    : l10n.windowMaximize,
-                onPressed: () async {
-                  if (_isMaximized) {
-                    await windowManager.unmaximize();
-                  } else {
-                    await windowManager.maximize();
-                  }
-                },
-                hoverColor: colorScheme.hoverFill,
-                iconColor: colorScheme.textMedium,
-              ),
-              _WindowButton(
-                icon: Icons.close,
-                semanticLabel: l10n.windowClose,
-                onPressed: windowManager.close,
-                hoverColor: Colors.red,
-                hoverIconColor: Colors.white,
-                iconColor: colorScheme.textMedium,
-              ),
-            ],
+          ),
+          if (showWindowControls && _customControlsConfirmed) ...[
+            _WindowButton(
+              icon: Icons.minimize,
+              semanticLabel: l10n.windowMinimize,
+              onPressed: windowManager.minimize,
+              hoverColor: colorScheme.hoverFill,
+              iconColor: colorScheme.textMedium,
+            ),
+            _WindowButton(
+              icon: _isMaximized ? Icons.filter_none : Icons.crop_square,
+              iconSize: _isMaximized ? 14 : 16,
+              semanticLabel: _isMaximized
+                  ? l10n.windowRestore
+                  : l10n.windowMaximize,
+              onPressed: () async {
+                if (_isMaximized) {
+                  await windowManager.unmaximize();
+                } else {
+                  await windowManager.maximize();
+                }
+              },
+              hoverColor: colorScheme.hoverFill,
+              iconColor: colorScheme.textMedium,
+            ),
+            _WindowButton(
+              icon: Icons.close,
+              semanticLabel: l10n.windowClose,
+              onPressed: windowManager.close,
+              hoverColor: Colors.red,
+              hoverIconColor: Colors.white,
+              iconColor: colorScheme.textMedium,
+            ),
           ],
-        ),
+        ],
       ),
     );
   }

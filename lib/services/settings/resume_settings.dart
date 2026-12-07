@@ -14,7 +14,7 @@ mixin _ResumeSettings on _SettingsHost {
     if (_resumeStore is PrefsResumePositionStore) return;
     if (!_prefs.containsKey(_kResumePositions)) return;
     final legacy = ResumePositionStore.decode(
-      _prefs.getString(_kResumePositions),
+      _prefs.stringOrNull(_kResumePositions),
     );
     Map<String, ResumeEntry> disk;
     try {

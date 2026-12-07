@@ -110,7 +110,7 @@ class DebugLogService extends ChangeNotifier {
     );
     _entries.add(entry);
     if (severity == DebugSeverity.error || category == DebugLogCategory.error) {
-      _errorStore?.append(formatEntry(entry));
+      _errorStore?.append(formatEntry(entry), dedupeKey: '$event|$message');
     }
     notifyListeners();
   }
@@ -118,10 +118,23 @@ class DebugLogService extends ChangeNotifier {
   void clear() {
     final store = _errorStore;
     final hadStored = store != null && store.previousSessions.isNotEmpty;
+    store?.flushRepeats();
     store?.clear();
     if (_entries.isEmpty && !hadStored) return;
     _entries.clear();
     notifyListeners();
+  }
+
+  /// Deletes the stored error log on disk. In-memory entries stay.
+  void clearStoredErrors() {
+    _errorStore?.clear();
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _errorStore?.flushRepeats();
+    super.dispose();
   }
 
   String exportText({bool redactSensitive = true}) {

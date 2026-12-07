@@ -515,14 +515,14 @@ MyApplication* my_application_new() {
 
   // Force a unique application-id when opted into multi-instance or launched
   // with --new-instance, so GApplication doesn't fold us into the running
-  // primary via D-Bus.
+  // primary via D-Bus. The time keeps two launches of a reused pid apart.
   gboolean force_unique = dacx_allow_multiple_instances_enabled() ||
                           dacx_proc_args_request_new_instance();
 
   g_autofree gchar* unique_id =
-      force_unique
-          ? g_strdup_printf("%s.n%d", APPLICATION_ID, (int)getpid())
-          : g_strdup(APPLICATION_ID);
+      force_unique ? g_strdup_printf("%s.n%d_%" G_GINT64_FORMAT, APPLICATION_ID,
+                                     (int)getpid(), g_get_real_time())
+                   : g_strdup(APPLICATION_ID);
 
   return MY_APPLICATION(g_object_new(
       my_application_get_type(), "application-id", unique_id, "flags",

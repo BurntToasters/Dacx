@@ -5,7 +5,7 @@ mixin _AdvancedPlaybackSettings on _SettingsHost {
   /// intact when this is disabled, but consumers must treat all tools as
   /// inactive and restore mpv defaults.
   bool get advancedPlaybackToolsEnabled =>
-      _prefs.getBool(_kAdvancedPlaybackToolsEnabled) ?? false;
+      _prefs.boolOrNull(_kAdvancedPlaybackToolsEnabled) ?? false;
 
   set advancedPlaybackToolsEnabled(bool value) {
     _commitBool(
@@ -18,7 +18,7 @@ mixin _AdvancedPlaybackSettings on _SettingsHost {
   PlaybackAdjustment playbackAdjustmentFor(String source) {
     final normalized = source.trim();
     if (!_isSafeFilePath(normalized)) return const PlaybackAdjustment();
-    final raw = _prefs.getString(_kPlaybackAdjustments);
+    final raw = _prefs.stringOrNull(_kPlaybackAdjustments);
     if (raw == null || raw.isEmpty) return const PlaybackAdjustment();
     try {
       final decoded = jsonDecode(raw);
@@ -93,7 +93,7 @@ mixin _AdvancedPlaybackSettings on _SettingsHost {
   }
 
   Map<String, dynamic> _readPlaybackAdjustmentMap() {
-    final raw = _prefs.getString(_kPlaybackAdjustments);
+    final raw = _prefs.stringOrNull(_kPlaybackAdjustments);
     if (raw == null || raw.isEmpty) return <String, dynamic>{};
     try {
       final decoded = jsonDecode(raw);
@@ -224,7 +224,7 @@ mixin _AdvancedPlaybackSettings on _SettingsHost {
   }
 
   Map<String, dynamic> _readPlaybackMarkerMap() {
-    final raw = _prefs.getString(_kPlaybackMarkers);
+    final raw = _prefs.stringOrNull(_kPlaybackMarkers);
     if (raw == null || raw.isEmpty) return <String, dynamic>{};
     try {
       final decoded = jsonDecode(raw);

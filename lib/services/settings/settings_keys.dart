@@ -2,6 +2,7 @@ part of '../settings_service.dart';
 
 const String _kSchemaVersion = 'settings_schema_version';
 const _kVolume = 'playback_volume';
+const _kVolumeBeforeMute = 'volume_before_mute';
 const _kSpeed = 'playback_speed';
 const _kLoopMode = 'playback_loop_mode';
 const _kUpdateChannel = 'update_channel';

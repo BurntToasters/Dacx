@@ -45,8 +45,6 @@ class PlayerTransportController {
   final AppLocalizations Function() l10n;
   final void Function(String message) showOsd;
 
-  double _volumeBeforeMute = 100.0;
-
   void applySpeed(double speed) {
     unawaited(
       playerService.setRate(speed).catchError((Object e) {
@@ -268,9 +266,9 @@ class PlayerTransportController {
     final wasMuted = player.volume <= 0;
     final toggle = VolumePolicy.toggleMute(
       currentVolume: player.volume,
-      volumeBeforeMute: _volumeBeforeMute,
+      volumeBeforeMute: settings.volumeBeforeMute,
     );
-    _volumeBeforeMute = toggle.volumeBeforeMute;
+    settings.volumeBeforeMute = toggle.volumeBeforeMute;
     unawaited(
       playerService.setVolume(toggle.newVolume).catchError((Object e) {
         log(

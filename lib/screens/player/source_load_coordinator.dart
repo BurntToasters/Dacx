@@ -15,6 +15,7 @@ import '../../playback/playback_controller.dart';
 import '../../playback/player_controller.dart';
 import '../../playback/player_path_utils.dart';
 import '../../playback/playlist_advance_policy.dart';
+import '../../playback/playlist_sniff.dart';
 import '../../playback/resume_playback_policy.dart';
 import '../../playback/source_load_open_policy.dart';
 import '../../playback/source_load_post_open_policy.dart';
@@ -88,6 +89,7 @@ class SourceLoadCoordinator {
   bool _stopInProgress = false;
   String? _activeBookmarkToken;
   int _engineFailureStreak = 0;
+  int _scanSequence = 0;
 
   bool get stopInProgress => _stopInProgress;
 
@@ -244,7 +246,12 @@ class SourceLoadCoordinator {
         forcePlay: forcePlay,
         isPlaying: player.isPlaying,
       )) {
-        await _loadFile(trimmed, forcePlay: true, origin: origin);
+        await _loadFile(
+          trimmed,
+          forcePlay: true,
+          applyResume: false,
+          origin: origin,
+        );
         return;
       }
       return;
@@ -272,14 +279,21 @@ class SourceLoadCoordinator {
   Future<void> _loadFile(
     String filePath, {
     bool forcePlay = false,
+    bool applyResume = true,
     SourceOrigin origin = SourceOrigin.other,
   }) {
-    return openPathOrPlaylist(filePath, forcePlay: forcePlay, origin: origin);
+    return openPathOrPlaylist(
+      filePath,
+      forcePlay: forcePlay,
+      applyResume: applyResume,
+      origin: origin,
+    );
   }
 
   Future<void> openPathOrPlaylist(
     String filePath, {
     bool forcePlay = false,
+    bool applyResume = true,
     SourceOrigin origin = SourceOrigin.other,
   }) async {
     final trimmed = filePath.trim();
@@ -295,13 +309,14 @@ class SourceLoadCoordinator {
       );
       return;
     }
-    if (M3uPlaylist.isPlaylistPath(trimmed)) {
+    if (await M3uPlaylist.isImportablePlaylist(trimmed)) {
       await importPlaylistFile(trimmed, playNow: true, origin: origin);
       return;
     }
     await loadSource(
       PlayableSource.file(trimmed),
       forcePlay: forcePlay,
+      applyResume: applyResume,
       origin: origin,
     );
   }
@@ -402,6 +417,18 @@ class SourceLoadCoordinator {
         !normalizedSource.isFile ||
         await PathProbe.fileExists(normalizedValue);
     if (isDisposed()) return false;
+    // A plain-playlist local file is a queue, never mpv media, whatever its extension.
+    if (!isHeadlessMedia() &&
+        normalizedSource.isFile &&
+        fileExists &&
+        await PlaylistSniff.probeFile(normalizedValue) == PlaylistKind.plain) {
+      _handleLoadValidationFailure(
+        failure: SourceLoadValidationFailure.unsafePath,
+        batch: failureBatch,
+        detailsBuilder: () => {'path': requestedValue},
+      );
+      return false;
+    }
     final validation = SourceLoadValidationPolicy.validateNormalizedOpen(
       source: source,
       trimmedValue: requestedValue,
@@ -600,6 +627,26 @@ class SourceLoadCoordinator {
     return true;
   }
 
+  /// Scans [folder]; null means a newer scan replaced it, [loadStarted] when a
+  /// load began while it ran.
+  Future<({MediaFolderScanResult result, bool loadStarted})?> scanFolder(
+    String folder,
+  ) async {
+    final scanId = ++_scanSequence;
+    final generation = playback.loadGeneration;
+    final slowTimer = Timer(const Duration(milliseconds: 400), () {
+      if (isMounted() && !isDisposed()) {
+        showMessage(l10n().snackScanningFolder);
+      }
+    });
+    final result = await MediaFolderScanner.scan(
+      folder,
+      maxItems: PlaylistService.maxQueueItems,
+    ).whenComplete(slowTimer.cancel);
+    if (scanId != _scanSequence) return null;
+    return (result: result, loadStarted: playback.loadGeneration != generation);
+  }
+
   void applyDroppedPaths(
     Iterable<String> rawPaths, {
     required SourceOrigin origin,
@@ -645,6 +692,7 @@ class SourceLoadCoordinator {
   }) async {
     final media = <PlayableSource>[];
     var inaccessible = 0;
+    var appendedAfterLoad = false;
     for (final path in paths) {
       if (PlayableSource.isSupportedUrl(path)) {
         media.add(PlayableSource.url(path));
@@ -653,17 +701,28 @@ class SourceLoadCoordinator {
       await captureBookmarkFor(path);
       try {
         if (await PathProbe.directoryExists(path)) {
-          final scan = await MediaFolderScanner.scan(
-            path,
-            maxItems: PlaylistService.maxQueueItems,
-          );
-          media.addAll(scan.paths.map(PlayableSource.file));
+          final outcome = await scanFolder(path);
+          if (outcome == null) continue;
+          final scanned = outcome.result.paths
+              .map(PlayableSource.file)
+              .toList(growable: false);
+          if (!outcome.loadStarted) {
+            media.addAll(scanned);
+          } else if (scanned.isNotEmpty) {
+            enqueueSources(
+              scanned,
+              playNow: false,
+              appendOnly: true,
+              origin: origin,
+            );
+            appendedAfterLoad = true;
+          }
           continue;
         }
       } catch (_) {
         // Fall through to file handling.
       }
-      if (M3uPlaylist.isPlaylistPath(path)) {
+      if (await M3uPlaylist.isImportablePlaylist(path)) {
         try {
           media.addAll(await M3uPlaylist.parseFile(path));
         } catch (e) {
@@ -693,7 +752,7 @@ class SourceLoadCoordinator {
       showMessage(l10n().snackDropPathInaccessible);
     }
     if (media.isEmpty) {
-      if (isMounted()) {
+      if (!appendedAfterLoad && isMounted()) {
         showMessage(l10n().snackPlaylistEmptyOrInvalid);
       }
       return;
@@ -930,11 +989,13 @@ class SourceLoadCoordinator {
   void enqueue(
     List<String> paths, {
     bool playNow = false,
+    bool appendOnly = false,
     SourceOrigin origin = SourceOrigin.other,
   }) {
     enqueueSources(
       paths.map(PlayableSource.file).toList(growable: false),
       playNow: playNow,
+      appendOnly: appendOnly,
       origin: origin,
     );
   }
@@ -942,13 +1003,14 @@ class SourceLoadCoordinator {
   void enqueueSources(
     List<PlayableSource> sources, {
     bool playNow = false,
+    bool appendOnly = false,
     SourceOrigin origin = SourceOrigin.other,
   }) {
     if (sources.isEmpty) return;
-    switch (EnqueuePolicy.mode(
-      playNow: playNow,
-      playlistEmpty: playlist.isEmpty,
-    )) {
+    final mode = appendOnly
+        ? EnqueueMode.append
+        : EnqueuePolicy.mode(playNow: playNow, playlistEmpty: playlist.isEmpty);
+    switch (mode) {
       case EnqueueMode.replaceAndPlay:
         final candidates = sources
             .where((source) => source.value.trim().isNotEmpty)

@@ -11,7 +11,7 @@ mixin _RecentFilesSettings on _SettingsHost {
   }
 
   String? get lastOpenDirectory {
-    final stored = _prefs.getString(_kLastOpenDirectory)?.trim();
+    final stored = _prefs.stringOrNull(_kLastOpenDirectory)?.trim();
     return (stored == null || stored.isEmpty) ? null : stored;
   }
 
@@ -23,7 +23,7 @@ mixin _RecentFilesSettings on _SettingsHost {
       }
       return;
     }
-    if (_prefs.getString(_kLastOpenDirectory) == normalized) return;
+    if (_prefs.stringOrNull(_kLastOpenDirectory) == normalized) return;
     _prefs.setString(_kLastOpenDirectory, normalized);
   }
 
@@ -44,7 +44,7 @@ mixin _RecentFilesSettings on _SettingsHost {
   }
 
   Map<String, String> _readBookmarkMap() {
-    final raw = _prefs.getString(_kFileBookmarks);
+    final raw = _prefs.stringOrNull(_kFileBookmarks);
     if (raw == null || raw.isEmpty) return <String, String>{};
     try {
       final decoded = jsonDecode(raw);
@@ -119,7 +119,7 @@ mixin _RecentFilesSettings on _SettingsHost {
   /// Drops Recents entries whose target is gone. Existence checks run off the
   /// UI isolate so a slow or stale mount never freezes the app.
   Future<bool> pruneRecentFiles({bool notifyListeners = true}) async {
-    final raw = _prefs.getString(_kRecentFiles);
+    final raw = _prefs.stringOrNull(_kRecentFiles);
     if (raw == null) return false;
     final entries = _decodeStoredRecentFiles(raw);
     final existingFiles = await PathProbe.existingFiles(
@@ -140,7 +140,7 @@ mixin _RecentFilesSettings on _SettingsHost {
 
     // Recents may have changed while the checks ran; apply the result to the
     // current list so concurrent adds and removes are not lost.
-    final currentRaw = _prefs.getString(_kRecentFiles);
+    final currentRaw = _prefs.stringOrNull(_kRecentFiles);
     if (currentRaw == null) return false;
     final pruned = _decodeStoredRecentFiles(currentRaw)
         .where((path) => !missing.contains(path))
@@ -190,7 +190,7 @@ mixin _RecentFilesSettings on _SettingsHost {
   }
 
   List<String> _readStoredRecentFiles() {
-    final raw = _prefs.getString(_kRecentFiles);
+    final raw = _prefs.stringOrNull(_kRecentFiles);
     if (raw == null) return const [];
     return _decodeStoredRecentFiles(raw);
   }

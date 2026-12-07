@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -11,8 +12,10 @@ import '../playback/playback_speed_policy.dart';
 import '../playback/playback_mix_policy.dart';
 import '../services/debug_log_service.dart';
 import '../services/hardware_acceleration_service.dart';
+import '../services/player_shortcuts_service.dart';
 import '../services/settings_service.dart';
 import '../services/bookmark_service.dart';
+import '../services/windows_shell_service.dart';
 import '../theme/emphasis_colors.dart';
 import '../theme/glass_decorations.dart';
 import '../theme/window_visuals.dart';
@@ -42,6 +45,13 @@ class SettingsScreen extends StatefulWidget {
     required this.updateService,
     this.onEditKeybinds,
   });
+
+  static const double _maxContentWidth = 760;
+
+  /// Writes the Windows Jump List. Tests swap it to observe the empty write.
+  @visibleForTesting
+  static Future<void> Function(List<String> paths) jumpListWriter =
+      WindowsShellService.updateJumpList;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -101,12 +111,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
     Navigator.of(context).maybePop();
   }
 
+  /// Keeps the Jump List and stored errors in step with the cleared lists.
+  void _clearShellLists() {
+    unawaited(SettingsScreen.jumpListWriter(const []));
+    widget.debugLog.clearStoredErrors();
+  }
+
+  /// Side inset that caps the settings content at [SettingsScreen._maxContentWidth].
+  static double _contentInset(double width) {
+    final extra = width - SettingsScreen._maxContentWidth;
+    return extra > 0 ? extra / 2 : 0;
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final visuals = context.windowVisuals;
     final isDesktopCustomChrome = Platform.isMacOS || Platform.isWindows;
     final l10n = AppLocalizations.of(context);
+    final contentInset = _contentInset(MediaQuery.sizeOf(context).width);
+    final newWindowHint = PlayerShortcutsService.displayHint(
+      _s,
+      PlayerShortcutAction.newWindow,
+    );
 
     return CallbackShortcuts(
       bindings: {
@@ -140,7 +167,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ? Offset.zero
                               : const Offset(0, 0.02),
                           child: ListView(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            padding: EdgeInsets.symmetric(
+                              vertical: 8,
+                              horizontal: contentInset,
+                            ),
                             children: [
                               _helpFaqTile(),
                               _supportProjectTile(),
@@ -264,7 +294,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               SwitchListTile(
                                 title: Text(l10n.settingsAllowMultipleWindows),
                                 subtitle: Text(
-                                  l10n.settingsAllowMultipleWindowsSubtitle,
+                                  newWindowHint == null
+                                      ? l10n.settingsAllowMultipleWindowsSubtitleNoShortcut
+                                      : l10n.settingsAllowMultipleWindowsSubtitleWithShortcut(
+                                          newWindowHint,
+                                        ),
                                 ),
                                 value: _s.allowMultipleInstances,
                                 onChanged: (v) => setState(() {
@@ -292,8 +326,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 }),
                               ),
                               _updateChannelTile(),
-                              _recentFilesTile(),
                               _checkForUpdatesTile(),
+                              _recentFilesTile(),
                               _keyboardShortcutsTile(),
                               const Divider(),
                               _sectionHeader(l10n.settingsSectionExperimental),
@@ -442,10 +476,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
       subtitle: Text(l10n.settingsRecentFilesCount(count)),
       control: TextButton(
         onPressed: count > 0
-            ? () => setState(() {
-                _s.clearRecentFiles();
-                _log('recent_files_cleared');
-              })
+            ? () {
+                setState(() {
+                  _s.clearRecentFiles();
+                  _log('recent_files_cleared');
+                });
+                _clearShellLists();
+              }
             : null,
         child: Text(l10n.actionClear),
       ),
@@ -546,7 +583,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return ListTile(
       title: Text(l10n.settingsKeyboardShortcuts),
       leading: const Icon(Icons.keyboard),
-      subtitle: Text(l10n.keybindsTip),
+      subtitle: Text(l10n.settingsKeyboardShortcutsSubtitle),
       onTap: () {
         _log('keyboard_shortcuts_opened', category: DebugLogCategory.ui);
         final edit = widget.onEditKeybinds;
@@ -689,6 +726,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         if (confirm == true) {
           _log('reset_settings_confirmed');
           await _s.resetAll();
+          _clearShellLists();
           if (mounted) {
             setState(() {});
             showAppSnackBar(context, l10n.snackSettingsReset);
@@ -711,6 +749,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   void _openLicenses() {
     _log('licenses_opened', category: DebugLogCategory.ui);
+    final l10n = AppLocalizations.of(context);
     final base = Theme.of(context);
     final colorScheme = base.colorScheme;
     final opaqueSurface = colorScheme.surface;
@@ -744,9 +783,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
       MaterialPageRoute<void>(
         builder: (_) => Theme(
           data: licenseTheme,
-          child: const LicensePage(
+          child: LicensePage(
             applicationName: 'Dacx',
-            applicationLegalese: 'Made With ❤️ By: BurntToasters/Rosie.run',
+            applicationLegalese: l10n.aboutLegalese,
           ),
         ),
       ),

@@ -270,11 +270,16 @@ class PlayerController {
     return '$minutes:$seconds';
   }
 
+  /// Untagged title shared by the OSD, window title, audio card and mini-player.
+  static String titleFor(PlayableSource source) {
+    if (source.isFile) return p.basenameWithoutExtension(source.value);
+    return source.displayName;
+  }
+
   String osdTitle() {
     final source = currentSource;
     if (source == null) return '';
-    if (source.isFile) return p.basenameWithoutExtension(source.value);
-    return source.displayName;
+    return titleFor(source);
   }
 
   static String stripOsdTimestamp(String? raw) {

@@ -283,7 +283,7 @@ Title1=Ghost
               onShowMediaInfo: () {},
               onSetShuffle: (_) {},
               onClearQueue: () {},
-              onActivateItem: (_) {},
+              onActivateItem: (_) async => true,
               onRemoveItem: (_) {},
               onAddFiles: () {},
               onAddFolder: (_) {},

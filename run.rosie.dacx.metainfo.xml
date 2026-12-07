@@ -13,8 +13,7 @@
       Dacx is a fast, lightweight media player for audio and video files.
       Built with Flutter and powered by libmpv, it supports a wide range of
       formats including MP3, FLAC, WAV, OGG, AAC, MP4, MKV, AVI, and WebM.
-      Linux AppImage, Flatpak, and tar builds bundle libmpv. deb and rpm
-      packages depend on the distro libmpv package.
+      Linux AppImage, Flatpak, and tar builds bundle libmpv.
     </p>
     <p>
       Features include drag-and-drop file opening, keyboard shortcuts,
@@ -87,6 +86,16 @@
     <mediatype>audio/mpegurl</mediatype>
     <mediatype>audio/x-scpls</mediatype>
     <mediatype>application/pls+xml</mediatype>
+    <mediatype>audio/x-m4b</mediatype>
+    <mediatype>audio/x-matroska</mediatype>
+    <mediatype>audio/ac3</mediatype>
+    <mediatype>audio/eac3</mediatype>
+    <mediatype>audio/vnd.dts</mediatype>
+    <mediatype>audio/amr</mediatype>
+    <mediatype>audio/webm</mediatype>
+    <mediatype>video/3gpp</mediatype>
+    <mediatype>video/x-f4v</mediatype>
+    <mediatype>application/vnd.apple.mpegurl</mediatype>
   </provides>
   <releases>
     <release version="1.1.0~beta.1" date="2026-11-19"/>

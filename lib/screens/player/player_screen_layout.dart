@@ -197,6 +197,20 @@ extension _PlayerScreenLayout on _PlayerScreenState {
     );
   }
 
+  /// Loads [source] and reports whether it is now the loaded source.
+  Future<bool> _activateQueueItem(PlayableSource source) async {
+    final before = _player.currentSource;
+    await _sourceLoad.loadSource(
+      source,
+      syncPlaylist: false,
+      origin: SourceOrigin.queue,
+    );
+    final after = _player.currentSource;
+    if (after == source) return true;
+    // A refused or failed open clears the source or leaves it unchanged.
+    return after != null && after != before;
+  }
+
   Widget _buildPlayQueueDrawer() {
     return PlayQueueDrawer(
       playlist: _playlist,
@@ -204,13 +218,7 @@ extension _PlayerScreenLayout on _PlayerScreenState {
       onShowMediaInfo: () => unawaited(_mediaInfo.show(context)),
       onSetShuffle: _transport.setShuffle,
       onClearQueue: () => unawaited(_open.clearQueueWithConfirmation()),
-      onActivateItem: (source) => unawaited(
-        _sourceLoad.loadSource(
-          source,
-          syncPlaylist: false,
-          origin: SourceOrigin.queue,
-        ),
-      ),
+      onActivateItem: _activateQueueItem,
       onRemoveItem: (index) => unawaited(_open.removeQueueItem(index)),
       onAddFiles: _open.pickFilesToEnqueue,
       onAddFolder: (playNow) => unawaited(_open.openFolder(playNow: playNow)),

@@ -17,6 +17,7 @@ class OsdOverlay extends StatefulWidget {
     required this.duration,
     required this.visible,
     required this.transientMessage,
+    this.transientToken,
     this.autoHide = const Duration(seconds: 2),
   });
 
@@ -25,6 +26,10 @@ class OsdOverlay extends StatefulWidget {
   final Duration duration;
   final bool visible;
   final String? transientMessage;
+
+  /// Identifies one transient message. A new token re-shows the message even
+  /// when its text repeats; a rebuild with the same token does not.
+  final String? transientToken;
   final Duration autoHide;
 
   @override
@@ -33,7 +38,7 @@ class OsdOverlay extends StatefulWidget {
 
 class _OsdOverlayState extends State<OsdOverlay> {
   Timer? _hideTimer;
-  String? _lastTransient;
+  String? _lastToken;
   bool _showTransient = false;
 
   @override
@@ -49,10 +54,10 @@ class _OsdOverlayState extends State<OsdOverlay> {
   }
 
   void _armTransient(String? message, {bool scheduleState = true}) {
-    if (message == null || message.isEmpty || message == _lastTransient) {
-      return;
-    }
-    _lastTransient = message;
+    if (message == null || message.isEmpty) return;
+    final token = widget.transientToken ?? message;
+    if (token == _lastToken) return;
+    _lastToken = token;
     void apply() => _showTransient = true;
     if (scheduleState) {
       setState(apply);

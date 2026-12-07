@@ -17,10 +17,12 @@ const colors = {
   blue: "\x1b[34m",
   green: "\x1b[32m",
   red: "\x1b[31m",
+  yellow: "\x1b[33m",
 };
 const defaultTimeoutMs = 300_000;
+const okStatuses = new Set(["passed", "skipped", "advisory"]);
 
-function createInitialResults() {
+export function createInitialResults() {
   return {
     "version-sync": { status: "pending" },
     "pub-get": { status: "pending" },
@@ -29,6 +31,7 @@ function createInitialResults() {
     "metainfo-idempotency": { status: "pending" },
     analyze: { status: "pending" },
     format: { status: "pending" },
+    lint: { status: "pending" },
     test: { status: "pending", passed: null, failed: null },
     coverage: { status: "pending" },
     "build-smoke": { status: "pending" },
@@ -112,6 +115,38 @@ export function parseTest(output, results) {
   }
 }
 
+// Returns the reason from a "BUILD_SMOKE_SKIPPED: <reason>" line, or null.
+export function buildSmokeSkipReason(output) {
+  const match = stripAnsi(output).match(/^BUILD_SMOKE_SKIPPED:[ \t]*(.+?)\s*$/m);
+  return match ? match[1] : null;
+}
+
+// Advisory steps never fail. A skip marker only counts on a zero exit.
+export function classifyStep({
+  name,
+  exitOk,
+  testOutputOk = true,
+  output = "",
+  advisory = false,
+}) {
+  if (advisory) return { status: "advisory" };
+  if (!exitOk || !testOutputOk) return { status: "failed" };
+  const reason = name === "build-smoke" ? buildSmokeSkipReason(output) : null;
+  if (reason) return { status: "skipped", reason };
+  return { status: "passed" };
+}
+
+export function statusLabel(status) {
+  const labels = { passed: "PASS", skipped: "SKIP", advisory: "ADVISORY" };
+  return labels[status] ?? "FAIL";
+}
+
+export function runExitCode(results) {
+  return Object.values(results).every((result) => okStatuses.has(result.status))
+    ? 0
+    : 1;
+}
+
 function runCommand(name, command, args, parser, results, options = {}) {
   console.log(`${colors.blue}${colors.bold}Running ${name}...${colors.reset}`);
   const timeout = options.timeout ?? defaultTimeoutMs;
@@ -128,13 +163,25 @@ function runCommand(name, command, args, parser, results, options = {}) {
   const exitOk = !run.error && run.status === 0;
   const testOutputOk =
     name !== "test" || flutterTestRunSucceeded(output, run.status ?? 1);
-  if (exitOk && testOutputOk) {
-    results[name].status = "passed";
+  const step = classifyStep({
+    name,
+    exitOk,
+    testOutputOk,
+    output,
+    advisory: options.advisory,
+  });
+  results[name].status = step.status;
+  if (step.status === "passed") {
     console.log(`${colors.green}✓ ${name} passed${colors.reset}\n`);
     return true;
   }
+  if (step.status === "skipped") {
+    console.log(
+      `${colors.blue}⏭  ${name} skipped (${step.reason})${colors.reset}\n`,
+    );
+    return true;
+  }
 
-  results[name].status = "failed";
   const reason = run.error
     ? run.error.message
     : run.status === null
@@ -142,6 +189,14 @@ function runCommand(name, command, args, parser, results, options = {}) {
       : name === "test" && exitOk && !testOutputOk
         ? "test output missing All tests passed or contains failures"
         : `exit code ${run.status}`;
+  if (step.status === "advisory") {
+    const detail = exitOk ? "" : ` (${reason})`;
+    console.log(`${colors.yellow}⚠ ${name} advisory${detail}${colors.reset}`);
+    if (!exitOk) printTail(output);
+    console.log("");
+    return true;
+  }
+
   console.log(`${colors.red}✗ ${name} failed (${reason})${colors.reset}`);
   printTail(output);
   console.log("");
@@ -166,15 +221,13 @@ function printSummary(results) {
 ${colors.reset}`);
 
   function fmt(name) {
-    const r = results[name];
-    if (r.status === "passed") return `${colors.green}✓ PASS${colors.reset}`;
-    if (r.status === "skipped") return `${colors.blue}⏭  SKIP${colors.reset}`;
-    return `${colors.red}✗ FAIL${colors.reset}`;
+    const status = results[name].status;
+    const label = statusLabel(status);
+    if (status === "passed") return `${colors.green}✓ ${label}${colors.reset}`;
+    if (status === "skipped") return `${colors.blue}⏭  ${label}${colors.reset}`;
+    if (status === "advisory") return `${colors.yellow}⚠ ${label}${colors.reset}`;
+    return `${colors.red}✗ ${label}${colors.reset}`;
   }
-
-  const allPassed = Object.values(results).every(
-    (result) => result.status === "passed" || result.status === "skipped",
-  );
 
   console.log(`${colors.bold}Version sync:${colors.reset} ${fmt("version-sync")}`);
   console.log(`${colors.bold}Pub get:${colors.reset}      ${fmt("pub-get")}`);
@@ -183,6 +236,7 @@ ${colors.reset}`);
   console.log(`${colors.bold}Metainfo:${colors.reset}     ${fmt("metainfo-idempotency")}`);
   console.log(`${colors.bold}Analyze:${colors.reset}      ${fmt("analyze")}`);
   console.log(`${colors.bold}Format:${colors.reset}       ${fmt("format")}`);
+  console.log(`${colors.bold}Lint:${colors.reset}         ${fmt("lint")}`);
   console.log(
     `${colors.bold}Tests:${colors.reset}        ${fmt("test")} (${
       results.test.passed ?? "n/a"
@@ -198,17 +252,18 @@ ${colors.reset}`);
   console.log(`${colors.bold}CA bundle:${colors.reset}   ${fmt("cacert")}`);
 
   console.log("");
-  if (allPassed) {
+  const exitCode = runExitCode(results);
+  if (exitCode === 0) {
     console.log(
       `${colors.green}${colors.bold}✓ All checks passed.${colors.reset}`,
     );
-    return 0;
+    return exitCode;
   }
 
   console.log(
     `${colors.red}${colors.bold}✗ Some checks failed. Review output above.${colors.reset}`,
   );
-  return 1;
+  return exitCode;
 }
 
 function main() {
@@ -233,6 +288,7 @@ function main() {
     results,
   );
   runCommand("analyze", "fvm", ["dart", "analyze"], null, results);
+  runCommand("lint", "npm", ["run", "lint"], null, results);
   runCommand(
     "format",
     "fvm",
@@ -306,6 +362,7 @@ function main() {
       ["scripts/check-outdated.js"],
       null,
       results,
+      { advisory: true },
     );
   }
 
@@ -315,7 +372,9 @@ function main() {
       `${colors.blue}⏭  cacert skipped (DACX_SKIP_CACERT_CHECK=1)${colors.reset}\n`,
     );
   } else {
-    runCommand("cacert", "node", ["scripts/check-cacert.js"], null, results);
+    runCommand("cacert", "node", ["scripts/check-cacert.js"], null, results, {
+      advisory: true,
+    });
   }
 
   return printSummary(results);

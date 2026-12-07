@@ -19,7 +19,25 @@ Future<void> showKeybindsDialog({
       return StatefulBuilder(
         builder: (ctx, setLocal) {
           final l10n = AppLocalizations.of(ctx);
+          // Short windows: tighter chrome so two rows fit the list.
+          final compact = MediaQuery.sizeOf(ctx).height < 420;
           return AlertDialog(
+            insetPadding: EdgeInsets.symmetric(
+              horizontal: 40,
+              vertical: compact ? 12 : 24,
+            ),
+            titlePadding: compact
+                ? const EdgeInsets.fromLTRB(16, 12, 16, 0)
+                : null,
+            contentPadding: compact
+                ? const EdgeInsets.fromLTRB(12, 8, 12, 8)
+                : null,
+            actionsPadding: compact
+                ? const EdgeInsets.fromLTRB(8, 0, 8, 4)
+                : null,
+            titleTextStyle: compact
+                ? Theme.of(ctx).textTheme.titleMedium
+                : null,
             title: Text(l10n.dialogKeyboardShortcutsTitle),
             content: SizedBox(
               width: dialogWidth(ctx, 460),
@@ -27,13 +45,14 @@ Future<void> showKeybindsDialog({
               child: Scrollbar(
                 child: ListView(
                   children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                      child: Text(
-                        AppLocalizations.of(ctx).keybindsTip,
-                        style: Theme.of(ctx).textTheme.bodySmall,
+                    if (!compact)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                        child: Text(
+                          AppLocalizations.of(ctx).keybindsTip,
+                          style: Theme.of(ctx).textTheme.bodySmall,
+                        ),
                       ),
-                    ),
                     ...PlayerShortcutAction.values
                         .where(
                           (a) =>
@@ -191,7 +210,9 @@ Future<bool> _confirmReassign(
 Future<String?> captureKeybind(BuildContext context) async {
   final node = FocusNode();
   String? captured;
+  var reserved = false;
   var saved = false;
+  PlayerShortcutsService.captureInProgress = true;
   try {
     await showDialog<void>(
       context: context,
@@ -213,6 +234,20 @@ Future<String?> captureKeybind(BuildContext context) async {
                     Navigator.pop(ctx);
                     return KeyEventResult.handled;
                   }
+                  // Focus traversal and button activation must keep working.
+                  if (e.logicalKey == LogicalKeyboardKey.tab ||
+                      e.logicalKey == LogicalKeyboardKey.enter ||
+                      e.logicalKey == LogicalKeyboardKey.numpadEnter) {
+                    return KeyEventResult.ignored;
+                  }
+                  if (e.logicalKey == LogicalKeyboardKey.f1 ||
+                      e.logicalKey == LogicalKeyboardKey.question ||
+                      (e.logicalKey == LogicalKeyboardKey.slash &&
+                          HardwareKeyboard.instance.isShiftPressed)) {
+                    reserved = true;
+                    setLocal(() {});
+                    return KeyEventResult.handled;
+                  }
                   if (e.logicalKey != LogicalKeyboardKey.controlLeft &&
                       e.logicalKey != LogicalKeyboardKey.controlRight &&
                       e.logicalKey != LogicalKeyboardKey.shiftLeft &&
@@ -222,6 +257,7 @@ Future<String?> captureKeybind(BuildContext context) async {
                       e.logicalKey != LogicalKeyboardKey.metaLeft &&
                       e.logicalKey != LogicalKeyboardKey.metaRight) {
                     captured = PlayerShortcutsService.acceleratorFromEvent(e);
+                    reserved = false;
                     setLocal(() {});
                     return KeyEventResult.handled;
                   }
@@ -231,7 +267,9 @@ Future<String?> captureKeybind(BuildContext context) async {
                   padding: const EdgeInsets.all(20),
                   alignment: Alignment.center,
                   child: Text(
-                    captured ?? l10n.keyCaptureWaiting,
+                    reserved
+                        ? l10n.keyCaptureReserved
+                        : captured ?? l10n.keyCaptureWaiting,
                     style: Theme.of(ctx).textTheme.titleMedium,
                   ),
                 ),
@@ -257,6 +295,7 @@ Future<String?> captureKeybind(BuildContext context) async {
       ),
     );
   } finally {
+    PlayerShortcutsService.captureInProgress = false;
     node.dispose();
   }
   return saved ? captured : null;

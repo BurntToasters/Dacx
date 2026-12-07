@@ -7,9 +7,14 @@
 import { spawnSync } from "node:child_process";
 import crossSpawn from "cross-spawn";
 
-if (process.env.DACX_SKIP_BUILD_SMOKE === "1") {
-  console.log("Build smoke skipped (DACX_SKIP_BUILD_SMOKE=1).");
+// test-all.js reads this marker to show the step as SKIP.
+function skip(reason) {
+  console.log(`BUILD_SMOKE_SKIPPED: ${reason}`);
   process.exit(0);
+}
+
+if (process.env.DACX_SKIP_BUILD_SMOKE === "1") {
+  skip("DACX_SKIP_BUILD_SMOKE=1");
 }
 
 const which = spawnSync(
@@ -22,8 +27,7 @@ if (which.status !== 0) {
     console.error("fvm not on PATH; refusing to skip build smoke under CI.");
     process.exit(1);
   }
-  console.warn("WARN: fvm not on PATH; skipping build smoke.");
-  process.exit(0);
+  skip("fvm not on PATH");
 }
 
 const start = Date.now();
@@ -59,10 +63,7 @@ if (r.status !== 0) {
       );
       process.exit(r.status ?? 1);
     }
-    console.warn(
-      `WARN: skipping build smoke; Android SDK not configured locally (${elapsed}s).`,
-    );
-    process.exit(0);
+    skip("Android SDK not configured locally");
   }
   console.error(`fvm flutter build smoke failed after ${elapsed}s.`);
   process.exit(r.status ?? 1);

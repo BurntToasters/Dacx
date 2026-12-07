@@ -85,6 +85,8 @@ class PlayerMoreMenuController {
 
   bool _menuOpen = false;
 
+  bool get isMenuOpen => _menuOpen;
+
   Future<void> showMoreMenu(BuildContext context, {Rect? anchor}) async {
     if (_menuOpen) return;
     _menuOpen = true;

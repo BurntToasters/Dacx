@@ -269,17 +269,24 @@ void main() {
     report.pass('M1.11');
   });
 
-  testWidgets('M1.12 at most five rows in every layout', (tester) async {
+  testWidgets('M1.12 five rows, or three in the compact layout', (
+    tester,
+  ) async {
     final eight = [for (var i = 0; i < 8; i++) '/music/a$i/track$i.mp3'];
-    for (final size in const [Size(800, 900), Size(480, 320)]) {
-      await _pumpEmpty(tester, size, recent: eight);
-      for (var i = 0; i < 5; i++) {
-        expect(_row(i), findsOneWidget, reason: '$size row $i');
-      }
-      expect(_row(5), findsNothing, reason: '$size');
-      expect(_row(7), findsNothing, reason: '$size');
-      expect(tester.takeException(), isNull, reason: '$size');
+    await _pumpEmpty(tester, const Size(800, 900), recent: eight);
+    for (var i = 0; i < 5; i++) {
+      expect(_row(i), findsOneWidget, reason: 'normal row $i');
     }
+    expect(_row(5), findsNothing, reason: 'normal');
+
+    await _pumpEmpty(tester, const Size(480, 320), recent: eight);
+    for (var i = 0; i < 3; i++) {
+      expect(_row(i), findsOneWidget, reason: 'compact row $i');
+    }
+    for (var i = 3; i < 8; i++) {
+      expect(_row(i), findsNothing, reason: 'compact row $i');
+    }
+    expect(tester.takeException(), isNull);
     report.pass('M1.12');
   });
 

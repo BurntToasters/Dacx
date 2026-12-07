@@ -176,6 +176,7 @@ class _UpdateProgressDialogState extends State<UpdateProgressDialog> {
       SelfUpdateOutcome.teamIdMismatch => l10n.updateOutcomeTeamIdMismatch,
       SelfUpdateOutcome.gatekeeperRejected =>
         l10n.updateOutcomeGatekeeperRejected,
+      SelfUpdateOutcome.notInApplications => l10n.updateErrorNotInApplications,
       SelfUpdateOutcome.spawnFailed => l10n.updateOutcomeSpawnFailed,
       SelfUpdateOutcome.spawned => l10n.updateOutcomeStarted,
       SelfUpdateOutcome.cancelled => l10n.updateOutcomeCancelled,

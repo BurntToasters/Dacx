@@ -55,6 +55,14 @@
 					<string>aif</string>
 					<string>wv</string>
 					<string>mpc</string>
+					<string>m4b</string>
+					<string>oga</string>
+					<string>mka</string>
+					<string>ac3</string>
+					<string>eac3</string>
+					<string>dts</string>
+					<string>amr</string>
+					<string>weba</string>
 				</array>
 				<key>public.mime-type</key>
 				<array>
@@ -73,6 +81,13 @@
 					<string>audio/x-aiff</string>
 					<string>audio/x-wavpack</string>
 					<string>audio/x-musepack</string>
+					<string>audio/x-m4b</string>
+					<string>audio/x-matroska</string>
+					<string>audio/ac3</string>
+					<string>audio/eac3</string>
+					<string>audio/vnd.dts</string>
+					<string>audio/amr</string>
+					<string>audio/webm</string>
 				</array>
 			</dict>
 		</dict>
@@ -110,6 +125,8 @@
 					<string>mpeg</string>
 					<string>vob</string>
 					<string>ogv</string>
+					<string>3gp</string>
+					<string>f4v</string>
 				</array>
 				<key>public.mime-type</key>
 				<array>
@@ -124,6 +141,8 @@
 					<string>video/mp2t</string>
 					<string>video/mpeg</string>
 					<string>video/ogg</string>
+					<string>video/3gpp</string>
+					<string>video/x-f4v</string>
 				</array>
 			</dict>
 		</dict>
@@ -146,9 +165,11 @@
 				<array>
 					<string>m3u</string>
 					<string>pls</string>
+					<string>m3u8</string>
 				</array>
 				<key>public.mime-type</key>
 				<array>
+					<string>application/vnd.apple.mpegurl</string>
 					<string>audio/x-mpegurl</string>
 					<string>audio/mpegurl</string>
 					<string>audio/x-scpls</string>

@@ -59,6 +59,14 @@ const AUDIO_EXTENSIONS = [
   "aif",
   "wv",
   "mpc",
+  "m4b",
+  "oga",
+  "mka",
+  "ac3",
+  "eac3",
+  "dts",
+  "amr",
+  "weba",
 ];
 const VIDEO_EXTENSIONS = [
   "mp4",
@@ -76,8 +84,10 @@ const VIDEO_EXTENSIONS = [
   "mpeg",
   "vob",
   "ogv",
+  "3gp",
+  "f4v",
 ];
-const PLAYLIST_EXTENSIONS = ["m3u", "pls"];
+const PLAYLIST_EXTENSIONS = ["m3u", "m3u8", "pls"];
 const SUPPORTED_MEDIA_EXTENSIONS = [
   ...AUDIO_EXTENSIONS,
   ...VIDEO_EXTENSIONS,

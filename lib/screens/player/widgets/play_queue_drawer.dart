@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../models/playable_source.dart';
@@ -55,7 +57,7 @@ class PlayQueueDrawer extends StatefulWidget {
   final VoidCallback onShowMediaInfo;
   final ValueChanged<bool> onSetShuffle;
   final VoidCallback onClearQueue;
-  final ValueChanged<PlayableSource> onActivateItem;
+  final Future<bool> Function(PlayableSource) onActivateItem;
   final ValueChanged<int> onRemoveItem;
   final VoidCallback onAddFiles;
   final ValueChanged<bool> onAddFolder;
@@ -101,6 +103,18 @@ class _PlayQueueDrawerState extends State<PlayQueueDrawer> {
     _scrollController.jumpTo(target.clamp(0.0, position.maxScrollExtent));
   }
 
+  /// Moves the highlight now and puts it back when the load fails.
+  Future<void> _activateItem(int index, PlayableSource source) async {
+    final playlist = widget.playlist;
+    final snapshot = playlist.capture();
+    playlist.jumpTo(index);
+    // jumpTo notifies once, so read the revision after it, not before.
+    final revision = playlist.revision;
+    final loaded = await widget.onActivateItem(source);
+    if (loaded || playlist.revision != revision) return;
+    playlist.restore(snapshot);
+  }
+
   @override
   Widget build(BuildContext context) {
     final playlist = widget.playlist;
@@ -108,7 +122,6 @@ class _PlayQueueDrawerState extends State<PlayQueueDrawer> {
     final onShowMediaInfo = widget.onShowMediaInfo;
     final onSetShuffle = widget.onSetShuffle;
     final onClearQueue = widget.onClearQueue;
-    final onActivateItem = widget.onActivateItem;
     final onRemoveItem = widget.onRemoveItem;
     final onAddFiles = widget.onAddFiles;
     final onAddFolder = widget.onAddFolder;
@@ -229,10 +242,8 @@ class _PlayQueueDrawerState extends State<PlayQueueDrawer> {
                                     reorderLabel: l10n.queueReorderSemantic,
                                     reorderIndex: index,
                                     colorScheme: colorScheme,
-                                    onActivate: () {
-                                      playlist.jumpTo(index);
-                                      onActivateItem(source);
-                                    },
+                                    onActivate: () =>
+                                        unawaited(_activateItem(index, source)),
                                     onRemove: () {
                                       onRemoveItem(index);
                                     },

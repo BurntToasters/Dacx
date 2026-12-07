@@ -570,7 +570,7 @@ void main() {
         expect(validateCalls, 1);
         expect(cancelDuringVerification, isFalse);
         expect(result.outcome, SelfUpdateOutcome.signatureInvalid);
-        expect(msi().existsSync(), isTrue);
+        expect(msi().existsSync(), isFalse);
         expect(svc.cancelUpdate(), isFalse);
         report.pass('M26.11');
       },

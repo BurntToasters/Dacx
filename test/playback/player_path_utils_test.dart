@@ -237,14 +237,17 @@ void main() {
         );
       });
 
-      test('detects forward-slash UNC', () {
+      test('detects forward-slash and mixed-slash UNC', () {
         expect(PlayerPathUtils.isUncPath('//server/share/file.mp3'), isTrue);
+        expect(PlayerPathUtils.isUncPath(r'/\host\share\a.mp3'), isTrue);
+        expect(PlayerPathUtils.isUncPath(r'\/host/share/a.mp3'), isTrue);
+        expect(PlayerPathUtils.isUncPath('//./pipe/name'), isTrue);
       });
 
-      test('rejects local and device paths', () {
+      test('rejects local paths', () {
         expect(PlayerPathUtils.isUncPath('/tmp/file.mp3'), isFalse);
+        expect(PlayerPathUtils.isUncPath('///usr/a.mp3'), isFalse);
         expect(PlayerPathUtils.isUncPath(r'C:\Users\a.mp3'), isFalse);
-        expect(PlayerPathUtils.isUncPath('//./pipe/name'), isFalse);
       });
     });
 

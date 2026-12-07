@@ -31,7 +31,35 @@ class ErrorLogStore {
 
   String get rotatedPath => '$path.1';
 
-  void append(String line) {
+  String? _lastKey;
+  int _repeats = 0;
+
+  /// Writes [line]. A non-null [dedupeKey] equal to the previous call's key
+  /// is counted instead of written; [flushRepeats] writes the count.
+  void append(String line, {String? dedupeKey}) {
+    if (dedupeKey != null && dedupeKey == _lastKey) {
+      _repeats++;
+      return;
+    }
+    _writeRepeatSummary();
+    _lastKey = dedupeKey;
+    _writeLine(line);
+  }
+
+  /// Writes the pending repeat count and ends the run, so the next identical
+  /// error is written again.
+  void flushRepeats() {
+    _writeRepeatSummary();
+    _lastKey = null;
+  }
+
+  void _writeRepeatSummary() {
+    if (_repeats == 0) return;
+    _writeLine('previous error repeated $_repeats more times');
+    _repeats = 0;
+  }
+
+  void _writeLine(String line) {
     try {
       final file = File(path);
       file.parent.createSync(recursive: true);
@@ -55,6 +83,8 @@ class ErrorLogStore {
   /// Deletes stored errors, including the history shown in exports.
   void clear() {
     _previousSessions = '';
+    _lastKey = null;
+    _repeats = 0;
     for (final candidate in [path, rotatedPath]) {
       try {
         final file = File(candidate);
