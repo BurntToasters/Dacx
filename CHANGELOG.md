@@ -18,6 +18,7 @@
 ### ℹ️ Enjoying Dacx? Consider [❤️ Supporting Me! ❤️](https://rosie.run/support)
 
 ## Changes in `v1.1.0-beta.2:`
+- **Flutter:** Updated FVM to `3.50.2`.
 - **Linux packaging:** DEB and RPM artifacts are retired. The candidate release set is Windows MSI, macOS DMG/ZIP, and Linux AppImage/Flatpak/TAR.GZ; existing DEB/RPM installations remain recognized and receive migration guidance.
 - **Linux playback runtime:** AppImage, Flatpak, tarball, and Linux builds now use the verified `linux-x64` libmpv builder release instead of the build host's copy. Bundled source receipts, headers, and legal notices travel with the runtime.
 
