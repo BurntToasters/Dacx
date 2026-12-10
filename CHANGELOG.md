@@ -5,10 +5,10 @@
 
 | <img height="20" src="https://raw.githubusercontent.com/BurntToasters/bcls/main/media/windows.png" /> Windows | <img height="20" src="https://raw.githubusercontent.com/BurntToasters/bcls/main/media/mac.png" /> macOS | <img height="20" src="https://raw.githubusercontent.com/BurntToasters/bcls/main/media/linux.png" /> Linux |
 | :--- | :--- | :--- |
-| **MSI:** [x64](https://github.com/BurntToasters/Dacx/releases/download/v1.1.0-beta.1/Dacx-Windows-x64.msi) | **[Universal DMG](https://github.com/BurntToasters/Dacx/releases/download/v1.1.0-beta.1/Dacx-macOS.dmg)** | **AppImage:** [x64](https://github.com/BurntToasters/Dacx/releases/download/v1.1.0-beta.1/Dacx-Linux-x86_64.AppImage) |
-| | **[Universal ZIP](https://github.com/BurntToasters/Dacx/releases/download/v1.1.0-beta.1/Dacx-macOS.zip)** | |
-| | | **Flatpak:** [x64](https://github.com/BurntToasters/Dacx/releases/download/v1.1.0-beta.1/Dacx-Linux-x86_64.flatpak) |
-| | | **TAR (Generic Linux):** [x64](https://github.com/BurntToasters/Dacx/releases/download/v1.1.0-beta.1/Dacx-Linux-x86_64.tar.gz) |
+| **MSI:** [x64](https://github.com/BurntToasters/Dacx/releases/download/v1.1.0-beta.2/Dacx-Windows-x64.msi) | **[Universal DMG](https://github.com/BurntToasters/Dacx/releases/download/v1.1.0-beta.2/Dacx-macOS.dmg)** | **AppImage:** [x64](https://github.com/BurntToasters/Dacx/releases/download/v1.1.0-beta.2/Dacx-Linux-x86_64.AppImage) |
+| | **[Universal ZIP](https://github.com/BurntToasters/Dacx/releases/download/v1.1.0-beta.2/Dacx-macOS.zip)** | |
+| | | **Flatpak:** [x64](https://github.com/BurntToasters/Dacx/releases/download/v1.1.0-beta.2/Dacx-Linux-x86_64.flatpak) |
+| | | **TAR (Generic Linux):** [x64](https://github.com/BurntToasters/Dacx/releases/download/v1.1.0-beta.2/Dacx-Linux-x86_64.tar.gz) |
 
 > [!IMPORTANT]
 > The `.asc` files are my normal GPG signatures which you can verify using my GPG Public Key: https://tuxedo.rosie.run/GPG/BurntToasters_0xF2FBC20F_public.asc.
@@ -16,6 +16,10 @@
 > ⚠️ Arm64 Linux and Windows Binaries are NOT available at the moment. Its something I may get around to in the future but its not a priority.
 
 ### ℹ️ Enjoying Dacx? Consider [❤️ Supporting Me! ❤️](https://rosie.run/support)
+
+## Changes in `v1.1.0-beta.2:`
+- **Linux packaging:** DEB and RPM artifacts are retired. The candidate release set is Windows MSI, macOS DMG/ZIP, and Linux AppImage/Flatpak/TAR.GZ; existing DEB/RPM installations remain recognized and receive migration guidance.
+- **Linux playback runtime:** AppImage, Flatpak, tarball, and Linux builds now use the verified `linux-x64` libmpv builder release instead of the build host's copy. Bundled source receipts, headers, and legal notices travel with the runtime.
 
 ## Changes in `v1.1.0-beta.1:`
 - **NEW - Fullscreen controls:** In fullscreen, the title bar and controls now slide in over the video, so the video no longer resizes. They stay visible while you hover or drag on them, while a menu or the queue is open, and while playback is paused. Otherwise they hide after 3 seconds, and the cursor hides with them. Press Tab to show them; hidden controls cannot be reached with the keyboard.
@@ -67,10 +71,6 @@
 - **Fix - Shortcut reassignment:** Reassigning a shortcut now removes it from the old action even when the two differ only in modifier order, or in Cmd versus Ctrl.
 - **Codebase:** The player screen is split from one 5,400-line file into focused controllers and widgets. Light and dark themes share one builder, and unused code is removed.
 - **Testing:** Audit 9 adds documented failure modes and E2E tests for every change above, each writing a JSON report under `test-results/e2e/<os>/`. A real-window test now drives the mini-player and fullscreen on Windows, macOS and Linux and writes `window-modes.json`.
-
-## Changes in `v1.1.0-beta.2:`
-- **Linux packaging:** DEB and RPM artifacts are retired. The candidate release set is Windows MSI, macOS DMG/ZIP, and Linux AppImage/Flatpak/TAR.GZ; existing DEB/RPM installations remain recognized and receive migration guidance.
-- **Linux playback runtime:** AppImage, Flatpak, tarball, and Linux builds now use the verified `linux-x64` libmpv builder release instead of the build host's copy. Bundled source receipts, headers, and legal notices travel with the runtime.
 
 ## Changes in `v1.0.2:`
 - **PKG:** Updated Dependency & Packages.
