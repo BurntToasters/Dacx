@@ -126,6 +126,7 @@ void main() {
         resumeStore: FileResumePositionStore(path),
       );
       addTearDown(s.dispose);
+      await s.flushResumePositions();
       expect(prefs.containsKey('resume_positions_v2'), isFalse);
       final stored = FileResumePositionStore(path).load();
       expect(stored.keys, containsAll(['/m/old.mp3', '/m/new.mp3']));

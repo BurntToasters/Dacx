@@ -143,16 +143,17 @@ class SettingsService extends _SettingsHost
       _pendingWriteTimer?.cancel();
       _pendingWriteTimer = null;
       final pending = _writePending();
-      final resume =
-          _resumePersistTimer != null || _resumePersistInFlight != null
-          ? flushResumePositions()
-          : Future<void>.value();
+      final resume = flushResumePositions();
       await Future.wait([pending, resume]);
       // Either lane can receive changes while the other is still awaiting I/O.
+      // A failed resume attempt leaves work queued but must not spin here; the
+      // error is exposed through resumePersistenceError and the next flush or
+      // edit retries it.
     } while (_pendingWrites.isNotEmpty ||
         _pendingWriteInFlight != null ||
         _resumePersistTimer != null ||
-        _resumePersistInFlight != null);
+        _resumePersistInFlight != null ||
+        (_resumePersistenceError == null && _resumeHasPendingWork));
   }
 
   /// Re-reads preferences that another Dacx window may have written.
@@ -972,7 +973,13 @@ class SettingsService extends _SettingsHost
     _recentFilesCache = null;
     _resumePositionsCache = null;
     _removedResumeKeys.clear();
-    await _resumeStore.clear();
+    clearAllResumePositions(notify: false);
+    await flushResumePositions();
+    if (resumeClearPending) {
+      throw resumePersistenceError ??
+          StateError('Resume positions could not be cleared.');
+    }
+    _resumePositionsCache = null;
     await _prefs.clear();
     // Restamp the schema so the next launch does not re-run migrations.
     _runMigrationsIfNeeded();

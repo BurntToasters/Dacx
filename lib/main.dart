@@ -12,10 +12,10 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'app/startup_file_requests.dart';
 import 'app/window_startup.dart';
 import 'l10n/app_localizations.dart';
 import 'l10n/app_localizations_en.dart';
-import 'playback/cli_args_policy.dart';
 import 'playback/native_runtime_probe.dart';
 import 'screens/player_screen.dart';
 import 'services/app_exit_hooks.dart';
@@ -182,10 +182,12 @@ void main(List<String> args) async {
   if (!playbackRuntimeReady) {
     runApp(MissingPlaybackRuntimeApp(onQuit: () => exit(0)));
   } else {
-    final cliFiles = CliArgsPolicy.parse(
+    // Sanitize only here: the asynchronous source-load flow validates paths
+    // off the UI isolate, so a stale mounted volume cannot block the first
+    // frame or the window-show fallback.
+    final startupFiles = StartupFileRequests.fromArgs(
       args,
       isWindows: Platform.isWindows,
-      fileExists: (path) => File(path).existsSync(),
       newInstanceFlag: InstanceModeService.newInstanceFlag,
       maxItems: PlaylistService.maxQueueItems,
     );
@@ -196,8 +198,8 @@ void main(List<String> args) async {
         settings: settings,
         debugLog: debugLog,
         updateService: updateService,
-        initialFile: cliFiles.isEmpty ? null : cliFiles.first,
-        initialQueueFiles: cliFiles.skip(1).toList(growable: false),
+        initialFile: startupFiles.initialFile,
+        initialQueueFiles: startupFiles.queueFiles,
       ),
     );
   }

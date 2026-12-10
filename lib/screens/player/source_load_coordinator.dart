@@ -65,7 +65,9 @@ class SourceLoadCoordinator {
     required this.l10n,
     required this.showOsd,
     required this.showMessage,
-  });
+  }) {
+    playlist.addListener(_syncBookmarkRetention);
+  }
 
   final SettingsService settings;
   final IPlayerService playerService;
@@ -90,6 +92,10 @@ class SourceLoadCoordinator {
   String? _activeBookmarkToken;
   int _engineFailureStreak = 0;
   int _scanSequence = 0;
+  int _pendingBookmarkSeq = 0;
+  final Map<int, Set<String>> _pendingBookmarkPaths = <int, Set<String>>{};
+  int? _bookmarkRetentionToken;
+  bool _bookmarkRetentionDisposed = false;
 
   bool get stopInProgress => _stopInProgress;
 
@@ -101,6 +107,56 @@ class SourceLoadCoordinator {
     if (token == null || token.isEmpty) return;
     _activeBookmarkToken = null;
     unawaited(BookmarkService.stop(token));
+  }
+
+  int _beginPendingBookmarkBatch(Iterable<PlayableSource> sources) {
+    final id = ++_pendingBookmarkSeq;
+    if (_bookmarkRetentionDisposed) return id;
+    _pendingBookmarkPaths[id] = <String>{
+      for (final source in sources)
+        if (source.value.trim().isNotEmpty) source.value.trim(),
+    };
+    _syncBookmarkRetention();
+    return id;
+  }
+
+  void _endPendingBookmarkBatch(int? id) {
+    if (id == null) return;
+    if (_pendingBookmarkPaths.remove(id) == null) return;
+    _syncBookmarkRetention();
+  }
+
+  /// Keeps bookmarks for the live queue and every pending batch. The queue
+  /// listener also covers clear/remove/replace, so retention is released as
+  /// soon as an item no longer needs its security scope.
+  void _syncBookmarkRetention() {
+    if (_bookmarkRetentionDisposed) return;
+    final paths = <String>{
+      for (final source in playlist.items) source.value,
+      for (final pending in _pendingBookmarkPaths.values) ...pending,
+    };
+    final token = _bookmarkRetentionToken;
+    if (paths.isEmpty) {
+      _bookmarkRetentionToken = null;
+      if (token != null) settings.releaseRetainedBookmarks(token);
+      return;
+    }
+    if (token == null) {
+      _bookmarkRetentionToken = settings.retainBookmarksFor(paths);
+    } else {
+      settings.updateRetainedBookmarks(token, paths);
+    }
+  }
+
+  /// Releases queue/pending bookmark retention and stops queue updates.
+  void dispose() {
+    if (_bookmarkRetentionDisposed) return;
+    _bookmarkRetentionDisposed = true;
+    playlist.removeListener(_syncBookmarkRetention);
+    _pendingBookmarkPaths.clear();
+    final token = _bookmarkRetentionToken;
+    _bookmarkRetentionToken = null;
+    if (token != null) settings.releaseRetainedBookmarks(token);
   }
 
   Future<String> _resolveSandboxedPath(String requestedPath) async {
@@ -450,181 +506,194 @@ class SourceLoadCoordinator {
       return false;
     }
 
-    final priorQueue = syncPlaylist ? playlist.capture() : null;
-    if (syncPlaylist) {
-      playlist.setPlayingSource(normalizedSource);
-    }
-    final queueRevision = playlist.revision;
-    void restoreQueue() {
-      if (priorQueue == null) return;
-      if (playlist.revision != queueRevision) return;
-      playlist.restore(priorQueue);
-    }
-
-    final ext = normalizedSource.extension ?? '';
-    log(
-      'file_load_started',
-      detailsBuilder: () => {
-        'source': normalizedValue,
-        'source_type': normalizedSource.type.name,
-        'extension': ext,
-      },
-    );
-    if (SourceLoadOpenPolicy.shouldWarnUnrecognizedExtension(
-      isFile: normalizedSource.isFile,
-      ext: ext,
-    )) {
-      log(
-        'file_load_unrecognized_extension',
-        detailsBuilder: () => {'extension': ext, 'path': normalizedValue},
-        severity: DebugSeverity.warn,
-      );
-      if (isMounted()) {
-        showMessage(l10n().snackUnsupportedFileType);
-      }
-    }
-    final gen = playback.beginLoad();
-    media.resetArtForNewLoad();
-    if (SourceLoadPreOpenPolicy.shouldAbortBeforeOpen(
-      mounted: isMounted(),
-      isDisposed: isDisposed(),
-    )) {
-      restoreQueue();
-      return false;
-    }
-    persistResumePosition();
-    playback.chapterGate.invalidate();
-    update(() {
-      player.beginSourceLoad(normalizedSource, ext);
-      media.clearDisplayMetadata();
-    });
-    await advancedPlayback.setSource(normalizedSource);
-    log(
-      'media_type_initial_state',
-      detailsBuilder: () => {
-        'is_audio_file': player.isAudioFile,
-        'has_video_output': false,
-      },
-    );
-
+    int? priorBookmarks;
     try {
-      player.fileOpenInProgress = true;
-      tracks.resetMixLoadState();
-      await playerService.setProperty('lavfi-complex', '');
-      player.mixActive = false;
-      final open = SourceOpenPolicy.paramsFor(
-        normalizedPath: normalizedValue,
-        forcePlay: forcePlay,
-        autoPlaySetting: settings.autoPlay,
-        playOverride: playOverride,
+      final priorQueue = syncPlaylist ? playlist.capture() : null;
+      // The incoming source is not in the queue yet, so it must be retained
+      // alongside the queue being replaced before the first prune runs.
+      priorBookmarks = syncPlaylist
+          ? _beginPendingBookmarkBatch(<PlayableSource>[
+              normalizedSource,
+              ...?priorQueue?.items,
+            ])
+          : null;
+      if (syncPlaylist) {
+        playlist.setPlayingSource(normalizedSource);
+      }
+      final queueRevision = playlist.revision;
+      void restoreQueue() {
+        if (priorQueue == null) return;
+        if (playlist.revision != queueRevision) return;
+        playlist.restore(priorQueue);
+      }
+
+      final ext = normalizedSource.extension ?? '';
+      log(
+        'file_load_started',
+        detailsBuilder: () => {
+          'source': normalizedValue,
+          'source_type': normalizedSource.type.name,
+          'extension': ext,
+        },
       );
-      await playerService.open(
-        open.path,
-        play: open.play,
-        allowUnc: origin.allowsUnc,
-      );
-      // Re-apply after open because libmpv may reset per-file properties.
-      await advancedPlayback.applyForCurrentSource();
-    } catch (e) {
-      final failureKind = SourceLoadFailurePolicy.classify(e);
-      final failureReaction = SourceLoadOpenPolicy.openFailureReaction(
-        kind: failureKind,
-        isLoadCurrent: playback.isLoadCurrent(gen),
+      if (SourceLoadOpenPolicy.shouldWarnUnrecognizedExtension(
+        isFile: normalizedSource.isFile,
+        ext: ext,
+      )) {
+        log(
+          'file_load_unrecognized_extension',
+          detailsBuilder: () => {'extension': ext, 'path': normalizedValue},
+          severity: DebugSeverity.warn,
+        );
+        if (isMounted()) {
+          showMessage(l10n().snackUnsupportedFileType);
+        }
+      }
+      final gen = playback.beginLoad();
+      media.resetArtForNewLoad();
+      if (SourceLoadPreOpenPolicy.shouldAbortBeforeOpen(
         mounted: isMounted(),
-      );
-      log(
-        SourceLoadFailurePolicy.logEvent(failureKind),
-        message: e.toString(),
-        detailsBuilder: () => {'source': normalizedValue},
-        severity: failureReaction.logAsWarning
-            ? DebugSeverity.warn
-            : DebugSeverity.error,
-      );
-      restoreQueue();
-      if (!failureReaction.shouldUpdateUi) return false;
-      await advancedPlayback.setSource(null);
-      if (!isMounted()) return false;
-      update(player.clearSourceOnLoadFailure);
-      unawaited(seekPreview.setSource(null));
-      final failureMessage = PlayerMessenger.loadUserMessageText(
-        l10n(),
-        SourceLoadFailurePolicy.userMessage(failureKind),
-      );
-      if (failureBatch != null) {
-        failureBatch.add(failureMessage);
-      } else {
-        showMessage(failureMessage);
+        isDisposed: isDisposed(),
+      )) {
+        restoreQueue();
+        return false;
       }
-      return false;
-    } finally {
-      player.fileOpenInProgress = false;
-    }
+      persistResumePosition();
+      playback.chapterGate.invalidate();
+      update(() {
+        player.beginSourceLoad(normalizedSource, ext);
+        media.clearDisplayMetadata();
+      });
+      await advancedPlayback.setSource(normalizedSource);
+      log(
+        'media_type_initial_state',
+        detailsBuilder: () => {
+          'is_audio_file': player.isAudioFile,
+          'has_video_output': false,
+        },
+      );
 
-    if (_stopInProgress) return true;
+      try {
+        player.fileOpenInProgress = true;
+        tracks.resetMixLoadState();
+        await playerService.setProperty('lavfi-complex', '');
+        player.mixActive = false;
+        final open = SourceOpenPolicy.paramsFor(
+          normalizedPath: normalizedValue,
+          forcePlay: forcePlay,
+          autoPlaySetting: settings.autoPlay,
+          playOverride: playOverride,
+        );
+        await playerService.open(
+          open.path,
+          play: open.play,
+          allowUnc: origin.allowsUnc,
+        );
+        // Re-apply after open because libmpv may reset per-file properties.
+        await advancedPlayback.applyForCurrentSource();
+      } catch (e) {
+        final failureKind = SourceLoadFailurePolicy.classify(e);
+        final failureReaction = SourceLoadOpenPolicy.openFailureReaction(
+          kind: failureKind,
+          isLoadCurrent: playback.isLoadCurrent(gen),
+          mounted: isMounted(),
+        );
+        log(
+          SourceLoadFailurePolicy.logEvent(failureKind),
+          message: e.toString(),
+          detailsBuilder: () => {'source': normalizedValue},
+          severity: failureReaction.logAsWarning
+              ? DebugSeverity.warn
+              : DebugSeverity.error,
+        );
+        restoreQueue();
+        if (!failureReaction.shouldUpdateUi) return false;
+        await advancedPlayback.setSource(null);
+        if (!isMounted()) return false;
+        update(player.clearSourceOnLoadFailure);
+        unawaited(seekPreview.setSource(null));
+        final failureMessage = PlayerMessenger.loadUserMessageText(
+          l10n(),
+          SourceLoadFailurePolicy.userMessage(failureKind),
+        );
+        if (failureBatch != null) {
+          failureBatch.add(failureMessage);
+        } else {
+          showMessage(failureMessage);
+        }
+        return false;
+      } finally {
+        player.fileOpenInProgress = false;
+      }
 
-    final postOpen = SourceLoadPostOpenPolicy.plan(
-      isLoadCurrent: playback.isLoadCurrent(gen),
-      isDisposed: isDisposed(),
-      mounted: isMounted(),
-      normalizedSource: normalizedSource,
-      isAudioFile: player.isAudioFile,
-    );
-    final followUp = SourceLoadPostOpenPolicy.followUpFor(postOpen);
-    if (!postOpen.shouldProceed) {
+      if (_stopInProgress) return true;
+
+      final postOpen = SourceLoadPostOpenPolicy.plan(
+        isLoadCurrent: playback.isLoadCurrent(gen),
+        isDisposed: isDisposed(),
+        mounted: isMounted(),
+        normalizedSource: normalizedSource,
+        isAudioFile: player.isAudioFile,
+      );
+      final followUp = SourceLoadPostOpenPolicy.followUpFor(postOpen);
+      if (!postOpen.shouldProceed) {
+        return true;
+      }
+      tracks.cacheTracksForCurrentLoad(playerService.currentTracks, gen: gen);
+
+      if (followUp.shouldClearSeekPreview) {
+        unawaited(seekPreview.setSource(null));
+      } else if (followUp.seekPreviewPath != null) {
+        unawaited(seekPreview.setSource(followUp.seekPreviewPath));
+      }
+
+      log(
+        'file_load_succeeded',
+        detailsBuilder: () => {
+          'source': normalizedValue,
+          'source_type': normalizedSource.type.name,
+          'auto_play': settings.autoPlay,
+        },
+      );
+
+      try {
+        if (followUp.shouldPersistRecent) {
+          media.rememberRecentAndJumpList(normalizedValue);
+        }
+        if (followUp.shouldRememberOpenDirectory) {
+          pickers.rememberLastOpenDirectory(normalizedValue);
+        }
+        log(
+          followUp.recentPersistLogEvent,
+          category: DebugLogCategory.settings,
+          detailsBuilder: () => {'source': normalizedValue},
+        );
+      } catch (e) {
+        log(
+          'recent_file_persist_failed',
+          category: DebugLogCategory.settings,
+          message: e.toString(),
+          detailsBuilder: () => {'source': normalizedValue},
+          severity: DebugSeverity.warn,
+        );
+      }
+
+      if (followUp.shouldRefreshUi) {
+        update(() {});
+      }
+
+      player.resumePathInProgress = followUp.resumeTrackingPath;
+      await tracks.applyMergedAudioFilters(gen: gen);
+      await tracks.refreshChapters(gen: gen);
+      await tracks.applyMultiAudioMix(gen: gen);
+      if (followUp.shouldApplyResume && applyResume) {
+        await _maybeApplyResume(normalizedValue, gen: gen);
+      }
+      unawaited(media.refreshMetadata(normalizedSource, gen: gen));
       return true;
+    } finally {
+      _endPendingBookmarkBatch(priorBookmarks);
     }
-    tracks.cacheTracksForCurrentLoad(playerService.currentTracks, gen: gen);
-
-    if (followUp.shouldClearSeekPreview) {
-      unawaited(seekPreview.setSource(null));
-    } else if (followUp.seekPreviewPath != null) {
-      unawaited(seekPreview.setSource(followUp.seekPreviewPath));
-    }
-
-    log(
-      'file_load_succeeded',
-      detailsBuilder: () => {
-        'source': normalizedValue,
-        'source_type': normalizedSource.type.name,
-        'auto_play': settings.autoPlay,
-      },
-    );
-
-    try {
-      if (followUp.shouldPersistRecent) {
-        media.rememberRecentAndJumpList(normalizedValue);
-      }
-      if (followUp.shouldRememberOpenDirectory) {
-        pickers.rememberLastOpenDirectory(normalizedValue);
-      }
-      log(
-        followUp.recentPersistLogEvent,
-        category: DebugLogCategory.settings,
-        detailsBuilder: () => {'source': normalizedValue},
-      );
-    } catch (e) {
-      log(
-        'recent_file_persist_failed',
-        category: DebugLogCategory.settings,
-        message: e.toString(),
-        detailsBuilder: () => {'source': normalizedValue},
-        severity: DebugSeverity.warn,
-      );
-    }
-
-    if (followUp.shouldRefreshUi) {
-      update(() {});
-    }
-
-    player.resumePathInProgress = followUp.resumeTrackingPath;
-    await tracks.applyMergedAudioFilters(gen: gen);
-    await tracks.refreshChapters(gen: gen);
-    await tracks.applyMultiAudioMix(gen: gen);
-    if (followUp.shouldApplyResume && applyResume) {
-      await _maybeApplyResume(normalizedValue, gen: gen);
-    }
-    unawaited(media.refreshMetadata(normalizedSource, gen: gen));
-    return true;
   }
 
   /// Scans [folder]; null means a newer scan replaced it, [loadStarted] when a
@@ -1019,42 +1088,48 @@ class SourceLoadCoordinator {
           candidates.length,
           PlaylistService.maxQueueItems,
         );
-        unawaited(
-          playback.loadQueue.enqueue(() async {
-            var openedIndex = -1;
-            final failureBatch = candidates.length > 1
-                ? _LoadFailureBatch()
-                : null;
-            try {
-              for (var i = 0; i < attemptLimit; i++) {
-                if (isDisposed()) return;
-                if (await _loadSourceInternal(
-                  candidates[i],
-                  syncPlaylist: false,
-                  failureBatch: failureBatch,
-                  origin: origin,
-                )) {
-                  openedIndex = i;
-                  break;
-                }
+        final pendingBookmarks = _beginPendingBookmarkBatch(candidates);
+        final loadRun = playback.loadQueue.enqueue(() async {
+          var openedIndex = -1;
+          final failureBatch = candidates.length > 1
+              ? _LoadFailureBatch()
+              : null;
+          try {
+            for (var i = 0; i < attemptLimit; i++) {
+              if (isDisposed()) return;
+              if (await _loadSourceInternal(
+                candidates[i],
+                syncPlaylist: false,
+                failureBatch: failureBatch,
+                origin: origin,
+              )) {
+                openedIndex = i;
+                break;
               }
-            } finally {
-              if (failureBatch != null) _flushLoadFailureBatch(failureBatch);
             }
-            if (openedIndex < 0 || isDisposed()) return;
-            final dropped = playlist.replaceSources(
-              candidates,
-              startIndex: openedIndex,
+          } finally {
+            if (failureBatch != null) _flushLoadFailureBatch(failureBatch);
+          }
+          if (openedIndex < 0 || isDisposed()) return;
+          final dropped = playlist.replaceSources(
+            candidates,
+            startIndex: openedIndex,
+          );
+          if (dropped > 0 && isMounted()) {
+            showMessage(
+              l10n().snackQueueTruncated(
+                PlaylistService.maxQueueItems,
+                dropped,
+              ),
             );
-            if (dropped > 0 && isMounted()) {
-              showMessage(
-                l10n().snackQueueTruncated(
-                  PlaylistService.maxQueueItems,
-                  dropped,
-                ),
-              );
-            }
-          }),
+          }
+        });
+        // A disposed LoadQueue completes without running the callback, so
+        // finish the retention outside the queued work itself.
+        unawaited(
+          loadRun.whenComplete(
+            () => _endPendingBookmarkBatch(pendingBookmarks),
+          ),
         );
       case EnqueueMode.append:
         final dropped = playlist.addAllSources(sources);

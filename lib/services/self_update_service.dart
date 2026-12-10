@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 import 'allowed_get_redirect.dart';
 import 'debug_log_service.dart';
 import 'macos_install_location_service.dart';
+import 'self_update/windows_update_lease.dart';
 import 'trusted_http.dart';
 import 'update_trust_config.dart';
 import 'update_service.dart';
@@ -53,6 +54,17 @@ class SelfUpdateService {
     'objects.githubusercontent.com',
   };
   static const int _maxDownloadRedirects = 5;
+  static const Duration _staleUpdateArtifactMaxAge = Duration(hours: 24);
+
+  /// Returned when another process or service object already owns the
+  /// Windows update-directory lease.
+  static const String updateInProgressMessage =
+      'An update is already in progress.';
+
+  /// Marker inside a private attempt directory indicating that the helper
+  /// handoff was started. Cache cleanup never deletes a marked directory,
+  /// because the helper may still own its MSI and staged helper copy.
+  static const String windowsUpdateHandoffMarkerName = 'update_handoff.json';
 
   bool _installInFlight = false;
   SelfUpdateCancelToken? _activeCancel;
@@ -398,7 +410,7 @@ class SelfUpdateService {
     if (_installInFlight) {
       return const SelfUpdateResult(
         SelfUpdateOutcome.spawnFailed,
-        message: 'An update is already in progress.',
+        message: updateInProgressMessage,
       );
     }
     _installInFlight = true;
@@ -469,56 +481,126 @@ class SelfUpdateService {
     SelfUpdateCancelToken cancelToken, {
     void Function(SelfUpdateProgress)? onProgress,
   }) async {
-    await _cleanUpdateCache();
-    final asset = pickAssetByPattern(
-      info.assets,
-      RegExp(r'^Dacx-Windows-x64\.msi$', caseSensitive: false),
-    );
-    final checksums = pickAsset(info.assets, 'SHA256SUMS-Windows-x64.txt');
-    final manifest = pickAsset(info.assets, _windowsManifestName);
-    final manifestSignature = pickAsset(
-      info.assets,
-      _windowsManifestSignatureName,
-    );
-    if (asset == null) {
-      return const SelfUpdateResult(SelfUpdateOutcome.missingAsset);
-    }
-    if (checksums == null) {
-      return const SelfUpdateResult(SelfUpdateOutcome.missingChecksums);
-    }
-    if (manifest == null || manifestSignature == null) {
-      return const SelfUpdateResult(SelfUpdateOutcome.missingSignature);
+    final cacheDir = updateCacheDir();
+    // Own the update directory before touching its contents. This is the
+    // cross-process guard and must stay ahead of cleanup and downloads.
+    final lease = await WindowsUpdateLease.tryAcquire(directory: cacheDir);
+    if (lease == null) {
+      _log(
+        'self_update_already_in_progress',
+        message: updateInProgressMessage,
+        severity: DebugSeverity.warn,
+        detailsBuilder: () => {'cache_dir': cacheDir.path},
+      );
+      return const SelfUpdateResult(
+        SelfUpdateOutcome.spawnFailed,
+        message: updateInProgressMessage,
+      );
     }
 
-    final cacheDir = updateCacheDir();
-    final msiPath = File(p.join(cacheDir.path, p.basename(asset.name)));
-    var spawned = false;
     try {
-      final result = await _installWindowsMsi(
-        info,
-        cancelToken,
-        asset: asset,
-        checksums: checksums,
-        manifest: manifest,
-        manifestSignature: manifestSignature,
-        cacheDir: cacheDir,
-        msiPath: msiPath,
-        onProgress: onProgress,
+      await _cleanUpdateCache(cacheDir);
+      final asset = pickAssetByPattern(
+        info.assets,
+        RegExp(r'^Dacx-Windows-x64\.msi$', caseSensitive: false),
       );
-      spawned = result.outcome == SelfUpdateOutcome.spawned;
-      return result;
+      final checksums = pickAsset(info.assets, 'SHA256SUMS-Windows-x64.txt');
+      final manifest = pickAsset(info.assets, _windowsManifestName);
+      final manifestSignature = pickAsset(
+        info.assets,
+        _windowsManifestSignatureName,
+      );
+      if (asset == null) {
+        return const SelfUpdateResult(SelfUpdateOutcome.missingAsset);
+      }
+      if (checksums == null) {
+        return const SelfUpdateResult(SelfUpdateOutcome.missingChecksums);
+      }
+      if (manifest == null || manifestSignature == null) {
+        return const SelfUpdateResult(SelfUpdateOutcome.missingSignature);
+      }
+
+      // Private per-attempt directory: a later attempt can never delete or
+      // overwrite this MSI, and a successful helper handoff keeps it safe.
+      final attemptDir = await _createUpdateAttemptDir(cacheDir);
+      if (attemptDir == null) {
+        return const SelfUpdateResult(
+          SelfUpdateOutcome.spawnFailed,
+          message: 'Could not create a private update attempt directory.',
+        );
+      }
+      final msiPath = File(p.join(attemptDir.path, p.basename(asset.name)));
+      var spawned = false;
+      try {
+        final result = await _installWindowsMsi(
+          info,
+          cancelToken,
+          asset: asset,
+          checksums: checksums,
+          manifest: manifest,
+          manifestSignature: manifestSignature,
+          attemptDir: attemptDir,
+          msiPath: msiPath,
+          onProgress: onProgress,
+        );
+        spawned = result.outcome == SelfUpdateOutcome.spawned;
+        return result;
+      } finally {
+        // Any outcome other than a successful spawn leaves nothing behind.
+        if (!spawned) await _deleteUpdateAttemptDir(attemptDir);
+      }
     } finally {
-      // Any outcome other than a successful spawn leaves no MSI in the cache.
-      if (!spawned) await _deleteDownloadedMsi(msiPath);
+      await lease.release();
     }
   }
 
-  Future<void> _deleteDownloadedMsi(File msiPath) async {
+  Future<Directory?> _createUpdateAttemptDir(Directory cacheDir) async {
     try {
-      if (msiPath.existsSync()) await msiPath.delete();
+      final startedAtMs = DateTime.now().millisecondsSinceEpoch;
+      return await cacheDir.createTemp('attempt-$startedAtMs-');
     } catch (e) {
       _log(
-        'self_update_cancel_cleanup_failed',
+        'self_update_attempt_dir_failed',
+        message: e.toString(),
+        severity: DebugSeverity.warn,
+      );
+      return null;
+    }
+  }
+
+  Future<void> _deleteUpdateAttemptDir(Directory attemptDir) async {
+    try {
+      final handoffMarker = File(
+        p.join(attemptDir.path, windowsUpdateHandoffMarkerName),
+      );
+      if (handoffMarker.existsSync()) {
+        // The helper may be live even though the spawn result is unknown.
+        _log(
+          'self_update_attempt_cleanup_skipped_handoff',
+          message: attemptDir.path,
+          severity: DebugSeverity.warn,
+        );
+        return;
+      }
+      if (attemptDir.existsSync()) await attemptDir.delete(recursive: true);
+    } catch (e) {
+      _log(
+        'self_update_attempt_cleanup_failed',
+        message: e.toString(),
+        severity: DebugSeverity.warn,
+      );
+    }
+  }
+
+  Future<void> _clearUpdateHandoffMarker(Directory attemptDir) async {
+    try {
+      final marker = File(
+        p.join(attemptDir.path, windowsUpdateHandoffMarkerName),
+      );
+      if (marker.existsSync()) await marker.delete();
+    } catch (e) {
+      _log(
+        'self_update_handoff_marker_clear_failed',
         message: e.toString(),
         severity: DebugSeverity.warn,
       );
@@ -532,7 +614,7 @@ class SelfUpdateService {
     required UpdateAsset checksums,
     required UpdateAsset manifest,
     required UpdateAsset manifestSignature,
-    required Directory cacheDir,
+    required Directory attemptDir,
     required File msiPath,
     void Function(SelfUpdateProgress)? onProgress,
   }) async {
@@ -540,7 +622,7 @@ class SelfUpdateService {
     List<int> manifestBytes;
     List<int> manifestSignatureBytes;
     try {
-      await cacheDir.create(recursive: true);
+      await attemptDir.create(recursive: true);
       await _downloadTo(asset.downloadUrl, msiPath, onProgress: onProgress);
       if (cancelToken.isCancelled) {
         return const SelfUpdateResult(SelfUpdateOutcome.cancelled);
@@ -626,7 +708,7 @@ class SelfUpdateService {
     }
     final helperPath = stageWindowsUpdateHelper(
       installedHelperPath: installedHelper,
-      updatesDirectory: cacheDir.path,
+      updatesDirectory: attemptDir.path,
     );
     if (helperPath == null || helperPath.isEmpty) {
       return const SelfUpdateResult(
@@ -634,6 +716,24 @@ class SelfUpdateService {
         message:
             'Could not copy dacx-update-helper.exe out of Program Files '
             'before installing the update.',
+      );
+    }
+
+    try {
+      await File(p.join(attemptDir.path, windowsUpdateHandoffMarkerName))
+          .writeAsString(
+            jsonEncode({
+              'target_version': info.version,
+              'started_at_ms': DateTime.now().millisecondsSinceEpoch,
+            }),
+            flush: true,
+          );
+    } catch (e) {
+      // A partial marker must not strand an attempt that never handed off.
+      await _clearUpdateHandoffMarker(attemptDir);
+      return SelfUpdateResult(
+        SelfUpdateOutcome.spawnFailed,
+        message: 'Could not mark the update handoff: $e',
       );
     }
 
@@ -657,18 +757,24 @@ class SelfUpdateService {
         applicationName: WindowsSystemPaths.powershell(),
       );
       if (!spawn.launched) {
+        // No bootstrap process was created, so no helper can own the data.
+        await _clearUpdateHandoffMarker(attemptDir);
         return SelfUpdateResult(
           SelfUpdateOutcome.spawnFailed,
           message: spawn.error ?? 'CreateProcessW failed',
         );
       }
       if (spawn.exitCode == null) {
+        // The helper may have been created before the bootstrap timed out.
+        // Keep the marker so no cleanup path deletes possibly-live data.
         return const SelfUpdateResult(
           SelfUpdateOutcome.spawnFailed,
           message: 'helper bootstrap timed out',
         );
       }
       if (spawn.exitCode != 0) {
+        // WMI reported failure, so no helper was created.
+        await _clearUpdateHandoffMarker(attemptDir);
         return SelfUpdateResult(
           SelfUpdateOutcome.spawnFailed,
           message: 'helper bootstrap exit ${spawn.exitCode}',
@@ -779,8 +885,9 @@ class SelfUpdateService {
   @visibleForTesting
   static void Function(String source, String dest)? windowsHelperCopyOverride;
 
-  /// Copies the installed helper into `%LOCALAPPDATA%\Dacx\updates` so msiexec
-  /// can replace the copy in Program Files while this process is still running.
+  /// Copies the installed helper into the updates cache (a private per-attempt
+  /// directory during self-update) so msiexec can replace the copy in Program
+  /// Files while this process is still running.
   @visibleForTesting
   static String? stageWindowsUpdateHelper({
     required String installedHelperPath,

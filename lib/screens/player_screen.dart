@@ -624,6 +624,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
     _playback.dispose();
     _player.dispose();
     _sourceLoad.releaseActiveBookmark();
+    _sourceLoad.dispose();
     _media.dispose();
     _playlist.dispose();
     unawaited(_seekPreviewService.dispose());

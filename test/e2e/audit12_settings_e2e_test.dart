@@ -183,8 +183,9 @@ void main() {
 
     test('M3.6 a normal write leaves no temp file and the target stays whole', () async {
       await _store().setValue('String', 'flutter.a', 'one');
-      expect(_dir.listSync().map((e) => p.basename(e.path)).toList(), [
+      expect(_dir.listSync().map((e) => p.basename(e.path)).toList()..sort(), [
         PreferencesRecovery.storeFileName,
+        '${PreferencesRecovery.storeFileName}.lock',
       ]);
       expect(_decodeFile()['flutter.a'], 'one');
       // A partial temp file left by an earlier crash never shadows the target.
@@ -253,8 +254,9 @@ void main() {
 
       await _store().setValue('Double', 'flutter.playback_volume', 10.0);
       expect(_decodeFile()['flutter.playback_volume'], 10.0);
-      expect(_dir.listSync().map((e) => p.basename(e.path)).toList(), [
+      expect(_dir.listSync().map((e) => p.basename(e.path)).toList()..sort(), [
         'shared_preferences.json',
+        'shared_preferences.json.lock',
       ]);
       report.pass('M3.9');
     });

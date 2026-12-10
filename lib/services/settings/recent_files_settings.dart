@@ -2,6 +2,9 @@ part of '../settings_service.dart';
 
 mixin _RecentFilesSettings on _SettingsHost {
   List<String>? _recentFilesCache;
+  int _bookmarkRetentionSeq = 0;
+  final Map<int, Set<String>> _retainedBookmarks = <int, Set<String>>{};
+  bool _bookmarkRetentionDisposed = false;
 
   // Cached and read only. Every writer of the recents key clears it.
   List<String> get recentFiles {
@@ -97,6 +100,48 @@ mixin _RecentFilesSettings on _SettingsHost {
     }
   }
 
+  /// Keeps bookmarks covering any of [paths] until the returned token is
+  /// released. The live queue and pending loads use this so a Recents prune
+  /// cannot drop a bookmark that the next queue item still needs.
+  int retainBookmarksFor(Iterable<String> paths) {
+    final token = ++_bookmarkRetentionSeq;
+    if (_bookmarkRetentionDisposed) return token;
+    _retainedBookmarks[token] = _normalizeRetainedPaths(paths);
+    _pruneBookmarksToList(recentFiles);
+    return token;
+  }
+
+  /// Replaces the paths covered by [token]. Unknown tokens are ignored so a
+  /// late callback cannot resurrect retention after release.
+  void updateRetainedBookmarks(int token, Iterable<String> paths) {
+    if (_bookmarkRetentionDisposed) return;
+    if (!_retainedBookmarks.containsKey(token)) return;
+    _retainedBookmarks[token] = _normalizeRetainedPaths(paths);
+    _pruneBookmarksToList(recentFiles);
+  }
+
+  void releaseRetainedBookmarks(int token) {
+    if (_bookmarkRetentionDisposed) return;
+    if (_retainedBookmarks.remove(token) == null) return;
+    _pruneBookmarksToList(recentFiles);
+  }
+
+  Set<String> _normalizeRetainedPaths(Iterable<String> paths) {
+    final normalized = <String>{};
+    for (final raw in paths) {
+      final path = BookmarkRetentionPolicy.normalize(raw);
+      if (path.isNotEmpty) normalized.add(path);
+    }
+    return normalized;
+  }
+
+  @override
+  void dispose() {
+    _bookmarkRetentionDisposed = true;
+    _retainedBookmarks.clear();
+    super.dispose();
+  }
+
   String? coveringBookmarkKey(String path) {
     final map = _readBookmarkMap();
     return BookmarkRetentionPolicy.coveringKey(path, map.keys);
@@ -106,7 +151,11 @@ mixin _RecentFilesSettings on _SettingsHost {
     final map = _readBookmarkMap();
     if (map.isEmpty) return false;
     final pinned = screenshotDir;
-    final retained = pinned == null ? keep : [...keep, pinned];
+    final retained = <String>{
+      ...keep,
+      ?pinned,
+      for (final paths in _retainedBookmarks.values) ...paths,
+    };
     final before = map.length;
     map.removeWhere(
       (k, _) => !BookmarkRetentionPolicy.shouldKeepKey(k, retained),

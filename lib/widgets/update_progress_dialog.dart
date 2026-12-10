@@ -44,6 +44,9 @@ Future<void> triggerUpdateAction({
   required UpdateService updateService,
   required String channelName,
   DebugLogService? debugLog,
+  @visibleForTesting SelfUpdateService Function()? updateServiceFactory,
+  @visibleForTesting bool? selfUpdateSupported,
+  @visibleForTesting Future<void> Function()? updateExit,
 }) async {
   if (!formatReleaseNotes(info.notes, version: info.version).isEmpty) {
     final proceed = await showUpdateAvailableDialog(
@@ -53,33 +56,38 @@ Future<void> triggerUpdateAction({
     );
     if (!proceed || !context.mounted) return;
   }
-  if (!SelfUpdateService.isSupported()) {
+  final supported = selfUpdateSupported ?? SelfUpdateService.isSupported();
+  if (!supported) {
     await updateService.openReleasePage(info.url);
     return;
   }
   if (!context.mounted) return;
-  await UpdatePendingMarker.write(
-    targetVersion: info.version,
-    channel: channelName,
-  );
-  if (!context.mounted) {
-    UpdatePendingMarker.readAndClear();
-    return;
-  }
+  final serviceFactory =
+      updateServiceFactory ?? () => SelfUpdateService(debugLog: debugLog);
   final result = await showDialog<SelfUpdateResult>(
     context: context,
     barrierDismissible: false,
     builder: (_) => UpdateProgressDialog(
       info: info,
-      service: SelfUpdateService(debugLog: debugLog),
+      service: serviceFactory(),
       onManualDownload: () => updateService.openReleasePage(info.url),
     ),
   );
   if (result?.outcome == SelfUpdateOutcome.spawned) {
+    // Only the attempt that actually spawned writes the marker. A rejected
+    // concurrent request must never overwrite or clear the active marker.
+    await UpdatePendingMarker.write(
+      targetVersion: info.version,
+      channel: channelName,
+    );
+    final updateExitOverride = updateExit;
+    if (updateExitOverride != null) {
+      await updateExitOverride();
+      return;
+    }
     await AppExitHooks.runAll();
     exit(0);
   }
-  UpdatePendingMarker.readAndClear();
   if (result?.outcome == SelfUpdateOutcome.cancelled && context.mounted) {
     showAppSnackBar(
       context,

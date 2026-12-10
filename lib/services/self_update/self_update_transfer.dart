@@ -159,20 +159,67 @@ extension _SelfUpdateTransfer on SelfUpdateService {
     );
   }
 
-  Future<void> _cleanUpdateCache() async {
+  /// Attempt directories are named `attempt-<epochMs>-<random>`, so
+  /// pre-handoff crash leftovers are bounded by their start time even if a
+  /// late write touches the directory mtime. Handoff-marked directories are
+  /// excluded by the caller before this check. Unknown/legacy names fall back
+  /// to the mtime.
+  bool _attemptDirIsStale(Directory dir, String name, DateTime cutoff) {
+    final parts = name.split('-');
+    if (parts.length >= 3) {
+      final startedAtMs = int.tryParse(parts[1]);
+      if (startedAtMs != null) {
+        final startedAt = DateTime.fromMillisecondsSinceEpoch(startedAtMs);
+        return !startedAt.isAfter(cutoff);
+      }
+    }
+    return !dir.statSync().modified.isAfter(cutoff);
+  }
+
+  /// Sweeps only pre-handoff crash leftovers and legacy fixed-name artifacts.
+  /// The caller owns the update-directory lease, but the lease is released
+  /// when spawn succeeds while the helper may still own the attempt directory.
+  /// Therefore any attempt directory carrying the handoff marker is never
+  /// swept, regardless of age or clock changes.
+  Future<void> _cleanUpdateCache(Directory dir) async {
     try {
-      final dir = SelfUpdateService.updateCacheDir();
       if (!dir.existsSync()) return;
+      final cutoff = DateTime.now().subtract(
+        SelfUpdateService._staleUpdateArtifactMaxAge,
+      );
       for (final entity in dir.listSync()) {
         final name = p.basename(entity.path).toLowerCase();
-        if (entity is File &&
-            (name.endsWith('.msi') ||
+        try {
+          if (entity is Directory) {
+            final isAttempt = name.startsWith('attempt-');
+            if (!isAttempt && name != 'extracted') continue;
+            if (isAttempt) {
+              final handoffMarker = File(
+                p.join(
+                  entity.path,
+                  SelfUpdateService.windowsUpdateHandoffMarkerName,
+                ),
+              );
+              if (handoffMarker.existsSync()) continue;
+              if (!_attemptDirIsStale(entity, name, cutoff)) continue;
+            }
+            entity.deleteSync(recursive: true);
+          } else if (entity is File) {
+            final isLegacy =
+                name.endsWith('.msi') ||
                 name.endsWith('.zip') ||
                 name.endsWith('.ps1') ||
-                name.endsWith('.vbs'))) {
-          entity.deleteSync();
-        } else if (entity is Directory && name == 'extracted') {
-          entity.deleteSync(recursive: true);
+                name.endsWith('.vbs');
+            if (!isLegacy) continue;
+            entity.deleteSync();
+          }
+        } catch (e) {
+          // A live Windows helper denies delete sharing on its MSI; leave it.
+          _log(
+            'self_update_cache_clean_failed',
+            message: e.toString(),
+            severity: DebugSeverity.warn,
+          );
         }
       }
     } catch (e) {

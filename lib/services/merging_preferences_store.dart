@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -6,6 +5,7 @@ import 'package:shared_preferences_platform_interface/shared_preferences_platfor
 import 'package:shared_preferences_platform_interface/types.dart';
 
 import 'preferences_recovery.dart';
+import 'storage_file_lock.dart';
 
 /// Windows and Linux preferences store that merges each write into the file
 /// as it is now.
@@ -14,14 +14,23 @@ import 'preferences_recovery.dart';
 /// so two Dacx processes overwrite each other's keys. This store reads the
 /// file fresh for every read and write. It uses the same file, JSON format
 /// and `flutter.` key prefix as the legacy store.
+///
+/// Reads and writes in this isolate are sequenced by [_queue]. The actual
+/// read-modify-rename runs under a cross-process advisory sidecar lock, since
+/// POSIX locks by themselves do not serialize two callers in one process.
 class MergingPreferencesStore extends SharedPreferencesStorePlatform {
-  MergingPreferencesStore({Future<File?> Function()? storeFile})
-    : _storeFile = storeFile ?? PreferencesRecovery.defaultStoreFile;
+  MergingPreferencesStore({
+    Future<File?> Function()? storeFile,
+    this.lockDirectory,
+  }) : _storeFile = storeFile ?? PreferencesRecovery.defaultStoreFile;
 
   static const _defaultPrefix = 'flutter.';
-  static const _renameRetries = 5;
 
   final Future<File?> Function() _storeFile;
+
+  /// Optional lock directory for tests and sandboxes. Production uses the
+  /// persistent sidecar next to the preferences file.
+  final String? lockDirectory;
 
   /// Last map read or written without error. Writes fall back to it when the
   /// file on disk cannot be decoded.
@@ -100,7 +109,7 @@ class MergingPreferencesStore extends SharedPreferencesStorePlatform {
   Future<Map<String, Object>> _readFresh() async {
     final file = await _storeFile();
     if (file == null) return <String, Object>{};
-    final map = _decode(file);
+    final map = AtomicJsonFile.decode(file);
     _lastGood = Map<String, Object>.of(map);
     return map;
   }
@@ -117,11 +126,10 @@ class MergingPreferencesStore extends SharedPreferencesStorePlatform {
     try {
       final file = await _storeFile();
       if (file == null) return false;
-      // No await from here to the rename, so no other write in this isolate
-      // can interleave with the read-modify-write.
-      final map = _decodeForWrite(file);
-      change(map);
-      _writeAtomically(file, map);
+      final map = await AtomicJsonFile(
+        file,
+        lockDirectory: lockDirectory,
+      ).mutate(change, fallback: _lastGood);
       _lastGood = Map<String, Object>.of(map);
       return true;
     } catch (e) {
@@ -129,53 +137,6 @@ class MergingPreferencesStore extends SharedPreferencesStorePlatform {
         debugPrint('Dacx: preferences write failed: $e');
       }
       return false;
-    }
-  }
-
-  Map<String, Object> _decodeForWrite(File file) {
-    try {
-      return _decode(file);
-    } on FormatException {
-      return Map<String, Object>.of(_lastGood ?? const <String, Object>{});
-    }
-  }
-
-  /// Returns a new map. Throws [FormatException] when the file is not a JSON
-  /// object. A missing or empty file is an empty map.
-  static Map<String, Object> _decode(File file) {
-    if (!file.existsSync()) return <String, Object>{};
-    final text = file.readAsStringSync();
-    if (text.isEmpty) return <String, Object>{};
-    final decoded = jsonDecode(text);
-    if (decoded is! Map) {
-      throw const FormatException('Preferences file is not a JSON object.');
-    }
-    final map = <String, Object>{};
-    decoded.forEach((key, value) {
-      if (key is String && value != null) map[key] = value as Object;
-    });
-    return map;
-  }
-
-  static void _writeAtomically(File target, Map<String, Object> map) {
-    target.parent.createSync(recursive: true);
-    final temp = File(
-      '${target.path}.$pid.${DateTime.now().microsecondsSinceEpoch}.tmp',
-    );
-    try {
-      temp.writeAsStringSync(jsonEncode(map), flush: true);
-      // Windows can refuse a rename while another process reads the target.
-      for (var attempt = 0; ; attempt++) {
-        try {
-          temp.renameSync(target.path);
-          break;
-        } on FileSystemException {
-          if (attempt >= _renameRetries) rethrow;
-          sleep(const Duration(milliseconds: 20));
-        }
-      }
-    } finally {
-      if (temp.existsSync()) temp.deleteSync();
     }
   }
 }

@@ -101,21 +101,48 @@ if (args[0] === '--version') {
 }
 `;
 
-// Fixture holds the current platform's assets in build/. Extra names are added as-is.
-function makeFixture({ platform = "linux", releases = [], omitBuild = [], extraBuild = [] } = {}) {
+function writeFixtureFile(root, dirName, entry, defaultBytes) {
+  const value = typeof entry === "string" ? { name: entry } : entry;
+  const filePath = path.join(root, dirName, value.name);
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, value.bytes ?? defaultBytes(value.name));
+  if (value.mtime) fs.utimesSync(filePath, value.mtime, value.mtime);
+  return filePath;
+}
+
+// Fixture holds the current platform's canonical assets in release/. Extras are added as-is.
+function makeFixture({
+  platform = "linux",
+  releases = [],
+  omitRelease = [],
+  extraRelease = [],
+  extraBuild = [],
+} = {}) {
   const base = fs.mkdtempSync(path.join(workspace, "case-"));
   const root = path.join(base, "repo");
   const bin = path.join(base, "bin");
   fs.mkdirSync(path.join(root, "scripts"), { recursive: true });
+  fs.mkdirSync(path.join(root, "release"), { recursive: true });
   fs.mkdirSync(path.join(root, "build"), { recursive: true });
   fs.mkdirSync(bin);
   for (const name of COPIED_SCRIPTS) {
     fs.copyFileSync(path.join(repoRoot, "scripts", name), path.join(root, "scripts", name));
   }
   fs.writeFileSync(path.join(root, "package.json"), `${JSON.stringify({ version: VERSION, type: "module" })}\n`);
-  for (const name of [...PLATFORM_PROOF_ASSETS[platform], ...extraBuild]) {
-    if (omitBuild.includes(name)) continue;
-    fs.writeFileSync(path.join(root, "build", name), `bytes of ${name}\n`);
+  for (const name of PLATFORM_PROOF_ASSETS[platform]) {
+    if (omitRelease.includes(name)) continue;
+    writeFixtureFile(root, "release", {
+      name,
+      bytes: `canonical ${platform} payload for ${name}\n`,
+    });
+  }
+  for (const entry of extraRelease) {
+    writeFixtureFile(root, "release", entry, (name) => `unrelated release payload for ${name}\n`);
+  }
+  const newer = new Date(Date.now() + 60 * 60 * 1000);
+  for (const entry of extraBuild) {
+    const value = typeof entry === "string" ? { name: entry, mtime: newer } : entry;
+    writeFixtureFile(root, "build", value, (name) => `stale build payload for ${name}\n`);
   }
   fs.writeFileSync(path.join(bin, "gh"), FAKE_GH, { mode: 0o755 });
   fs.writeFileSync(path.join(bin, "gpg"), FAKE_GPG, { mode: 0o755 });
@@ -154,7 +181,7 @@ function runSigner(fx, { args = [], platform = fx.platform } = {}) {
   };
 }
 
-function record(name, expected, result) {
+function record(name, expected, result, evidence = {}) {
   scenarios.push({
     name,
     expected,
@@ -163,7 +190,33 @@ function record(name, expected, result) {
     uploads: [...result.uploads].sort(),
     signed: [...result.signed].sort(),
     stderr: result.stderr.replace(/e2e-passphrase/g, "[REDACTED]").slice(0, 400),
+    ...evidence,
   });
+}
+
+function readChecksumEntries(fx, platform) {
+  const checksumPath = path.join(fx.root, "release", CHECKSUM_FOR_PLATFORM[platform]);
+  if (!fs.existsSync(checksumPath)) return {};
+  const entries = {};
+  for (const line of fs.readFileSync(checksumPath, "utf8").trim().split("\n")) {
+    const match = line.match(/^([0-9a-f]{64}) {2}(.+)$/);
+    if (match) entries[match[2]] = match[1];
+  }
+  return entries;
+}
+
+function assertChecksumsMatchRelease(fx, platform) {
+  const entries = readChecksumEntries(fx, platform);
+  const assets = PLATFORM_PROOF_ASSETS[platform];
+  assert.deepEqual(Object.keys(entries).sort(), [...assets].sort());
+  for (const name of assets) {
+    const digest = crypto
+      .createHash("sha256")
+      .update(fs.readFileSync(path.join(fx.root, "release", name)))
+      .digest("hex");
+    assert.equal(entries[name], digest, `${name} checksum must hash the selected release payload`);
+  }
+  return entries;
 }
 
 const draft = (id, tag = TAG) => ({ id, tag_name: tag, name: `Dacx ${VERSION}`, draft: true, assets: [] });
@@ -219,10 +272,10 @@ test("mode 3: the published release is used only with --allow-published", { skip
   assert.ok(result.uploads.includes(PLATFORM_PROOF_ASSETS.linux[0]));
 });
 
-test("mode 4: a stray archive under build/ is ignored, never signed or uploaded", { skip }, () => {
-  const fx = makeFixture({ releases: [draft(1)], extraBuild: ["old.zip"] });
+test("mode 4: a stray archive under build/ or release/ is ignored, never signed or uploaded", { skip }, () => {
+  const fx = makeFixture({ releases: [draft(1)], extraRelease: ["old.zip"], extraBuild: ["old.zip"] });
   const result = runSigner(fx);
-  record("4-stray-archive-ignored", "exit 0, old.zip listed as ignored, not signed or uploaded", result);
+  record("4-stray-archive-ignored", "exit 0, old.zip ignored, not signed or uploaded", result);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /old\.zip.*ignored/);
   assert.equal(result.signed.includes("old.zip"), false);
@@ -230,7 +283,7 @@ test("mode 4: a stray archive under build/ is ignored, never signed or uploaded"
 });
 
 test("mode 5: a missing asset of the current platform fails loudly (linux)", { skip }, () => {
-  const fx = makeFixture({ releases: [draft(1)], omitBuild: ["Dacx-Linux-x86_64.flatpak"] });
+  const fx = makeFixture({ releases: [draft(1)], omitRelease: ["Dacx-Linux-x86_64.flatpak"] });
   const result = runSigner(fx);
   record("5-missing-linux-asset-refused", "non-zero exit naming the asset, no upload", result);
   assert.notEqual(result.status, 0, result.stdout);
@@ -239,7 +292,7 @@ test("mode 5: a missing asset of the current platform fails loudly (linux)", { s
 });
 
 test("mode 5: a missing asset of the current platform fails loudly (macos)", { skip }, () => {
-  const fx = makeFixture({ platform: "macos", releases: [draft(1)], omitBuild: ["Dacx-macOS.zip"] });
+  const fx = makeFixture({ platform: "macos", releases: [draft(1)], omitRelease: ["Dacx-macOS.zip"] });
   const result = runSigner(fx);
   record("5-missing-macos-asset-refused", "non-zero exit naming the asset, no upload", result);
   assert.notEqual(result.status, 0, result.stdout);
@@ -247,19 +300,24 @@ test("mode 5: a missing asset of the current platform fails loudly (macos)", { s
   assert.equal(result.uploads.length, 0);
 });
 
-test("mode 6: another platform's primary asset under build/ is ignored, not signed or uploaded", { skip }, () => {
+test("mode 6: another platform's primary assets in release/ stay untouched, never signed or uploaded", { skip }, () => {
   const fx = makeFixture({
     releases: [draft(1)],
-    extraBuild: ["Dacx-Windows-x64.msi", "Dacx-macOS.dmg"],
+    extraRelease: ["Dacx-Windows-x64.msi", "Dacx-macOS.dmg"],
   });
   const result = runSigner(fx);
-  record("6-other-platform-ignored", "exit 0, msi and dmg listed as ignored, not signed or uploaded", result);
+  record("6-other-platform-ignored", "exit 0, msi and dmg listed as ignored and preserved, not signed or uploaded", result);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Dacx-Windows-x64\.msi.*ignored/);
   assert.match(result.stdout, /Dacx-macOS\.dmg.*ignored/);
   for (const name of ["Dacx-Windows-x64.msi", "Dacx-macOS.dmg"]) {
     assert.equal(result.signed.includes(name), false, `${name} must not be signed`);
     assert.equal(result.uploads.includes(name), false, `${name} must not be uploaded`);
+    assert.equal(
+      fs.readFileSync(path.join(fx.root, "release", name), "utf8"),
+      `unrelated release payload for ${name}\n`,
+      `${name} must be preserved`,
+    );
   }
   assert.equal(result.uploads.some((n) => n.startsWith("Dacx-update-manifest")), false);
 });
@@ -273,6 +331,105 @@ test("mode 7: an unknown DACX_SIGN_PLATFORM fails before any GitHub or gpg call"
   assert.equal(result.calls.length, 0);
   assert.equal(result.signed.length, 0);
 });
+
+for (const [platform, asset] of [
+  ["windows", "Something-2.0.0.msi"],
+  ["macos", "Something-2.0.0.dmg"],
+]) {
+  test(`mode 8 (${platform}): an unrelated newer installer is ignored, never renamed, signed or uploaded`, { skip }, () => {
+    const bytes = `unrelated newer ${platform} payload\n`;
+    const mtime = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const fx = makeFixture({
+      platform,
+      releases: [draft(1)],
+      extraRelease: [{ name: asset, bytes, mtime }],
+    });
+    const result = runSigner(fx);
+    record(
+      `8-unrelated-newer-${platform}-ignored`,
+      "exit 0, unrelated file preserved, only canonical assets signed and uploaded",
+      result,
+      { unrelatedAsset: asset },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.signed.includes(asset), false, `${asset} must not be signed`);
+    assert.equal(result.uploads.includes(asset), false, `${asset} must not be uploaded`);
+    assert.equal(
+      fs.readFileSync(path.join(fx.root, "release", asset), "utf8"),
+      bytes,
+      `${asset} must stay in place with its bytes`,
+    );
+    for (const name of PLATFORM_PROOF_ASSETS[platform]) {
+      assert.ok(result.signed.includes(name), `${name} must be signed`);
+      assert.ok(result.uploads.includes(name), `${name} must be uploaded`);
+      assert.equal(
+        fs.readFileSync(path.join(fx.root, "release", name), "utf8"),
+        `canonical ${platform} payload for ${name}\n`,
+        `${name} must keep the canonical payload`,
+      );
+    }
+    assertChecksumsMatchRelease(fx, platform);
+  });
+}
+
+const ARBITRARY_BY_PLATFORM = {
+  windows: "Something-1.0.0.msi",
+  macos: "Something-1.0.0.dmg",
+  linux: "Something-1.0.0.AppImage",
+};
+
+for (const platform of ["windows", "macos", "linux"]) {
+  test(`mode 9 (${platform}): arbitrary same-extension files cannot replace a missing canonical asset`, { skip }, () => {
+    const missing = PLATFORM_PROOF_ASSETS[platform][0];
+    const fx = makeFixture({
+      platform,
+      releases: [draft(1)],
+      omitRelease: [missing],
+      extraRelease: [ARBITRARY_BY_PLATFORM[platform]],
+      extraBuild: [missing],
+    });
+    const result = runSigner(fx);
+    record(
+      `9-missing-canonical-${platform}-refused`,
+      "non-zero exit naming the canonical asset, no upload or signature",
+      result,
+      { missingAsset: missing },
+    );
+    assert.notEqual(result.status, 0, result.stdout);
+    assert.ok(result.stderr.includes(missing), result.stderr);
+    assert.equal(result.uploads.length, 0);
+    assert.equal(result.signed.length, 0);
+  });
+}
+
+for (const platform of ["windows", "macos", "linux"]) {
+  test(`mode 10/11 (${platform}): canonical release payload wins over newer build/ duplicates and checksums hash it`, { skip }, () => {
+    const fx = makeFixture({
+      platform,
+      releases: [draft(1)],
+      extraBuild: [...PLATFORM_PROOF_ASSETS[platform]],
+    });
+    const result = runSigner(fx);
+    const checksums = readChecksumEntries(fx, platform);
+    record(
+      `10-canonical-beats-build-${platform}`,
+      "exit 0, canonical release payload signed and uploaded, checksums hash that payload",
+      result,
+      { checksums },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    for (const name of PLATFORM_PROOF_ASSETS[platform]) {
+      assert.ok(result.signed.includes(name), `${name} must be signed`);
+      assert.ok(result.uploads.includes(name), `${name} must be uploaded`);
+      assert.equal(
+        fs.readFileSync(path.join(fx.root, "release", name), "utf8"),
+        `canonical ${platform} payload for ${name}\n`,
+        `${name} must keep the canonical release payload`,
+      );
+    }
+    assertChecksumsMatchRelease(fx, platform);
+  });
+}
 
 for (const platform of ["windows", "macos", "linux"]) {
   test(`happy path (${platform}): a draft on page 1 signs and uploads exactly this platform's set`, { skip }, () => {
@@ -292,5 +449,6 @@ for (const platform of ["windows", "macos", "linux"]) {
     ];
     assert.deepEqual([...result.uploads].sort(), [...expectedUploads].sort());
     assert.deepEqual([...result.signed].sort(), [...assets, checksum].sort());
+    assertChecksumsMatchRelease(fx, platform);
   });
 }

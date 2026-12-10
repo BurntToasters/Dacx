@@ -193,7 +193,14 @@ class MediaSessionCoordinator {
     int? gen,
   }) async {
     if (isDisposed()) return;
-    if (gen != null && !playback.isLoadCurrent(gen)) return;
+    // Callers without a generation (duration, album-art settle) bind the
+    // refresh to the load that was current when it started.
+    final generation = gen ?? playback.loadGeneration;
+    bool stillCurrent() =>
+        !isDisposed() &&
+        playback.isLoadCurrent(generation) &&
+        player.currentSource == source;
+    if (!stillCurrent()) return;
     final pushToSession = settings.mediaSessionEnabled;
     String? artist;
     String? album;
@@ -205,7 +212,7 @@ class MediaSessionCoordinator {
     } catch (_) {
       // Metadata is best-effort; title falls back to display name.
     }
-    if (gen != null && !playback.isLoadCurrent(gen)) return;
+    if (!stillCurrent()) return;
     final tagTitle = (metaTitle != null && metaTitle.trim().isNotEmpty)
         ? metaTitle.trim()
         : null;
@@ -232,14 +239,14 @@ class MediaSessionCoordinator {
     } else if (!exportArt) {
       artUri = _lastArtUri;
     }
-    if (gen != null && !playback.isLoadCurrent(gen)) return;
+    if (!stillCurrent()) return;
     await mediaSession.updateMetadata(
       title: title,
       artist: artistName,
       album: albumName,
       duration: duration ?? player.duration,
       artUri: artUri,
-      trackIdentity: '${source.value}#${playback.loadGeneration}',
+      trackIdentity: '${source.value}#$generation',
       isAudio: player.isAudioFile,
     );
   }

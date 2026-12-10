@@ -68,61 +68,8 @@ const SIGN_RULES = [
 const isArtifact = (name) => ARTIFACT_RULES.some((r) => r(name));
 const isSignable = (name) => SIGN_RULES.some((r) => r(name));
 
-// Flutter build output locations
-const SEARCH_DIRS = [
-  path.join(root, "build"),
-  path.join(root, "release"),
-];
-
-// ── Artifact naming ──────────────────────────────────────────
-
-function cleanArtifactBaseName(name) {
-  // macOS
-  if (/\.app\.tar\.gz$/i.test(name)) return "Dacx-macOS.app.tar.gz";
-  if (/\.dmg$/i.test(name)) return "Dacx-macOS.dmg";
-  if (/^dacx.*\.zip$/i.test(name) && /mac/i.test(name)) return "Dacx-macOS.zip";
-
-  // Windows
-  if (/\.msi$/i.test(name)) return "Dacx-Windows-x64.msi";
-
-  // Linux
-  if (/amd64\.deb$/i.test(name) || /x86_64\.deb$/i.test(name)) return "Dacx-Linux-amd64.deb";
-  if (/aarch64\.deb$/i.test(name) || /arm64\.deb$/i.test(name)) return "Dacx-Linux-arm64.deb";
-
-  if (/x86_64\.rpm$/i.test(name) || /amd64\.rpm$/i.test(name)) return "Dacx-Linux-x86_64.rpm";
-  if (/aarch64\.rpm$/i.test(name) || /arm64\.rpm$/i.test(name)) return "Dacx-Linux-aarch64.rpm";
-
-  if (/x86_64\.appimage$/i.test(name) || /amd64\.appimage$/i.test(name))
-    return "Dacx-Linux-x86_64.AppImage";
-  if (/aarch64\.appimage$/i.test(name) || /arm64\.appimage$/i.test(name))
-    return "Dacx-Linux-arm64.AppImage";
-
-  if (/x86_64\.flatpak$/i.test(name) || /amd64\.flatpak$/i.test(name))
-    return "Dacx-Linux-x86_64.flatpak";
-  if (/aarch64\.flatpak$/i.test(name) || /arm64\.flatpak$/i.test(name))
-    return "Dacx-Linux-aarch64.flatpak";
-
-  // Generic zip (Linux bundle)
-  if (/linux.*\.zip$/i.test(name)) return "Dacx-Linux-x64.zip";
-
-  // Linux tarball
-  if (/linux.*\.tar\.gz$/i.test(name) || /x86_64.*\.tar\.gz$/i.test(name))
-    return "Dacx-Linux-x86_64.tar.gz";
-  if (/aarch64.*\.tar\.gz$/i.test(name) || /arm64.*\.tar\.gz$/i.test(name))
-    return "Dacx-Linux-arm64.tar.gz";
-
-  // Windows zip
-  if (/windows.*\.zip$/i.test(name)) return "Dacx-Windows-x64.zip";
-
-  return name;
-}
-
-function cleanArtifactName(name) {
-  if (name.endsWith(".sig")) {
-    return `${cleanArtifactBaseName(name.slice(0, -4))}.sig`;
-  }
-  return cleanArtifactBaseName(name);
-}
+// Production packaging writes canonical asset names into release/ (scripts/package-release.js and
+// scripts/mac-codesign.sh). Never discover build/ output or rename an arbitrary installer.
 
 // Files this run stages in release/ for upload: platform assets, their .asc, checksums and manifests.
 function isStagedOutput(name, expectedAssets) {
@@ -133,14 +80,6 @@ function isStagedOutput(name, expectedAssets) {
     isUpdateManifestName(name) ||
     isUpdateManifestSigName(name)
   );
-}
-
-// ── Version matching ─────────────────────────────────────────
-
-function artifactMatchesVersion(name) {
-  const versions = name.match(/\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?/g);
-  if (!versions || versions.length === 0) return true;
-  return versions.some((v) => v === VERSION || v.startsWith(VERSION + "-"));
 }
 
 // ── File collection ──────────────────────────────────────────
@@ -181,82 +120,37 @@ function clearRetiredLinuxPackageArtifacts() {
   }
 }
 
-function walk(dir, results = []) {
-  if (!fs.existsSync(dir)) return results;
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      walk(full, results);
-    } else if (entry.isFile() && isArtifact(entry.name)) {
-      results.push(full);
-    }
-  }
-  return results;
-}
-
+// Only exact canonical names written by the production packagers are eligible. The signer never
+// searches build/, selects by mtime, or renames an arbitrary .msi/.dmg to a canonical asset.
 function collectArtifacts(expectedAssets) {
   fs.mkdirSync(releaseDir, { recursive: true });
   clearRetiredLinuxPackageArtifacts();
 
-  const discovered = SEARCH_DIRS.flatMap((d) => walk(d));
-  const found = discovered.filter((filePath) =>
-    artifactMatchesVersion(path.basename(filePath)),
+  const releaseEntries = fs.readdirSync(releaseDir, { withFileTypes: true });
+  const available = new Set(
+    releaseEntries.filter((entry) => entry.isFile()).map((entry) => entry.name),
   );
-  if (found.length < discovered.length) {
-    console.log(`  ~ Skipped ${discovered.length - found.length} artifact(s) not matching ${VERSION}`);
-  }
 
-  // Keep only this platform's assets, newest source per name. Everything else is listed and left alone.
-  const newestByName = new Map();
-  for (const src of found) {
-    const originalName = path.basename(src);
-    const cleanName = cleanArtifactName(originalName);
-    if (!expectedAssets.has(cleanName)) {
-      console.log(`  - ${originalName} (ignored: not an expected asset)`);
-      continue;
+  for (const entry of releaseEntries) {
+    if (!entry.isFile() || expectedAssets.has(entry.name)) continue;
+    if (isArtifact(entry.name)) {
+      console.log(`  - ${entry.name} (ignored: not an expected asset)`);
     }
-    // Resolve selection BEFORE clearing so stat() can read existing files.
-    const mtimeMs = fs.statSync(src).mtimeMs;
-    const current = newestByName.get(cleanName);
-    if (!current || mtimeMs > current.mtimeMs) newestByName.set(cleanName, { src, mtimeMs });
   }
 
-  const missing = [...expectedAssets].filter((name) => !newestByName.has(name));
+  const missing = [...expectedAssets].filter((name) => !available.has(name));
   if (missing.length > 0) {
     throw new Error(`Missing expected asset(s) for ${TAG}: ${missing.join(", ")}`);
   }
 
-  const selected = [...newestByName.entries()].sort(([a], [b]) => a.localeCompare(b));
+  // Keep every canonical primary asset; clear only stale staging byproducts for this platform.
+  clearReleaseStaging(new Set(expectedAssets), expectedAssets);
 
-  // Identify sources that live in release/ so clearReleaseStaging preserves them.
-  const preserveNames = new Set();
-  for (const [, { src }] of selected) {
-    if (path.resolve(path.dirname(src)) === path.resolve(releaseDir)) {
-      preserveNames.add(path.basename(src));
-    }
-  }
-
-  clearReleaseStaging(preserveNames, expectedAssets);
-
-  const collected = [];
-  for (const [cleanName, { src }] of selected) {
-    const originalName = path.basename(src);
-    const dest = path.join(releaseDir, cleanName);
-    if (path.resolve(src) !== path.resolve(dest)) {
-      fs.copyFileSync(src, dest);
-      // Remove the old name if it was in release/ and got renamed
-      if (preserveNames.has(originalName)) {
-        fs.rmSync(src, { force: true });
-      }
-    }
-    if (cleanName !== originalName) {
-      console.log(`  + ${originalName} → ${cleanName}`);
-    } else {
-      console.log(`  + ${originalName}`);
-    }
-    collected.push(dest);
-  }
-  return collected;
+  return [...expectedAssets].sort().map((name) => {
+    const filePath = path.join(releaseDir, name);
+    console.log(`  + ${name}`);
+    return filePath;
+  });
 }
 
 // ── Checksums ────────────────────────────────────────────────
