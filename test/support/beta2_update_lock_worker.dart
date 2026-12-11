@@ -31,15 +31,13 @@ Future<void> main(List<String> args) async {
 
   final lease = await WindowsUpdateLease.tryAcquire(directory: directory);
   if (lease == null) {
-    readyFile.parent.createSync(recursive: true);
-    readyFile.writeAsStringSync('busy', flush: true);
+    _publishStatus(readyFile, 'busy');
     exitCode = 17;
     return;
   }
 
   try {
-    readyFile.parent.createSync(recursive: true);
-    readyFile.writeAsStringSync('ready $pid', flush: true);
+    _publishStatus(readyFile, 'ready $pid');
 
     final deadline = DateTime.now().add(const Duration(seconds: 30));
     while (!releaseFile.existsSync() && DateTime.now().isBefore(deadline)) {
@@ -48,4 +46,16 @@ Future<void> main(List<String> args) async {
   } finally {
     await lease.release();
   }
+}
+
+// Publishes a status atomically: the consumer polls for the requested ready
+// path, so that path must never exist with partial contents.
+void _publishStatus(File readyFile, String status) {
+  readyFile.parent.createSync(recursive: true);
+  final temp = File(
+    '${readyFile.path}.$pid.'
+    '${DateTime.now().microsecondsSinceEpoch}.tmp',
+  );
+  temp.writeAsStringSync(status, flush: true);
+  temp.renameSync(readyFile.path);
 }
