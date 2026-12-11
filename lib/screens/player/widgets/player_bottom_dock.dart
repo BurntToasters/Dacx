@@ -6,6 +6,7 @@ import '../../../playback/playlist_advance_policy.dart';
 import '../../../playback/player_ui_policies.dart';
 import '../../../playback/sleep_timer_controller.dart';
 import '../../../services/advanced_playback_controller.dart';
+import '../../../services/player_shortcuts_service.dart';
 import '../../../services/playlist_service.dart';
 import '../../../services/seek_preview_service.dart';
 import '../../../services/settings_service.dart';
@@ -211,6 +212,14 @@ class PlayerBottomDock extends StatelessWidget {
                 onToggleQueue: onToggleQueue,
                 onToggleMute: onToggleMute,
                 onCycleSpeed: onCycleSpeed,
+                reopenLastShortcut: PlayerShortcutsService.displayHint(
+                  settings,
+                  PlayerShortcutAction.reopenLast,
+                ),
+                openUrlShortcut: PlayerShortcutsService.displayHint(
+                  settings,
+                  PlayerShortcutAction.openUrl,
+                ),
               ),
             ],
           ),

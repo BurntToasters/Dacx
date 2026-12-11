@@ -142,7 +142,9 @@ class UpdateService {
           final value = (result.stdout as String).trim();
           if (value.isNotEmpty) return value;
         }
-      } catch (_) {}
+      } catch (_) {
+        // PlistBuddy is an optional tool; fall back to parsing the plist.
+      }
     }
     try {
       return parseBundleInfoString(

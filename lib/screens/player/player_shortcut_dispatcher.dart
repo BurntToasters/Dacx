@@ -57,6 +57,7 @@ class PlayerShortcutDispatcher {
   }
 
   bool _onGlobalKey(KeyEvent event) {
+    if (PlayerShortcutsService.captureInProgress) return false;
     if (!isActive()) return false;
     if (_focusInPath()) return false;
     final primary = FocusManager.instance.primaryFocus;
@@ -71,7 +72,11 @@ class PlayerShortcutDispatcher {
       focusNode.requestFocus();
     }
     if (refocusNativeWindow) {
-      unawaited(windowManager.focus().catchError((_) {}));
+      unawaited(
+        windowManager.focus().catchError((_) {
+          // Refocus is best effort; the key press is already handled.
+        }),
+      );
     }
   }
 
@@ -129,6 +134,7 @@ class PlayerShortcutDispatcher {
         isMetaPressed: metaPressed,
         isControlPressed: controlPressed,
         isShiftPressed: shiftPressed,
+        isAltPressed: altPressed,
         customBindings: custom.isEmpty ? null : custom,
       );
     }

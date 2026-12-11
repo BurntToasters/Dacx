@@ -44,6 +44,9 @@ Future<void> triggerUpdateAction({
   required UpdateService updateService,
   required String channelName,
   DebugLogService? debugLog,
+  @visibleForTesting SelfUpdateService Function()? updateServiceFactory,
+  @visibleForTesting bool? selfUpdateSupported,
+  @visibleForTesting Future<void> Function()? updateExit,
 }) async {
   if (!formatReleaseNotes(info.notes, version: info.version).isEmpty) {
     final proceed = await showUpdateAvailableDialog(
@@ -53,33 +56,38 @@ Future<void> triggerUpdateAction({
     );
     if (!proceed || !context.mounted) return;
   }
-  if (!SelfUpdateService.isSupported()) {
+  final supported = selfUpdateSupported ?? SelfUpdateService.isSupported();
+  if (!supported) {
     await updateService.openReleasePage(info.url);
     return;
   }
   if (!context.mounted) return;
-  await UpdatePendingMarker.write(
-    targetVersion: info.version,
-    channel: channelName,
-  );
-  if (!context.mounted) {
-    UpdatePendingMarker.readAndClear();
-    return;
-  }
+  final serviceFactory =
+      updateServiceFactory ?? () => SelfUpdateService(debugLog: debugLog);
   final result = await showDialog<SelfUpdateResult>(
     context: context,
     barrierDismissible: false,
     builder: (_) => UpdateProgressDialog(
       info: info,
-      service: SelfUpdateService(debugLog: debugLog),
+      service: serviceFactory(),
       onManualDownload: () => updateService.openReleasePage(info.url),
     ),
   );
   if (result?.outcome == SelfUpdateOutcome.spawned) {
+    // Only the attempt that actually spawned writes the marker. A rejected
+    // concurrent request must never overwrite or clear the active marker.
+    await UpdatePendingMarker.write(
+      targetVersion: info.version,
+      channel: channelName,
+    );
+    final updateExitOverride = updateExit;
+    if (updateExitOverride != null) {
+      await updateExitOverride();
+      return;
+    }
     await AppExitHooks.runAll();
     exit(0);
   }
-  UpdatePendingMarker.readAndClear();
   if (result?.outcome == SelfUpdateOutcome.cancelled && context.mounted) {
     showAppSnackBar(
       context,
@@ -103,6 +111,12 @@ class UpdateProgressDialog extends StatefulWidget {
     this.cancelSupported,
   });
 
+  /// Tracks update dialogs that must not be covered by an unrelated Settings
+  /// route. Settings entry is ignored while any is mounted.
+  static int _blockingModalCount = 0;
+
+  static bool get hasActiveBlockingModal => _blockingModalCount > 0;
+
   final UpdateInfo info;
   final SelfUpdateService service;
   final VoidCallback onManualDownload;
@@ -118,11 +132,45 @@ class _UpdateProgressDialogState extends State<UpdateProgressDialog> {
   bool _started = false;
   bool _cancelling = false;
   bool _cancelLocked = false;
+  bool _completed = false;
+  ModalRoute<Object?>? _route;
 
   @override
   void initState() {
     super.initState();
+    UpdateProgressDialog._blockingModalCount++;
     WidgetsBinding.instance.addPostFrameCallback((_) => _start());
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route ??= ModalRoute.of<Object?>(context);
+  }
+
+  @override
+  void dispose() {
+    if (UpdateProgressDialog._blockingModalCount > 0) {
+      UpdateProgressDialog._blockingModalCount--;
+    }
+    super.dispose();
+  }
+
+  /// Completes this dialog's own route exactly once. When another route is
+  /// above it (for example Settings opened from global Ctrl+,), popping the
+  /// top route would discard the update result. Remove the exact dialog route
+  /// instead so the covering route and the result are both preserved.
+  void _complete(SelfUpdateResult result) {
+    if (_completed) return;
+    _completed = true;
+    final route = _route;
+    final navigator = route?.navigator;
+    if (route == null || navigator == null || !route.isActive) return;
+    if (route.isCurrent) {
+      navigator.pop(result);
+      return;
+    }
+    navigator.removeRoute<Object?>(route, result);
   }
 
   Future<void> _start() async {
@@ -138,7 +186,7 @@ class _UpdateProgressDialogState extends State<UpdateProgressDialog> {
     if (!mounted) return;
     if (result.outcome == SelfUpdateOutcome.spawned ||
         result.outcome == SelfUpdateOutcome.cancelled) {
-      Navigator.of(context).pop(result);
+      _complete(result);
       return;
     }
     setState(() => _result = result);
@@ -176,6 +224,7 @@ class _UpdateProgressDialogState extends State<UpdateProgressDialog> {
       SelfUpdateOutcome.teamIdMismatch => l10n.updateOutcomeTeamIdMismatch,
       SelfUpdateOutcome.gatekeeperRejected =>
         l10n.updateOutcomeGatekeeperRejected,
+      SelfUpdateOutcome.notInApplications => l10n.updateErrorNotInApplications,
       SelfUpdateOutcome.spawnFailed => l10n.updateOutcomeSpawnFailed,
       SelfUpdateOutcome.spawned => l10n.updateOutcomeStarted,
       SelfUpdateOutcome.cancelled => l10n.updateOutcomeCancelled,
@@ -262,12 +311,12 @@ class _UpdateProgressDialogState extends State<UpdateProgressDialog> {
         TextButton(
           onPressed: () {
             widget.onManualDownload();
-            Navigator.of(context).pop(result);
+            _complete(result);
           },
           child: Text(l10n.updateDialogDownloadManually),
         ),
         TextButton(
-          onPressed: () => Navigator.of(context).pop(result),
+          onPressed: () => _complete(result),
           child: Text(l10n.actionClose),
         ),
       ],

@@ -770,7 +770,8 @@ test('draft verifier hashes downloaded remote bytes when digest is absent', () =
 // enough to push them past the 104-byte Unix socket limit, and the agent then
 // fails to start ("IPC connect call failed"). Keep the home short on POSIX.
 function shortGpgHome() {
-  const root = process.platform === 'win32' ? os.tmpdir() : '/tmp';
+  const root = process.env.DACX_TEST_GPG_HOME_ROOT ||
+    (process.platform === 'win32' ? os.tmpdir() : '/tmp');
   const home = fs.mkdtempSync(path.join(root, 'dxg-'));
   fs.chmodSync(home, 0o700);
   return home;

@@ -32,6 +32,7 @@ constexpr const char kOpenFileMethodChannel[] =
 constexpr const char kOpenFileEventChannel[] =
     "run.rosie.dacx/open_file/events";
 constexpr const char kNewInstanceFlag[] = "--new-instance";
+constexpr const wchar_t kFlutterWindowClass[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
 constexpr DWORD kPipeBufferSize = 1024 * 1024;
 constexpr DWORD kClientReadTimeoutMs = 5000;
 constexpr DWORD kPipeWaitMs = 1000;
@@ -217,6 +218,55 @@ void HandlePipeClient(HANDLE pipe) {
   }
 }
 
+struct PrimaryWindowSearch {
+  DWORD pid = 0;
+  HWND found = nullptr;
+};
+
+// Matches the unowned top-level Flutter window of the process in |lparam|.
+// Hidden windows match too: a tray-hidden primary is restored by the caller.
+BOOL CALLBACK FindPrimaryWindowProc(HWND hwnd, LPARAM lparam) {
+  auto* search = reinterpret_cast<PrimaryWindowSearch*>(lparam);
+  DWORD owner_pid = 0;
+  ::GetWindowThreadProcessId(hwnd, &owner_pid);
+  if (owner_pid != search->pid || ::GetWindow(hwnd, GW_OWNER) != nullptr) {
+    return TRUE;
+  }
+  wchar_t class_name[256] = {};
+  if (::GetClassNameW(hwnd, class_name, 256) == 0) return TRUE;
+  if (std::wstring(class_name) != kFlutterWindowClass) return TRUE;
+  search->found = hwnd;
+  return FALSE;
+}
+
+HWND FindPrimaryWindow(DWORD pid) {
+  PrimaryWindowSearch search;
+  search.pid = pid;
+  ::EnumWindows(FindPrimaryWindowProc, reinterpret_cast<LPARAM>(&search));
+  return search.found;
+}
+
+// Restores |hwnd| and brings it to the front. The caller must have granted
+// its process the foreground right with AllowSetForegroundWindow.
+void RestoreAndForeground(HWND hwnd) {
+  const DWORD tid = ::GetWindowThreadProcessId(hwnd, nullptr);
+  if (::IsIconic(hwnd)) {
+    ::ShowWindow(hwnd, SW_RESTORE);
+  } else {
+    ::ShowWindow(hwnd, SW_SHOW);
+  }
+  HWND fg = ::GetForegroundWindow();
+  const DWORD fgTid = ::GetWindowThreadProcessId(fg, nullptr);
+  if (fgTid != 0 && tid != 0 && fgTid != tid) {
+    ::AttachThreadInput(fgTid, tid, TRUE);
+  }
+  ::BringWindowToTop(hwnd);
+  ::SetForegroundWindow(hwnd);
+  if (fgTid != 0 && tid != 0 && fgTid != tid) {
+    ::AttachThreadInput(fgTid, tid, FALSE);
+  }
+}
+
 void PipeServerLoop() {
   const std::wstring& name = PipeName();
   for (;;) {
@@ -331,32 +381,6 @@ bool ConsumeNewInstanceFlag(std::vector<std::string>& args) {
 bool ForwardToRunningInstance(const std::vector<std::string>& file_paths) {
   if (file_paths.empty()) return false;
 
-  // The secondary process still owns the foreground lock. Vouch for the
-  // primary (and restore it here) so ActivatePrimaryWindow is not denied.
-  HWND hwnd = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"Dacx");
-  if (hwnd != nullptr) {
-    DWORD pid = 0;
-    const DWORD tid = ::GetWindowThreadProcessId(hwnd, &pid);
-    if (pid != 0) {
-      ::AllowSetForegroundWindow(pid);
-    }
-    if (::IsIconic(hwnd)) {
-      ::ShowWindow(hwnd, SW_RESTORE);
-    } else {
-      ::ShowWindow(hwnd, SW_SHOW);
-    }
-    HWND fg = ::GetForegroundWindow();
-    const DWORD fgTid = ::GetWindowThreadProcessId(fg, nullptr);
-    if (fgTid != 0 && tid != 0 && fgTid != tid) {
-      ::AttachThreadInput(fgTid, tid, TRUE);
-    }
-    ::BringWindowToTop(hwnd);
-    ::SetForegroundWindow(hwnd);
-    if (fgTid != 0 && tid != 0 && fgTid != tid) {
-      ::AttachThreadInput(fgTid, tid, FALSE);
-    }
-  }
-
   std::string payload;
   for (const auto& path : file_paths) {
     if (path.empty()) continue;
@@ -372,6 +396,15 @@ bool ForwardToRunningInstance(const std::vector<std::string>& file_paths) {
   HANDLE pipe = CreateFileW(name.c_str(), GENERIC_WRITE, 0, nullptr,
                             OPEN_EXISTING, 0, nullptr);
   if (pipe == INVALID_HANDLE_VALUE) return false;
+
+  // The secondary process still owns the foreground lock. Vouch for the
+  // pipe's server process and restore its window, found by pid, not by title.
+  ULONG pid = 0;
+  if (::GetNamedPipeServerProcessId(pipe, &pid) && pid != 0) {
+    ::AllowSetForegroundWindow(pid);
+    const HWND hwnd = FindPrimaryWindow(pid);
+    if (hwnd != nullptr) RestoreAndForeground(hwnd);
+  }
 
   uint32_t length = static_cast<uint32_t>(payload.size());
   DWORD written = 0;

@@ -5,15 +5,25 @@ import 'package:path/path.dart' as p;
 
 import '../models/playable_source.dart';
 import 'player_path_utils.dart';
+import 'playlist_sniff.dart';
 
-/// Local playlist file helpers (`.m3u` / `.pls`). HLS `.m3u8` stays a media
-/// source for mpv; not expanded here.
+/// Local playlist file helpers (`.m3u` / `.pls`, plus `.m3u8` whose content is
+/// a plain playlist). HLS `.m3u8` stays a media source for mpv; not expanded.
 abstract final class M3uPlaylist {
   static const extensions = {'m3u', 'pls'};
 
   static bool isPlaylistPath(String path) {
     final ext = p.extension(path).toLowerCase().replaceFirst('.', '');
     return extensions.contains(ext);
+  }
+
+  /// True when [path] should be parsed as a queue: `.m3u`, `.pls`, or a
+  /// `.m3u8` whose head is a plain playlist rather than HLS.
+  static Future<bool> isImportablePlaylist(String path) async {
+    if (isPlaylistPath(path)) return true;
+    final ext = p.extension(path).toLowerCase().replaceFirst('.', '');
+    if (ext != 'm3u8') return false;
+    return await PlaylistSniff.probeFile(path) == PlaylistKind.plain;
   }
 
   /// Parses playlist [content]. Relative file entries resolve against [baseDir]
@@ -79,15 +89,25 @@ abstract final class M3uPlaylist {
   static String encode(List<PlayableSource> sources) {
     final buf = StringBuffer('\uFEFF#EXTM3U\n');
     for (final source in sources) {
+      if (!_encodable(source)) continue;
       final value = source.value.trim();
-      if (value.isEmpty) continue;
-      if (source.isUrl && !PlayableSource.isSupportedUrl(value)) continue;
-      if (source.isFile && PlayerPathUtils.isUnsafeOpenPath(value)) continue;
       final title = source.title;
       if (title != null) buf.writeln('#EXTINF:-1,$title');
       buf.writeln(value);
     }
     return buf.toString();
+  }
+
+  /// Items [encode] leaves out: empty, unsupported URLs and unsafe file paths.
+  static int omittedCount(Iterable<PlayableSource> sources) =>
+      sources.where((source) => !_encodable(source)).length;
+
+  static bool _encodable(PlayableSource source) {
+    final value = source.value.trim();
+    if (value.isEmpty) return false;
+    if (source.isUrl && !PlayableSource.isSupportedUrl(value)) return false;
+    if (source.isFile && PlayerPathUtils.isUnsafeOpenPath(value)) return false;
+    return true;
   }
 
   static Future<void> writeFile(
@@ -176,6 +196,11 @@ abstract final class M3uPlaylist {
   }) {
     final trimmed = entry.trim();
     if (trimmed.isEmpty) return null;
+    // Protocol URIs are checked before joining: a relative `lavfi://` entry
+    // would otherwise become a local path and slip past the unsafe-path check.
+    if (trimmed.contains('://') && PlayerPathUtils.isUnsafeOpenPath(trimmed)) {
+      return null;
+    }
     final uri = Uri.tryParse(trimmed);
     if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
       if (!PlayableSource.isSupportedUrl(trimmed)) {

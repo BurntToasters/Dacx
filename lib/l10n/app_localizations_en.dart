@@ -191,8 +191,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Flatpak can only open files from Music, Videos, Downloads, and Pictures unless you use the file picker.';
 
   @override
-  String get settingsAllowMultipleWindowsSubtitle =>
-      'When off (default), opening a file from your OS reuses the running Dacx window. Press Ctrl/Cmd+N to open an extra window on demand.';
+  String settingsAllowMultipleWindowsSubtitleWithShortcut(String shortcut) {
+    return 'When off (default), opening a file from your OS reuses the running Dacx window. Press $shortcut to open an extra window on demand.';
+  }
+
+  @override
+  String get settingsAllowMultipleWindowsSubtitleNoShortcut =>
+      'When off (default), opening a file from your OS reuses the running Dacx window. Set the New window shortcut under Keyboard shortcuts to open an extra window on demand.';
 
   @override
   String get settingsSectionPlayback => 'Playback';
@@ -354,6 +359,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsKeyboardShortcuts => 'Keyboard shortcuts';
 
   @override
+  String get settingsKeyboardShortcutsSubtitle =>
+      'View and change shortcuts. In the player, press F1 or ? to open this list.';
+
+  @override
   String get settingsHelp => 'Help';
 
   @override
@@ -373,7 +382,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get snackSettingsReset => 'Settings reset to defaults.';
 
   @override
+  String get snackSettingsResetFailed =>
+      'Could not reset settings. Please try again.';
+
+  @override
   String get settingsOpenSourceLicenses => 'Open source licenses';
+
+  @override
+  String get aboutLegalese => 'Made With ❤️ By: BurntToasters/Rosie.run';
 
   @override
   String get settingsAboutDacx => 'About Dacx';
@@ -522,8 +538,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Use Open File or Open Folder; drag-and-drop only works for Music, Videos, Downloads, and Pictures';
 
   @override
-  String get emptyStateTipReopenLast =>
-      'Tip: Reopen Last (Ctrl/Cmd+R) reopens your previous file; with Resume on, it continues near where you left off';
+  String emptyStateTipReopenLastWithShortcut(String shortcut) {
+    return 'Tip: Reopen Last ($shortcut) reopens your previous file; with Resume on, it continues near where you left off';
+  }
+
+  @override
+  String get emptyStateTipReopenLastNoShortcut =>
+      'Tip: Reopen Last reopens your previous file; with Resume on, it continues near where you left off';
 
   @override
   String get actionDismissTip => 'Got it';
@@ -536,6 +557,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get keyCaptureWaiting => 'Waiting…';
+
+  @override
+  String get keyCaptureReserved => 'That key is reserved. Press another key.';
 
   @override
   String get buttonOpenFile => 'Open File';
@@ -563,7 +587,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get snackPlaylistExportSaved => 'Playlist saved';
 
   @override
+  String snackPlaylistExportSavedSkipped(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Playlist saved. $count network items were left out.',
+      one: 'Playlist saved. 1 network item was left out.',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get snackPlaylistExportFailed => 'Could not save playlist';
+
+  @override
+  String get snackScanningFolder => 'Scanning folder…';
 
   @override
   String get linuxUpdateGuidanceFlatpak =>
@@ -637,6 +675,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get dialogMacInstallLocationMessage =>
       'Dacx is meant to run from /Applications/Dacx.app. Move it to the Applications folder for the best update experience.';
+
+  @override
+  String get updateErrorNotInApplications =>
+      'Dacx must be in the Applications folder to update itself. Move it there, or download the update manually.';
 
   @override
   String get mediaInfoSource => 'Source';
@@ -763,7 +805,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get menuShuffleQueue => 'Shuffle queue';
 
   @override
-  String get menuMiniPlayer => 'Mini-player (always on top)';
+  String get menuMiniPlayer => 'Mini-player';
 
   @override
   String osdAudioTrack(String label) {
@@ -897,7 +939,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get labelAudioPlayback => 'Audio playback';
 
   @override
-  String get tooltipReopenLast => 'Reopen last file (Ctrl/Cmd+R)';
+  String get tooltipReopenLast => 'Reopen last file';
 
   @override
   String get tooltipStop => 'Stop';
@@ -918,7 +960,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get tooltipOpenFolder => 'Open folder';
 
   @override
-  String get tooltipOpenUrl => 'Open URL (Ctrl/Cmd+U)';
+  String get tooltipOpenUrl => 'Open URL';
+
+  @override
+  String tooltipWithShortcut(String label, String shortcut) {
+    return '$label ($shortcut)';
+  }
 
   @override
   String get tooltipRecentFiles => 'Recent files';
@@ -1256,9 +1303,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get keybindsNone => '(none)';
 
   @override
-  String get dismissBarrierLabel => 'Dismiss';
-
-  @override
   String chapterFallbackLabel(int index) {
     return 'Chapter $index';
   }
@@ -1490,6 +1534,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String eqBandValue(String gain) {
     return '$gain dB';
+  }
+
+  @override
+  String eqGainDb(String value) {
+    return '$value dB';
   }
 
   @override

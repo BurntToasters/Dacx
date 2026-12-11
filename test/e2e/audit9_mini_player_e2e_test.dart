@@ -459,7 +459,7 @@ void main() {
       await _settle(tester);
       await _toggleMini(tester);
       expect(find.byKey(_audioIconKey), findsOneWidget);
-      expect(_textOf(tester, _titleKey), 'plain.flac');
+      expect(_textOf(tester, _titleKey), 'plain');
       expect(find.byKey(_artistKey), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
 

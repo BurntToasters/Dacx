@@ -49,7 +49,9 @@ class ScreenshotSaver {
     final legacy = p.join(pictures, 'DACX');
     try {
       if (Directory(legacy).existsSync()) return legacy;
-    } catch (_) {}
+    } catch (_) {
+      // An unreadable legacy folder counts as absent.
+    }
     return p.join(pictures, 'Dacx');
   }
 

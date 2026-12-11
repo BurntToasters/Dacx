@@ -687,6 +687,7 @@ if (require.main === module) {
 
 module.exports = {
   PRIMARY_ASSETS,
+  PLATFORM_PROOF_ASSETS,
   CHECKSUM_ASSETS,
   verifyAssetSet,
   verifyChecksums,

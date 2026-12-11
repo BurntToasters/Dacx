@@ -103,14 +103,14 @@ void main() {
   ) async {
     final track = _touch('track.mp3');
     await _pump(tester, pending: PlayableSource.file(track));
-    expect(_titles().last, 'track.mp3$_suffix');
+    expect(_titles().last, 'track$_suffix');
     report.pass('M9.1');
   });
 
   testWidgets('M9.2 stop resets the window title to Dacx', (tester) async {
     final track = _touch('stop_me.mp3');
     await _pump(tester, pending: PlayableSource.file(track));
-    expect(_titles().last, 'stop_me.mp3$_suffix');
+    expect(_titles().last, 'stop_me$_suffix');
     await _pressShiftS(tester);
     expect(_titles().last, _appName);
     report.pass('M9.2');
@@ -127,7 +127,7 @@ void main() {
       playlist: [PlayableSource.file(good), PlayableSource.file(bad)],
     );
     player.failOpenPaths([bad]);
-    expect(_titles().last, 'good.mp3$_suffix');
+    expect(_titles().last, 'good$_suffix');
     await _openQueueAndPlay(tester, 'bad.mp3');
     expect(player.openAttemptPaths, contains(bad));
     expect(_titles().last, _appName);
@@ -200,7 +200,7 @@ void main() {
   ) async {
     final track = _touch('late.mp3');
     final player = await _pump(tester, pending: PlayableSource.file(track));
-    expect(_titles().last, 'late.mp3$_suffix');
+    expect(_titles().last, 'late$_suffix');
     await player.setProperty('metadata/by-key/title', 'Later Title');
     player.emitDuration(const Duration(minutes: 3));
     await _settle(tester, steps: 12);

@@ -7,6 +7,31 @@ abstract final class CliArgsPolicy {
   static final _schemeUrl = RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*://');
   static final _driveLetterPath = RegExp(r'^[a-zA-Z]:[\\/]');
 
+  /// Returns every textually valid argument in the order given, capped at
+  /// [maxItems], without touching the filesystem.
+  ///
+  /// Uses the same rules as [parse] but leaves existence checks to the
+  /// asynchronous source-load pipeline, which probes off the UI isolate.
+  /// Startup can therefore show its shell before a stale mount answers a stat.
+  static List<String> sanitize(
+    List<String> args, {
+    required bool isWindows,
+    required String newInstanceFlag,
+    int? maxItems,
+  }) {
+    final result = <String>[];
+    for (final raw in args) {
+      if (maxItems != null && result.length >= maxItems) break;
+      final value = _sanitizeArgument(
+        raw,
+        isWindows: isWindows,
+        newInstanceFlag: newInstanceFlag,
+      );
+      if (value != null) result.add(value);
+    }
+    return result;
+  }
+
   /// Returns every valid argument in the order given, capped at [maxItems].
   ///
   /// Blank arguments, options (leading `-`) and [newInstanceFlag] are skipped.
@@ -23,21 +48,24 @@ abstract final class CliArgsPolicy {
     final result = <String>[];
     for (final raw in args) {
       if (maxItems != null && result.length >= maxItems) break;
-      final value = _accept(
+      final value = _sanitizeArgument(
         raw,
         isWindows: isWindows,
-        fileExists: fileExists,
         newInstanceFlag: newInstanceFlag,
       );
-      if (value != null) result.add(value);
+      if (value == null) continue;
+      if (PlayableSource.isSupportedUrl(value) || fileExists(value)) {
+        result.add(value);
+      }
     }
     return result;
   }
 
-  static String? _accept(
+  /// Textual acceptance only. Unsafe paths are refused before any caller can
+  /// stat them; returns null when [raw] must not reach playback or the disk.
+  static String? _sanitizeArgument(
     String raw, {
     required bool isWindows,
-    required bool Function(String path) fileExists,
     required String newInstanceFlag,
   }) {
     final trimmed = raw.trim();
@@ -64,7 +92,7 @@ abstract final class CliArgsPolicy {
     if (isWindows && value.contains(':') && !_driveLetterPath.hasMatch(value)) {
       return null;
     }
-    return fileExists(value) ? value : null;
+    return value;
   }
 
   static String _stripQuotes(String value) {

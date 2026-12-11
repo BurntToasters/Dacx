@@ -150,8 +150,9 @@ void main() {
       await store.save({
         '/m/a.mp3': const ResumeEntry(positionMs: 40000, lastAccessMs: 1),
       });
-      expect(dir.listSync().map((e) => p.basename(e.path)), [
+      expect(dir.listSync().map((e) => p.basename(e.path)).toList()..sort(), [
         'resume_positions.json',
+        'resume_positions.json.lock',
       ]);
     });
 
@@ -171,8 +172,9 @@ void main() {
           resumeStore: FileResumePositionStore(path()),
         );
         expect(settings.resumePositionFor('/m/old.mp3'), 61000);
-        expect(prefs.containsKey('resume_positions_v2'), isFalse);
+        expect(prefs.getString('resume_positions_v2'), isNotNull);
         await settings.flushResumePositions();
+        expect(prefs.containsKey('resume_positions_v2'), isFalse);
         expect(FileResumePositionStore(path()).load().keys, ['/m/old.mp3']);
         settings.dispose();
       },

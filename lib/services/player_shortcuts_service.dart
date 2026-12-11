@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 
 import '../l10n/app_localizations.dart';
+import 'settings_service.dart';
 
 enum PlayerShortcutAction {
   openFile,
@@ -169,6 +172,28 @@ String shortcutActionLabel(PlayerShortcutAction a, {AppLocalizations? l10n}) {
 }
 
 class PlayerShortcutsService {
+  /// True while the key-capture dialog is open. Global shortcuts stay off so
+  /// a chord being recorded (for example Ctrl+,) does not also run its action.
+  static bool captureInProgress = false;
+
+  /// Display text for the first binding of [action] (custom, else default),
+  /// or null when it has none. Used for tooltips and menu hints.
+  static String? displayHint(
+    SettingsService settings,
+    PlayerShortcutAction action, {
+    bool? useMacSymbols,
+  }) {
+    final bound =
+        settings.keybinds[action.name] ??
+        defaultKeybinds[action] ??
+        const <String>[];
+    if (bound.isEmpty) return null;
+    return formatAcceleratorForDisplay(
+      normalizeAccelerator(bound.first),
+      useMacSymbols: useMacSymbols ?? Platform.isMacOS,
+    );
+  }
+
   static bool isAdvancedAction(PlayerShortcutAction action) {
     return switch (action) {
       PlayerShortcutAction.cycleAdvancedLoop ||
@@ -235,6 +260,7 @@ class PlayerShortcutsService {
         isMetaPressed: isMetaPressed,
         isControlPressed: isControlPressed,
         isShiftPressed: isShiftPressed,
+        isAltPressed: isAltPressed,
       ),
       customBindings,
     );
@@ -301,7 +327,10 @@ class PlayerShortcutsService {
     required bool isMetaPressed,
     required bool isControlPressed,
     required bool isShiftPressed,
+    required bool isAltPressed,
   }) {
+    // Alt is reserved for custom bindings; built-in keys do not answer to it.
+    if (isAltPressed) return null;
     final key = event.logicalKey;
     final primaryModifierPressed = isMetaPressed || isControlPressed;
 
@@ -467,6 +496,7 @@ class PlayerShortcutsService {
     required bool isMetaPressed,
     required bool isControlPressed,
     required bool isShiftPressed,
+    bool isAltPressed = false,
     Map<String, List<String>>? customBindings,
   }) {
     if (event is! KeyDownEvent) return null;
@@ -475,6 +505,7 @@ class PlayerShortcutsService {
         key: event.logicalKey,
         primary: isMetaPressed || isControlPressed,
         isShiftPressed: isShiftPressed,
+        isAltPressed: isAltPressed,
       ),
       customBindings,
     );
@@ -484,7 +515,9 @@ class PlayerShortcutsService {
     required LogicalKeyboardKey key,
     required bool primary,
     required bool isShiftPressed,
+    required bool isAltPressed,
   }) {
+    if (isAltPressed) return null;
     if (primary && key == LogicalKeyboardKey.keyB) {
       return PlayerShortcutAction.addPlaybackMarker;
     }

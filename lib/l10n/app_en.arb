@@ -73,7 +73,15 @@
   "mediaInfoTitle": "Title",
   "audioPlaybackLabel": "Audio playback",
   "flatpakSandboxHint": "Flatpak can only open files from Music, Videos, Downloads, and Pictures unless you use the file picker.",
-  "settingsAllowMultipleWindowsSubtitle": "When off (default), opening a file from your OS reuses the running Dacx window. Press Ctrl/Cmd+N to open an extra window on demand.",
+  "settingsAllowMultipleWindowsSubtitleWithShortcut": "When off (default), opening a file from your OS reuses the running Dacx window. Press {shortcut} to open an extra window on demand.",
+  "@settingsAllowMultipleWindowsSubtitleWithShortcut": {
+    "description": "Subtitle under the Allow multiple windows switch, with the new-window shortcut filled in from the active binding.",
+    "placeholders": { "shortcut": { "type": "String", "example": "Ctrl+N" } }
+  },
+  "settingsAllowMultipleWindowsSubtitleNoShortcut": "When off (default), opening a file from your OS reuses the running Dacx window. Set the New window shortcut under Keyboard shortcuts to open an extra window on demand.",
+  "@settingsAllowMultipleWindowsSubtitleNoShortcut": {
+    "description": "Subtitle under the Allow multiple windows switch when the new-window action has no binding, so no shortcut is named."
+  },
   "settingsSectionPlayback": "Playback",
   "settingsSectionAppearance": "Appearance",
   "settingsSectionGeneral": "General",
@@ -130,13 +138,18 @@
   "snackUpdateLatestBeta": "You are on the latest beta.",
   "snackUpdateNetworkError": "Could not reach the update server. Check your connection.",
   "settingsKeyboardShortcuts": "Keyboard shortcuts",
+  "settingsKeyboardShortcutsSubtitle": "View and change shortcuts. In the player, press F1 or ? to open this list.",
+  "@settingsKeyboardShortcutsSubtitle": { "description": "Subtitle under the Keyboard shortcuts row in Settings." },
   "settingsHelp": "Help",
   "settingsSupportProject": "Support this project",
   "settingsResetDefaults": "Reset to defaults",
   "settingsResetTitle": "Reset Settings",
   "settingsResetConfirm": "This will reset all settings to their default values. Continue?",
   "snackSettingsReset": "Settings reset to defaults.",
+  "snackSettingsResetFailed": "Could not reset settings. Please try again.",
   "settingsOpenSourceLicenses": "Open source licenses",
+  "aboutLegalese": "Made With ❤️ By: BurntToasters/Rosie.run",
+  "@aboutLegalese": { "description": "Legal line shown in the About dialog under the app version." },
   "settingsAboutDacx": "About Dacx",
   "settingsAboutVersion": "Version {version} • GPLv3",
   "@settingsAboutVersion": {
@@ -216,11 +229,21 @@
 
   "emptyStateMessage": "Drop a file here or click Open",
   "emptyStateFlatpakMessage": "Use Open File or Open Folder; drag-and-drop only works for Music, Videos, Downloads, and Pictures",
-  "emptyStateTipReopenLast": "Tip: Reopen Last (Ctrl/Cmd+R) reopens your previous file; with Resume on, it continues near where you left off",
+  "emptyStateTipReopenLastWithShortcut": "Tip: Reopen Last ({shortcut}) reopens your previous file; with Resume on, it continues near where you left off",
+  "@emptyStateTipReopenLastWithShortcut": {
+    "description": "Empty-state tip about Reopen Last, with the active reopen shortcut filled in.",
+    "placeholders": { "shortcut": { "type": "String", "example": "Ctrl+R" } }
+  },
+  "emptyStateTipReopenLastNoShortcut": "Tip: Reopen Last reopens your previous file; with Resume on, it continues near where you left off",
+  "@emptyStateTipReopenLastNoShortcut": {
+    "description": "Empty-state tip about Reopen Last shown when the action has no binding, so no shortcut is named."
+  },
   "actionDismissTip": "Got it",
   "emptyStateRecentTitle": "Recent",
   "dropOverlayHint": "Drop media files to play or enqueue",
   "keyCaptureWaiting": "Waiting…",
+  "keyCaptureReserved": "That key is reserved. Press another key.",
+  "@keyCaptureReserved": { "description": "Shown in the shortcut capture dialog when the pressed key cannot be bound." },
   "buttonOpenFile": "Open File",
   "buttonOpenFolder": "Open Folder",
   "buttonOpenPlaylist": "Open Playlist",
@@ -229,7 +252,13 @@
   "snackPlaylistEmptyOrInvalid": "Playlist is empty or could not be read",
   "snackPlaylistImportFailed": "Could not import playlist",
   "snackPlaylistExportSaved": "Playlist saved",
+  "snackPlaylistExportSavedSkipped": "{count, plural, one{Playlist saved. 1 network item was left out.} other{Playlist saved. {count} network items were left out.}}",
+  "@snackPlaylistExportSavedSkipped": {
+    "description": "Shown after a playlist is saved when network items were left out of the file.",
+    "placeholders": { "count": { "type": "int", "example": "2" } }
+  },
   "snackPlaylistExportFailed": "Could not save playlist",
+  "snackScanningFolder": "Scanning folder…",
   "linuxUpdateGuidanceFlatpak": "Install the new .flatpak from the release page (flatpak install --user …), or remove and reinstall the sideloaded package. Not published on Flathub.",
   "linuxUpdateGuidanceAppImage": "Recommended: manage this AppImage with AppManager (github.com/kem-a/AppManager) for desktop install + updates. Or download the new AppImage from the release page and replace this file.",
   "linuxUpdateGuidanceDebRpm": "This legacy DEB/RPM package is no longer published. Remove it with your distro package manager, then install the AppImage or Flatpak from the release page.",
@@ -253,6 +282,8 @@
   "dialogMediaInfoTitle": "Media info",
   "dialogMacInstallLocationTitle": "Move Dacx to Applications",
   "dialogMacInstallLocationMessage": "Dacx is meant to run from /Applications/Dacx.app. Move it to the Applications folder for the best update experience.",
+  "updateErrorNotInApplications": "Dacx must be in the Applications folder to update itself. Move it there, or download the update manually.",
+  "@updateErrorNotInApplications": { "description": "Update dialog message when the macOS app is not in /Applications; offers a manual download instead." },
   "mediaInfoSource": "Source",
   "mediaInfoType": "Type",
   "mediaInfoDuration": "Duration",
@@ -304,7 +335,7 @@
   "@menuQueueCount": { "placeholders": { "count": { "type": "int" } } },
   "menuAddFilesToQueue": "Add files to queue…",
   "menuShuffleQueue": "Shuffle queue",
-  "menuMiniPlayer": "Mini-player (always on top)",
+  "menuMiniPlayer": "Mini-player",
 
   "osdAudioTrack": "Audio: {label}",
   "@osdAudioTrack": { "placeholders": { "label": { "type": "String" } } },
@@ -361,14 +392,22 @@
 
   "labelAudioPlayback": "Audio playback",
 
-  "tooltipReopenLast": "Reopen last file (Ctrl/Cmd+R)",
+  "tooltipReopenLast": "Reopen last file",
   "tooltipStop": "Stop",
   "tooltipMore": "More",
   "tooltipMoreControls": "More controls",
   "tooltipSettings": "Settings",
   "tooltipOpenFile": "Open file",
   "tooltipOpenFolder": "Open folder",
-  "tooltipOpenUrl": "Open URL (Ctrl/Cmd+U)",
+  "tooltipOpenUrl": "Open URL",
+  "tooltipWithShortcut": "{label} ({shortcut})",
+  "@tooltipWithShortcut": {
+    "description": "Tooltip for a control with its keyboard shortcut in parentheses. Use the label and shortcut as-is.",
+    "placeholders": {
+      "label": { "type": "String", "example": "Open URL" },
+      "shortcut": { "type": "String", "example": "Ctrl+U" }
+    }
+  },
   "tooltipRecentFiles": "Recent files",
   "tooltipMediaInfo": "Media info",
   "tooltipPreviousTrack": "Previous Track (Shift+P)",
@@ -519,7 +558,6 @@
   "subtitleTrackOff": "Off",
   "keybindsTip": "Tip: press F1 or ? at any time to reopen this dialog.",
   "keybindsNone": "(none)",
-  "dismissBarrierLabel": "Dismiss",
   "chapterFallbackLabel": "Chapter {index}",
   "@chapterFallbackLabel": {
     "placeholders": { "index": { "type": "int", "example": "3" } }
@@ -675,6 +713,11 @@
   "@eqBandValue": {
     "description": "Screen reader value for an equalizer band slider. The placeholder is the gain in dB.",
     "placeholders": { "gain": { "type": "String", "example": "+3.0" } }
+  },
+  "eqGainDb": "{value} dB",
+  "@eqGainDb": {
+    "description": "Visible gain value for an equalizer band. The placeholder is the gain in dB.",
+    "placeholders": { "value": { "type": "String", "example": "+3.0" } }
   },
   "queueItemCount": "{count, plural, =1{1 item} other{{count} items}}",
   "@queueItemCount": {

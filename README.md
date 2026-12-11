@@ -104,7 +104,7 @@ npm run build:linux # Linux
 
 ### Signing model
 
-macOS releases are fully code-signed and notarized. Windows releases are fully code-signed using Azure Artifact Signing. Linux AppImage, Flatpak, and TAR.GZ artifacts are signed with a **GPG detached signature** (the project's release key). Ed25519 is the primary self-update trust on Windows. macOS self-update trusts Developer ID and Gatekeeper, not an Ed25519 manifest. Authenticode is an extra Windows check (see `SECURITY.md`).
+macOS releases are fully code-signed and notarized. Windows executables and the MSI are code-signed using Azure Artifact Signing; DLLs are not. Linux AppImage, Flatpak, and TAR.GZ artifacts are signed with a **GPG detached signature** (the project's release key). Ed25519 is the primary self-update trust on Windows. macOS self-update trusts Developer ID and Gatekeeper, not an Ed25519 manifest. Authenticode is an extra Windows check (see `SECURITY.md`).
 
 This means:
 

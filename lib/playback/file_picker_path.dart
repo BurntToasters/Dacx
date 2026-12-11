@@ -35,6 +35,41 @@ abstract final class FilePickerPath {
     return null;
   }
 
+  /// Converts a [FilePicker.pickDirectory] result to a local folder path.
+  ///
+  /// One trailing `/` or `\` is removed unless the path is a root (`/`, `C:\`).
+  static String? fromDirectoryUri(Uri? uri) {
+    if (uri == null || uri.path.isEmpty) return null;
+    final String path;
+    try {
+      if (uri.scheme == 'file') {
+        path = uri.toFilePath(windows: _fileUriUsesWindowsPath(uri));
+      } else if (uri.scheme.isEmpty) {
+        path = uri.toFilePath(windows: false);
+      } else {
+        return null;
+      }
+    } on UnsupportedError {
+      return null;
+    }
+    if (path.isEmpty) return null;
+    return _withoutTrailingSeparator(path);
+  }
+
+  static String _withoutTrailingSeparator(String path) {
+    final endsWithSeparator = path.endsWith('/') || path.endsWith(r'\');
+    if (!endsWithSeparator || _isRootPath(path)) return path;
+    return path.substring(0, path.length - 1);
+  }
+
+  static bool _isRootPath(String path) {
+    if (path == '/') return true;
+    return path.length == 3 &&
+        _isDriveLetter(path.codeUnitAt(0)) &&
+        path.codeUnitAt(1) == 0x3A && // ':'
+        (path[2] == r'\' || path[2] == '/');
+  }
+
   /// `file:///C:/Users/...` or UNC `file://server/share/...`.
   static bool _fileUriUsesWindowsPath(Uri uri) {
     if (uri.host.isNotEmpty) return true;

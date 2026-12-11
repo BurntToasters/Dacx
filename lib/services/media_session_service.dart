@@ -78,11 +78,30 @@ class MediaSessionService {
       if (identical(_mprisProbeCompleter, completer)) {
         _mprisProbeCompleter = null;
       }
-      unawaited(client?.close().catchError((_) {}));
+      unawaited(
+        client?.close().catchError((Object e) {
+          debugLog.log(
+            category: DebugLogCategory.system,
+            event: 'mpris_probe_client_close_failed',
+            message: e.toString(),
+            severity: DebugSeverity.warn,
+          );
+        }),
+      );
     }
   }
 
   static const _channel = MethodChannel('run.rosie.dacx/media_session');
+
+  /// Tests force the native method-channel bridge on any host so the
+  /// Windows/macOS payloads stay covered on Linux CI. False keeps the rule.
+  @visibleForTesting
+  static bool debugForceNativeBridge = false;
+
+  bool get _useNativeBridge =>
+      debugForceNativeBridge || Platform.isWindows || Platform.isMacOS;
+
+  bool get _useMpris => !_useNativeBridge && Platform.isLinux;
 
   bool _enabled = false;
   bool _platformAvailable = true;
@@ -102,7 +121,7 @@ class MediaSessionService {
       _platformAvailable = false;
       return;
     }
-    if (Platform.isLinux) {
+    if (_useMpris) {
       if (!_nativeMediaSessionAvailable) {
         _platformAvailable = false;
         return;
@@ -121,7 +140,15 @@ class MediaSessionService {
       final name = mprisPlayerName(baseNameTaken: baseNameTaken, pid: pid);
       runZonedGuarded(
         () {
-          _mpris = _MprisAdapter(name, _dispatchCommand, debugLog);
+          // The probe is asynchronous: the user may have toggled the setting
+          // while it ran, so initialize the adapter from the current field
+          // rather than the value captured when init() started.
+          _mpris = _MprisAdapter(
+            name,
+            _dispatchCommand,
+            debugLog,
+            enabled: _enabled,
+          );
         },
         (e, st) {
           _platformAvailable = false;
@@ -139,8 +166,7 @@ class MediaSessionService {
     await _safeInvoke('setEnabled', {'enabled': enabled});
   }
 
-  bool get _supportedPlatform =>
-      Platform.isLinux || Platform.isWindows || Platform.isMacOS;
+  bool get _supportedPlatform => _useNativeBridge || Platform.isLinux;
 
   /// `flutter test` hosts have no durable session bus. dbus 0.7 can emit an
   /// unhandled [DBusClosedException] when a signal subscription is cancelled
@@ -150,7 +176,7 @@ class MediaSessionService {
 
   Future<void> setEnabled(bool enabled) async {
     _enabled = enabled;
-    if (Platform.isLinux) {
+    if (_useMpris) {
       _mpris?.setEnabled(enabled);
       if (!enabled) await clear();
       return;
@@ -171,7 +197,7 @@ class MediaSessionService {
     if (!_enabled || !_platformAvailable) return;
     _lastTitle = title;
     if (duration != null) _lastDuration = duration;
-    if (Platform.isLinux) {
+    if (_useMpris) {
       _mpris?.updateMetadata(
         title: title,
         artist: artist,
@@ -201,7 +227,7 @@ class MediaSessionService {
     required bool playing,
   }) async {
     if (!_enabled || !_platformAvailable) return;
-    if (Platform.isLinux) {
+    if (_useMpris) {
       _mpris?.applyPosition(position, playing: playing);
       return;
     }
@@ -215,7 +241,7 @@ class MediaSessionService {
 
   Future<void> updateLoop(String mode) async {
     if (!_platformAvailable) return;
-    if (Platform.isLinux) {
+    if (_useMpris) {
       _mpris?.pushLoop(mode);
       return;
     }
@@ -224,7 +250,7 @@ class MediaSessionService {
 
   Future<void> updateShuffle(bool shuffle) async {
     if (!_platformAvailable) return;
-    if (Platform.isLinux) {
+    if (_useMpris) {
       _mpris?.pushShuffle(shuffle);
       return;
     }
@@ -233,7 +259,7 @@ class MediaSessionService {
 
   Future<void> updateVolume(double volume) async {
     if (!_platformAvailable) return;
-    if (Platform.isLinux) {
+    if (_useMpris) {
       _mpris?.pushVolume(volume);
       return;
     }
@@ -242,7 +268,7 @@ class MediaSessionService {
 
   Future<void> updateRate(double rate) async {
     if (!_platformAvailable) return;
-    if (Platform.isLinux) {
+    if (_useMpris) {
       _mpris?.pushRate(rate);
       return;
     }
@@ -253,7 +279,7 @@ class MediaSessionService {
     if (!_platformAvailable) return;
     _lastTitle = null;
     _lastDuration = Duration.zero;
-    if (Platform.isLinux) {
+    if (_useMpris) {
       _mpris?.clear();
       return;
     }
@@ -320,8 +346,20 @@ class MediaSessionService {
   }
 
   void _dispatchCommand(MediaSessionCommand command) {
-    if (_commandsCtrl.isClosed) return;
+    // Desktop media controls can stay registered while the integration is
+    // disabled (for example to keep the MPRIS name stable). Gate every source
+    // here as well as in the adapter so native bridges and late MPRIS calls
+    // cannot act on a disabled session.
+    if (!_enabled || _disposed || _commandsCtrl.isClosed) return;
     _commandsCtrl.add(command);
+  }
+
+  /// Delivers a command through the same gate as the platform/MPRIS inbound
+  /// paths. Used by the E2E suite to exercise disabled startup and live
+  /// disable/re-enable on every host platform.
+  @visibleForTesting
+  void dispatchIncomingCommandForTesting(MediaSessionCommand command) {
+    _dispatchCommand(command);
   }
 }
 
@@ -332,30 +370,131 @@ class MediaSessionCommand {
   final double? value;
 }
 
+/// Gate for every inbound Linux MPRIS command.
+///
+/// MPRIS keeps its D-Bus name registered while media-session integration is
+/// disabled, so the adapter must drop commands locally instead of forwarding
+/// them to playback. Kept public and separate from the D-Bus object so the
+/// disabled/re-enabled behavior is testable without a session bus.
+class MprisCommandGate {
+  MprisCommandGate({
+    required bool enabled,
+    required this.dispatch,
+    required this.log,
+  }) : _enabled = enabled;
+
+  final void Function(MediaSessionCommand command) dispatch;
+  final DebugLogService log;
+
+  bool _enabled;
+
+  bool get enabled => _enabled;
+
+  void setEnabled(bool value) {
+    _enabled = value;
+  }
+
+  void play() => _send(const MediaSessionCommand('play', null));
+
+  void pause() => _send(const MediaSessionCommand('pause', null));
+
+  void playPause() => _send(const MediaSessionCommand('toggle', null));
+
+  void next() => _send(const MediaSessionCommand('next', null));
+
+  void previous() => _send(const MediaSessionCommand('previous', null));
+
+  void stop() => _send(const MediaSessionCommand('stop', null));
+
+  void raise() => _send(const MediaSessionCommand('raise', null));
+
+  void quit() => _send(const MediaSessionCommand('quit', null));
+
+  void seekRelative(int offsetMicros) =>
+      _send(MediaSessionCommand('seek_relative', offsetMicros ~/ 1000));
+
+  void setPosition({
+    required String trackId,
+    required String currentTrackId,
+    required int positionMicros,
+  }) {
+    if (!_enabled) return;
+    if (!MprisSetPositionPolicy.shouldSeek(
+      requestedTrackId: trackId,
+      currentTrackId: currentTrackId,
+    )) {
+      return;
+    }
+    _send(MediaSessionCommand('seek', positionMicros ~/ 1000));
+  }
+
+  void loopStatus(String mode) {
+    if (!_enabled) return;
+    log.log(
+      category: DebugLogCategory.system,
+      event: 'mpris_loop_status_request',
+      message: mode,
+      severity: DebugSeverity.info,
+    );
+    _send(MediaSessionCommand('loop', null, value: _loopModeValue(mode)));
+  }
+
+  void shuffle(bool value) {
+    if (!_enabled) return;
+    log.log(
+      category: DebugLogCategory.system,
+      event: 'mpris_shuffle_request',
+      message: value.toString(),
+      severity: DebugSeverity.info,
+    );
+    _send(MediaSessionCommand('shuffle', null, value: value ? 1.0 : 0.0));
+  }
+
+  void volume(double value) =>
+      _send(MediaSessionCommand('volume', null, value: value));
+
+  void playbackRate(double value) =>
+      _send(MediaSessionCommand('rate', null, value: value));
+
+  void _send(MediaSessionCommand command) {
+    if (!_enabled) return;
+    dispatch(command);
+  }
+
+  static double _loopModeValue(String mode) => switch (mode) {
+    'single' => 1.0,
+    'loop' => 2.0,
+    _ => 0.0,
+  };
+}
+
 /// Linux MPRIS adapter built atop `anni_mpris_service`.
 class _MprisAdapter extends MPRISService {
-  _MprisAdapter(super.name, this._dispatch, this._log)
-    : super(
-        identity: 'Dacx',
-        desktopEntry: IdleInhibitService.mprisDesktopEntry(),
-        emitSeekedSignal: false,
-        canPlay: true,
-        canPause: true,
-        canGoNext: true,
-        canGoPrevious: true,
-        canSeek: true,
-        canRaise: true,
-        canQuit: true,
-        supportLoopStatus: true,
-        supportShuffle: true,
-      );
+  _MprisAdapter(
+    super.name,
+    void Function(MediaSessionCommand) dispatch,
+    DebugLogService log, {
+    required bool enabled,
+  }) : _gate = MprisCommandGate(enabled: enabled, dispatch: dispatch, log: log),
+       super(
+         identity: 'Dacx',
+         desktopEntry: IdleInhibitService.mprisDesktopEntry(),
+         emitSeekedSignal: false,
+         canPlay: true,
+         canPause: true,
+         canGoNext: true,
+         canGoPrevious: true,
+         canSeek: true,
+         canRaise: true,
+         canQuit: true,
+         supportLoopStatus: true,
+         supportShuffle: true,
+       );
 
-  final void Function(MediaSessionCommand) _dispatch;
-  final DebugLogService _log;
-  bool _enabled = true;
+  final MprisCommandGate _gate;
 
   void setEnabled(bool v) {
-    _enabled = v;
+    _gate.setEnabled(v);
   }
 
   void updateMetadata({
@@ -366,7 +505,7 @@ class _MprisAdapter extends MPRISService {
     String? artUri,
     String? trackIdentity,
   }) {
-    if (!_enabled) return;
+    if (!_gate.enabled) return;
     final key = (trackIdentity ?? title).hashCode.toUnsigned(31);
     final id = '/run/rosie/dacx/track/$key';
     metadata = Metadata(
@@ -380,7 +519,7 @@ class _MprisAdapter extends MPRISService {
   }
 
   void applyPosition(Duration position, {required bool playing}) {
-    if (!_enabled) return;
+    if (!_gate.enabled) return;
     playbackStatus = playing ? PlaybackStatus.playing : PlaybackStatus.paused;
     updatePosition(position);
   }
@@ -394,41 +533,30 @@ class _MprisAdapter extends MPRISService {
   }
 
   @override
-  Future<void> onPlay() async =>
-      _dispatch(const MediaSessionCommand('play', null));
+  Future<void> onPlay() async => _gate.play();
   @override
-  Future<void> onPause() async =>
-      _dispatch(const MediaSessionCommand('pause', null));
+  Future<void> onPause() async => _gate.pause();
   @override
-  Future<void> onPlayPause() async =>
-      _dispatch(const MediaSessionCommand('toggle', null));
+  Future<void> onPlayPause() async => _gate.playPause();
   @override
-  Future<void> onNext() async =>
-      _dispatch(const MediaSessionCommand('next', null));
+  Future<void> onNext() async => _gate.next();
   @override
-  Future<void> onPrevious() async =>
-      _dispatch(const MediaSessionCommand('previous', null));
+  Future<void> onPrevious() async => _gate.previous();
   @override
-  Future<void> onStop() async =>
-      _dispatch(const MediaSessionCommand('stop', null));
+  Future<void> onStop() async => _gate.stop();
   @override
-  Future<void> onRaise() async =>
-      _dispatch(const MediaSessionCommand('raise', null));
+  Future<void> onRaise() async => _gate.raise();
   @override
-  Future<void> onQuit() async =>
-      _dispatch(const MediaSessionCommand('quit', null));
+  Future<void> onQuit() async => _gate.quit();
   @override
-  Future<void> onSeek(int offset) async =>
-      _dispatch(MediaSessionCommand('seek_relative', offset ~/ 1000));
+  Future<void> onSeek(int offset) async => _gate.seekRelative(offset);
   @override
   Future<void> onSetPosition(String trackId, int position) async {
-    if (!MprisSetPositionPolicy.shouldSeek(
-      requestedTrackId: trackId,
+    _gate.setPosition(
+      trackId: trackId,
       currentTrackId: metadata.trackId,
-    )) {
-      return;
-    }
-    _dispatch(MediaSessionCommand('seek', position ~/ 1000));
+      positionMicros: position,
+    );
   }
 
   @override
@@ -438,44 +566,20 @@ class _MprisAdapter extends MPRISService {
       LoopStatus.track => 'single',
       LoopStatus.playlist => 'loop',
     };
-    _log.log(
-      category: DebugLogCategory.system,
-      event: 'mpris_loop_status_request',
-      message: mode,
-      severity: DebugSeverity.info,
-    );
-    _dispatch(MediaSessionCommand('loop', null, value: _loopModeValue(mode)));
+    _gate.loopStatus(mode);
   }
 
   @override
-  Future<void> onShuffle(bool shuffle) async {
-    _log.log(
-      category: DebugLogCategory.system,
-      event: 'mpris_shuffle_request',
-      message: shuffle.toString(),
-      severity: DebugSeverity.info,
-    );
-    _dispatch(MediaSessionCommand('shuffle', null, value: shuffle ? 1.0 : 0.0));
-  }
+  Future<void> onShuffle(bool shuffle) async => _gate.shuffle(shuffle);
 
   @override
-  Future<void> onVolume(double volume) async {
-    _dispatch(MediaSessionCommand('volume', null, value: volume));
-  }
+  Future<void> onVolume(double volume) async => _gate.volume(volume);
 
   @override
-  Future<void> onPlaybackRate(double rate) async {
-    _dispatch(MediaSessionCommand('rate', null, value: rate));
-  }
-
-  static double _loopModeValue(String mode) => switch (mode) {
-    'single' => 1.0,
-    'loop' => 2.0,
-    _ => 0.0,
-  };
+  Future<void> onPlaybackRate(double rate) async => _gate.playbackRate(rate);
 
   void pushLoop(String mode) {
-    if (!_enabled) return;
+    if (!_gate.enabled) return;
     loopStatus = switch (mode) {
       'single' => LoopStatus.track,
       'loop' => LoopStatus.playlist,
@@ -484,17 +588,17 @@ class _MprisAdapter extends MPRISService {
   }
 
   void pushShuffle(bool v) {
-    if (!_enabled) return;
+    if (!_gate.enabled) return;
     shuffle = v;
   }
 
   void pushVolume(double v) {
-    if (!_enabled) return;
+    if (!_gate.enabled) return;
     volume = v.clamp(0.0, 1.0);
   }
 
   void pushRate(double r) {
-    if (!_enabled) return;
+    if (!_gate.enabled) return;
     playbackRate = r;
   }
 

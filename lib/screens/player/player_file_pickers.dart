@@ -67,13 +67,14 @@ class PlayerFilePickers {
 
   Future<String?> pickFolder() async {
     final initialDirectory = await existingLastOpenDirectory();
-    return pickWithFocusRestore(
-      () => FilePicker.getDirectoryPath(
+    final folder = await pickWithFocusRestore(
+      () => FilePicker.pickDirectory(
         windowsOptions: _filePickerWindowsOptions,
         linuxOptions: _filePickerLinuxOptions,
         initialDirectory: initialDirectory,
       ),
     );
+    return FilePickerPath.fromDirectoryUri(folder);
   }
 
   Future<String?> promptForUrl(BuildContext context) {
@@ -103,8 +104,6 @@ class PlayerFilePickers {
       () => FilePicker.saveFile(
         dialogTitle: dialogTitle,
         fileName: 'playlist.m3u',
-        type: FileType.custom,
-        allowedExtensions: const ['m3u'],
         mimeType: 'audio/x-mpegurl',
         bytes: Uint8List.fromList(utf8.encode(content)),
         windowsOptions: _filePickerWindowsOptions,

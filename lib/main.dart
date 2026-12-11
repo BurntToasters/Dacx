@@ -9,12 +9,13 @@ import 'package:flutter_acrylic/flutter_acrylic.dart';
 import 'package:macos_window_utils/macos_window_utils.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:path/path.dart' as p;
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'app/startup_file_requests.dart';
 import 'app/window_startup.dart';
 import 'l10n/app_localizations.dart';
 import 'l10n/app_localizations_en.dart';
-import 'playback/cli_args_policy.dart';
 import 'playback/native_runtime_probe.dart';
 import 'screens/player_screen.dart';
 import 'services/app_exit_hooks.dart';
@@ -24,6 +25,7 @@ import 'services/hardware_acceleration_service.dart';
 import 'services/instance_mode_service.dart';
 import 'services/player_remote.dart';
 import 'services/macos_install_location_service.dart';
+import 'services/merging_preferences_store.dart';
 import 'services/playlist_service.dart';
 import 'services/preferences_recovery.dart';
 import 'services/resume_position_store.dart';
@@ -36,109 +38,20 @@ import 'theme/window_visual_inputs.dart';
 import 'theme/window_visuals.dart';
 import 'widgets/missing_playback_runtime_app.dart';
 
-class _NoBounceScrollBehavior extends MaterialScrollBehavior {
-  const _NoBounceScrollBehavior();
-
-  @override
-  ScrollPhysics getScrollPhysics(BuildContext context) {
-    return const ClampingScrollPhysics();
-  }
-}
-
-void _installKeyboardStateRecovery() {
-  final previousOnError = FlutterError.onError;
-  FlutterError.onError = (FlutterErrorDetails details) {
-    final text = details.exceptionAsString();
-    if (text.contains(
-          'A KeyDownEvent is dispatched, but the state shows that the physical key is already pressed',
-        ) ||
-        text.contains(
-          'A KeyUpEvent is dispatched, but the state shows that the physical key is not pressed',
-        )) {
-      unawaited(HardwareKeyboard.instance.syncKeyboardState());
-    }
-    previousOnError?.call(details);
-  };
-}
-
-/// Records build, layout, and paint errors in the debug log (and its on-disk
-/// error store). Chains to the existing handler so keyboard recovery and
-/// console output keep running.
-void _installFrameworkErrorLogging(DebugLogService debugLog) {
-  final previousOnError = FlutterError.onError;
-  var reporting = false;
-  FlutterError.onError = (FlutterErrorDetails details) {
-    if (!reporting) {
-      reporting = true;
-      try {
-        debugLog.log(
-          category: DebugLogCategory.error,
-          event: 'uncaught_flutter_error',
-          message: details.exceptionAsString(),
-          details: {
-            if (details.library != null) 'library': details.library,
-            if (details.context != null) 'context': details.context.toString(),
-            if (details.stack != null) 'stack': _topFrames(details.stack!),
-          },
-          severity: DebugSeverity.error,
-        );
-      } catch (_) {
-        // A failure while logging must not recurse into this handler.
-      } finally {
-        reporting = false;
-      }
-    }
-    previousOnError?.call(details);
-  };
-}
-
-/// First stack frames, joined on one line. Enough to locate a crash without
-/// filling the persistent error log; redaction still applies on export.
-String _topFrames(StackTrace stack, {int count = 12}) {
-  return stack
-      .toString()
-      .split('\n')
-      .where((line) => line.trim().isNotEmpty)
-      .take(count)
-      .map((line) => line.trim())
-      .join(' <- ');
-}
-
-void _installAsyncErrorHandler(DebugLogService debugLog) {
-  PlatformDispatcher.instance.onError = (error, stack) {
-    debugLog.log(
-      category: DebugLogCategory.error,
-      event: 'uncaught_async_error',
-      message: error.toString(),
-      details: {'stack': _topFrames(stack)},
-      severity: DebugSeverity.error,
-    );
-    // Let the platform fallback path still report the failure in production
-    // even when debug logging is disabled.
-    return false;
-  };
-}
-
-bool _ensurePlaybackRuntime() {
-  final packagedLibmpv = NativeRuntimeProbe.resolvePackagedLibmpvPath();
-  if (Platform.isLinux && packagedLibmpv == null) {
-    debugPrint('Dacx: libmpv not found; showing missing-runtime screen.');
-    return false;
-  }
-  try {
-    MediaKit.ensureInitialized(libmpv: packagedLibmpv);
-    return true;
-  } catch (e, st) {
-    debugPrint('Dacx: MediaKit.ensureInitialized failed: $e\n$st');
-    return false;
-  }
-}
+part 'app/main_startup.dart';
+part 'app/main_shell_types.dart';
+part 'app/main_install_location_warning.dart';
 
 void main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   _installKeyboardStateRecovery();
   final playbackRuntimeReady = _ensurePlaybackRuntime();
   await Window.initialize();
+
+  // Legacy Windows and Linux stores rewrite a cached copy of the whole file.
+  if (Platform.isWindows || Platform.isLinux) {
+    SharedPreferencesStorePlatform.instance = MergingPreferencesStore();
+  }
 
   String? recoveredPreferences;
   final prefs = await PreferencesRecovery.load(
@@ -185,12 +98,10 @@ void main(List<String> args) async {
   final savedSize = settings.rememberWindow ? settings.windowSize : null;
   var savedPos = settings.rememberWindow ? settings.windowPosition : null;
 
-  if (savedPos != null) {
-    final effectiveSize = savedSize ?? const Size(960, 600);
-    if (!_isPositionOnScreen(savedPos, effectiveSize)) {
-      savedPos = null;
-    }
-  }
+  savedPos = await visibleWindowPosition(
+    savedPos,
+    savedSize ?? const Size(960, 600),
+  );
 
   final windowOptions = WindowOptions(
     size: savedSize ?? const Size(960, 600),
@@ -269,10 +180,12 @@ void main(List<String> args) async {
   if (!playbackRuntimeReady) {
     runApp(MissingPlaybackRuntimeApp(onQuit: () => exit(0)));
   } else {
-    final cliFiles = CliArgsPolicy.parse(
+    // Sanitize only here: the asynchronous source-load flow validates paths
+    // off the UI isolate, so a stale mounted volume cannot block the first
+    // frame or the window-show fallback.
+    final startupFiles = StartupFileRequests.fromArgs(
       args,
       isWindows: Platform.isWindows,
-      fileExists: (path) => File(path).existsSync(),
       newInstanceFlag: InstanceModeService.newInstanceFlag,
       maxItems: PlaylistService.maxQueueItems,
     );
@@ -283,8 +196,8 @@ void main(List<String> args) async {
         settings: settings,
         debugLog: debugLog,
         updateService: updateService,
-        initialFile: cliFiles.isEmpty ? null : cliFiles.first,
-        initialQueueFiles: cliFiles.skip(1).toList(growable: false),
+        initialFile: startupFiles.initialFile,
+        initialQueueFiles: startupFiles.queueFiles,
       ),
     );
   }
@@ -308,34 +221,6 @@ void main(List<String> args) async {
       await showWindowIfReady();
     }),
   );
-}
-
-bool _isPositionOnScreen(Offset pos, Size windowSize) {
-  // The Flutter 3.44 Display API exposes each display's size but not its
-  // origin, so an exact multi-monitor bounds check is impossible here. Use the
-  // summed logical extent of all connected displays as a generous upper bound.
-  // Empty display list (info not yet available) means "don't reset" so we never
-  // regress a valid position. This catches the common failure mode: a position
-  // saved on a monitor that has since been disconnected, leaving the window
-  // far beyond the remaining desktop extent.
-  final displays = PlatformDispatcher.instance.displays;
-  if (displays.isEmpty) return true;
-  var totalW = 0.0;
-  var totalH = 0.0;
-  for (final d in displays) {
-    final dpr = d.devicePixelRatio <= 0 ? 1.0 : d.devicePixelRatio;
-    totalW += d.size.width / dpr;
-    totalH += d.size.height / dpr;
-  }
-  if (totalW <= 0 || totalH <= 0) return true;
-  const margin = 80.0;
-  final left = pos.dx;
-  final top = pos.dy;
-  final right = pos.dx + windowSize.width;
-  final bottom = pos.dy + windowSize.height;
-  final withinX = right > (-totalW + margin) && left < (totalW - margin);
-  final withinY = bottom > (-totalH + margin) && top < (totalH - margin);
-  return withinX && withinY;
 }
 
 class DacxApp extends StatefulWidget {
@@ -574,15 +459,16 @@ class _DacxAppState extends State<DacxApp>
   }
 
   Future<void> _syncMinimizeToTray({AppLocalizations? l10n}) async {
-    if (!TrayService.isSupported) return;
     final enabled = widget.settings.minimizeToTray;
     try {
-      await windowManager.setPreventClose(enabled);
+      // Native close must wait for exit hooks even when tray mode is off.
+      await windowManager.setPreventClose(true);
     } catch (e) {
       if (kDebugMode) {
         debugPrint('Dacx: setPreventClose failed: $e');
       }
     }
+    if (!TrayService.isSupported) return;
     if (enabled) {
       await _tray.init(
         labels: TrayLabels.fromL10n(l10n ?? AppLocalizationsEn()),
@@ -628,7 +514,11 @@ class _DacxAppState extends State<DacxApp>
     await _runExitHooks();
     try {
       await windowManager.setPreventClose(false);
-    } catch (_) {}
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('Dacx: setPreventClose on tray quit failed: $e');
+      }
+    }
     await _tray.dispose();
     try {
       await windowManager.destroy();
@@ -642,22 +532,35 @@ class _DacxAppState extends State<DacxApp>
 
   @override
   void onWindowClose() {
+    if (_windowCloseInProgress) return;
+    _windowCloseInProgress = true;
     unawaited(_handleWindowClose());
   }
 
+  bool _windowCloseInProgress = false;
+
   Future<void> _handleWindowClose() async {
     if (widget.settings.minimizeToTray && TrayService.isSupported) {
-      await _tray.hideToTray();
+      try {
+        await _tray.hideToTray();
+      } finally {
+        _windowCloseInProgress = false;
+      }
       return;
     }
     await _runExitHooks();
     try {
       await windowManager.setPreventClose(false);
-    } catch (_) {}
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('Dacx: setPreventClose on window close failed: $e');
+      }
+    }
     await _tray.dispose();
     try {
       await windowManager.destroy();
     } catch (e) {
+      _windowCloseInProgress = false;
       if (kDebugMode) {
         debugPrint('Dacx: window destroy on close failed: $e');
       }
@@ -677,6 +580,7 @@ class _DacxAppState extends State<DacxApp>
   @override
   void onWindowFocus() {
     unawaited(_syncKeyboardState());
+    unawaited(widget.settings.refreshFromDisk());
     if (Platform.isWindows && _isEffectiveBlurEnabled(widget.settings)) {
       unawaited(_applyWindowVisualSettings(fromFocus: true));
     }
@@ -792,7 +696,11 @@ class _DacxAppState extends State<DacxApp>
                 await windowManager.setSize(Size(size.width + 1, size.height));
                 await windowManager.setSize(size);
               }
-            } catch (_) {}
+            } catch (e) {
+              if (kDebugMode) {
+                debugPrint('Dacx: window redraw nudge failed: $e');
+              }
+            }
           } else if (Platform.isMacOS) {
             await _applyMacOSBlur(strength: strength);
           } else if (Platform.isLinux) {
@@ -1029,126 +937,4 @@ class _DacxAppState extends State<DacxApp>
       extensions: [visuals],
     );
   }
-}
-
-class _MacInstallLocationWarning extends StatefulWidget {
-  final DebugLogService debugLog;
-  final GlobalKey<NavigatorState> navigatorKey;
-  final bool Function() shouldWarn;
-  final Widget child;
-
-  const _MacInstallLocationWarning({
-    required this.debugLog,
-    required this.navigatorKey,
-    required this.shouldWarn,
-    required this.child,
-  });
-
-  @override
-  State<_MacInstallLocationWarning> createState() =>
-      _MacInstallLocationWarningState();
-}
-
-class _MacInstallLocationWarningState
-    extends State<_MacInstallLocationWarning> {
-  bool _scheduled = false;
-  bool _shown = false;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_scheduled) return;
-    _scheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(_showIfNeeded());
-    });
-  }
-
-  Future<void> _showIfNeeded() async {
-    if (!mounted || _shown) return;
-    if (!widget.shouldWarn()) return;
-    final navigatorContext = widget.navigatorKey.currentContext;
-    if (navigatorContext == null || !navigatorContext.mounted) return;
-    _shown = true;
-    widget.debugLog.log(
-      category: DebugLogCategory.update,
-      event: 'macos_install_location_warning',
-      message: 'Dacx is running outside /Applications.',
-      severity: DebugSeverity.warn,
-    );
-    final l10n = AppLocalizations.of(navigatorContext);
-    await showDialog<void>(
-      context: navigatorContext,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.dialogMacInstallLocationTitle),
-        content: Text(l10n.dialogMacInstallLocationMessage),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(l10n.actionClose),
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.child;
-}
-
-class _ThemeInputs {
-  final Color seed;
-  final bool blurEnabled;
-  final double blurStrength;
-  final double blurUiOpacity;
-  final double popupAlpha;
-
-  const _ThemeInputs({
-    required this.seed,
-    required this.blurEnabled,
-    required this.blurStrength,
-    required this.blurUiOpacity,
-    required this.popupAlpha,
-  });
-
-  @override
-  bool operator ==(Object other) =>
-      other is _ThemeInputs &&
-      other.seed.toARGB32() == seed.toARGB32() &&
-      other.blurEnabled == blurEnabled &&
-      other.blurStrength == blurStrength &&
-      other.blurUiOpacity == blurUiOpacity &&
-      other.popupAlpha == popupAlpha;
-
-  @override
-  int get hashCode => Object.hash(
-    seed.toARGB32(),
-    blurEnabled,
-    blurStrength,
-    blurUiOpacity,
-    popupAlpha,
-  );
-}
-
-class _ShellInputs {
-  final ThemeMode themeMode;
-  final _ThemeInputs theme;
-
-  const _ShellInputs({required this.themeMode, required this.theme});
-
-  @override
-  bool operator ==(Object other) =>
-      other is _ShellInputs &&
-      other.themeMode == themeMode &&
-      other.theme == theme;
-
-  @override
-  int get hashCode => Object.hash(themeMode, theme);
-}
-
-class _ThemeBundle {
-  final ThemeData light;
-  final ThemeData dark;
-
-  const _ThemeBundle({required this.light, required this.dark});
 }

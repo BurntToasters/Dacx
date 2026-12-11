@@ -35,9 +35,17 @@ class PlaylistService extends ChangeNotifier {
   int _shufflePos = -1;
   bool _disposed = false;
   int _revision = 0;
+  int _editRevision = 0;
+  bool _internalNotificationPending = false;
 
   List<PlayableSource> get items => List.unmodifiable(_items);
   int get revision => _revision;
+
+  /// Monotonic count of externally originated queue edits. Internal
+  /// coordinator operations (load synchronization, rollback, advance and
+  /// replacement commits) do not advance it.
+  int get editRevision => _editRevision;
+
   int get index => _index;
   int get length => _items.length;
   bool get isEmpty => _items.isEmpty;
@@ -48,9 +56,25 @@ class PlaylistService extends ChangeNotifier {
   bool get hasNext => _peekRelative(1) != null;
   bool get hasPrevious => _peekRelative(-1) != null;
 
+  /// Runs one internal queue operation. Its notification advances [revision]
+  /// but not [editRevision]. The pending flag is consumed before listeners run,
+  /// so a synchronous listener that mutates the queue is still counted as an
+  /// external edit.
+  T runInternalMutation<T>(T Function() mutation) {
+    _internalNotificationPending = true;
+    try {
+      return mutation();
+    } finally {
+      _internalNotificationPending = false;
+    }
+  }
+
   @override
   void notifyListeners() {
     _revision++;
+    final internal = _internalNotificationPending;
+    _internalNotificationPending = false;
+    if (!internal) _editRevision++;
     super.notifyListeners();
   }
 
@@ -241,7 +265,13 @@ class PlaylistService extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<int> removeMissingFiles({void Function()? onCurrentRemoved}) async {
+  /// Removes file entries that no longer exist. [existingFiles] lets macOS
+  /// callers supply a bookmark-aware check; the default is [PathProbe].
+  /// The live queue is re-read after the await so concurrent edits survive.
+  Future<int> removeMissingFiles({
+    void Function()? onCurrentRemoved,
+    Future<Set<String>> Function(List<String> paths)? existingFiles,
+  }) async {
     if (_items.isEmpty || _disposed) return 0;
     final checkedPaths = _items
         .where((source) => source.isFile)
@@ -249,7 +279,8 @@ class PlaylistService extends ChangeNotifier {
         .toSet();
     if (checkedPaths.isEmpty) return 0;
     final pathsToCheck = checkedPaths.toList(growable: false);
-    final existingPaths = await PathProbe.existingFiles(pathsToCheck);
+    final probe = existingFiles ?? PathProbe.existingFiles;
+    final existingPaths = await probe(pathsToCheck);
     if (_disposed) return 0;
     final missingPaths = checkedPaths.difference(existingPaths);
     if (missingPaths.isEmpty) return 0;

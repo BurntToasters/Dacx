@@ -222,8 +222,7 @@ abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234  Dacx.msi
     test('launches powershell hidden with EncodedCommand', () {
       final cmd = SelfUpdateService.buildWindowsHelperLaunchCommandLine('Zm9v');
 
-      expect(cmd, isNot(contains('powershell.exe')));
-      expect(cmd, contains('-NoProfile'));
+      expect(cmd, startsWith('powershell.exe -NoProfile '));
       expect(cmd, contains('-ExecutionPolicy Bypass'));
       expect(cmd, contains('-WindowStyle Hidden'));
       expect(cmd, contains('-EncodedCommand Zm9v'));

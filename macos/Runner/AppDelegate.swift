@@ -155,7 +155,7 @@ class AppDelegate: FlutterAppDelegate {
         result(true)
       case "setIdleInhibit":
         let inhibit = (call.arguments as? Bool) ?? false
-        self.setIdleInhibit(inhibit)
+        self.setIdleInhibit(inhibit, for: windowId)
         result(true)
       default:
         result(FlutterMethodNotImplemented)
@@ -301,6 +301,8 @@ class AppDelegate: FlutterAppDelegate {
       reg.windowMethodChannel.setMethodCallHandler(nil)
       mediaSessionBridge.detach(channel: reg.mediaSessionChannel)
     }
+    idleInhibitWindows.remove(windowId)
+    releaseIdleAssertionIfUnused()
     auxiliaryWindows.removeAll { $0 === closedWindow }
   }
 
@@ -416,12 +418,15 @@ class AppDelegate: FlutterAppDelegate {
     invokeFlutterMethod("openRecent", arguments: path)
   }
 
-  private var idleInhibitCount = 0
+  // Windows that currently want the display and system awake. One IOPM
+  // assertion is held while this set is not empty.
+  private var idleInhibitWindows = Set<ObjectIdentifier>()
 
-  private func setIdleInhibit(_ inhibit: Bool) {
+  private func setIdleInhibit(_ inhibit: Bool, for windowId: ObjectIdentifier) {
     if inhibit {
-      idleInhibitCount += 1
-      if idleInhibitCount > 1 { return }
+      let wasEmpty = idleInhibitWindows.isEmpty
+      idleInhibitWindows.insert(windowId)
+      if !wasEmpty { return }
       let status = IOPMAssertionCreateWithName(
         kIOPMAssertionTypeNoDisplaySleep as CFString,
         IOPMAssertionLevel(kIOPMAssertionLevelOn),
@@ -430,16 +435,19 @@ class AppDelegate: FlutterAppDelegate {
       )
       if status != kIOReturnSuccess {
         idleAssertionID = 0
-        idleInhibitCount = 0
+        idleInhibitWindows.remove(windowId)
         os_log("IOPMAssertionCreateWithName failed: %d", log: dacxLog, type: .error, status)
       }
-    } else if idleInhibitCount > 0 {
-      idleInhibitCount -= 1
-      if idleInhibitCount == 0, idleAssertionID != 0 {
-        IOPMAssertionRelease(idleAssertionID)
-        idleAssertionID = 0
-      }
+    } else {
+      idleInhibitWindows.remove(windowId)
+      releaseIdleAssertionIfUnused()
     }
+  }
+
+  private func releaseIdleAssertionIfUnused() {
+    guard idleInhibitWindows.isEmpty, idleAssertionID != 0 else { return }
+    IOPMAssertionRelease(idleAssertionID)
+    idleAssertionID = 0
   }
 
   override func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {

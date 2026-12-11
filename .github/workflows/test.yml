@@ -80,6 +80,9 @@ jobs:
       - name: Analyze
         run: npm run analyze
 
+      - name: Lint
+        run: npm run lint
+
       - name: Run tests with coverage
         run: npm run test:coverage
 

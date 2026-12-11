@@ -58,19 +58,17 @@ abstract final class PlayerPathUtils {
 
   static final _uriScheme = RegExp(r'^([a-zA-Z][a-zA-Z0-9+.-]*):');
 
-  /// True for Windows UNC (`\\server\share\...`) or extended UNC (`\\?\UNC\...`).
+  /// True when the first two characters are each `/` or `\`, in any mix
+  /// (`\\server\share`, `//server/share`, `/\host\share`). `//` and POSIX
+  /// `///` paths are not UNC. Device paths are caught by [isUnsafeOpenPath].
   static bool isUncPath(String path) {
     final trimmed = path.trim();
-    if (trimmed.startsWith(r'\\')) return true;
-    // Forward-slash UNC seen in some drag/URI normalizations.
-    if (trimmed.startsWith('//') &&
-        !trimmed.toLowerCase().startsWith('//./') &&
-        trimmed.length > 2 &&
-        trimmed[2] != '/') {
-      return true;
-    }
-    return false;
+    if (trimmed.length < 2) return false;
+    if (!_isSlash(trimmed[0]) || !_isSlash(trimmed[1])) return false;
+    return trimmed != '//' && !trimmed.startsWith('///');
   }
+
+  static bool _isSlash(String ch) => ch == '/' || ch == r'\';
 
   static bool _isDeviceNamespacePath(String path) {
     final normalized = path.replaceAll('/', r'\').toLowerCase();

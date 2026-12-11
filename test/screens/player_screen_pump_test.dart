@@ -1392,7 +1392,7 @@ void main() {
 
     await tester.tap(find.byTooltip('Play Queue'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Save Playlist'));
+    await tester.tap(find.byKey(const Key('queue-save-playlist-button')));
     await tester.pumpAndSettle();
 
     expect(find.text('Playlist saved'), findsOneWidget);
@@ -1918,7 +1918,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
 
     expect(await player.getProperty('chapter'), '1');
-    expect(find.text('Chapter: Main'), findsOneWidget);
+    expect(find.text('Chapter: Main'), findsNothing);
   });
 
   testWidgets('ctrl r with no recents opens file picker', (tester) async {

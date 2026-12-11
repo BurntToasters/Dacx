@@ -31,6 +31,7 @@ namespace {
 
 constexpr const char kWindowMethodChannel[] = "run.rosie.dacx/window/methods";
 constexpr const wchar_t kAppUserModelId[] = L"run.rosie.dacx";
+constexpr size_t kMaxArgumentChars = 32768;
 
 std::mutex g_mutex;
 FlutterWindow* g_primary_window = nullptr;
@@ -189,6 +190,39 @@ void SetTaskbarProgress(HWND hwnd, double progress, bool paused) {
   g_taskbar->SetProgressValue(hwnd, completed, total);
 }
 
+// Link arguments of the items the user removed from the jump list.
+std::vector<std::wstring> RemovedArguments(IObjectArray* removed) {
+  std::vector<std::wstring> out;
+  if (removed == nullptr) return out;
+  UINT count = 0;
+  if (FAILED(removed->GetCount(&count))) return out;
+  std::vector<wchar_t> buffer(kMaxArgumentChars);
+  for (UINT i = 0; i < count; ++i) {
+    IShellLinkW* link = nullptr;
+    if (FAILED(removed->GetAt(i, IID_PPV_ARGS(&link))) || link == nullptr) {
+      continue;
+    }
+    buffer[0] = L'\0';
+    if (SUCCEEDED(link->GetArguments(buffer.data(),
+                                     static_cast<int>(buffer.size())))) {
+      out.emplace_back(buffer.data());
+    }
+    link->Release();
+  }
+  return out;
+}
+
+bool IsRemovedArgument(const std::vector<std::wstring>& removed_args,
+                       const std::wstring& arguments) {
+  for (const auto& removed : removed_args) {
+    if (::CompareStringOrdinal(removed.c_str(), -1, arguments.c_str(), -1,
+                               TRUE) == CSTR_EQUAL) {
+      return true;
+    }
+  }
+  return false;
+}
+
 bool UpdateJumpList(const std::vector<std::string>& paths) {
   ICustomDestinationList* list = nullptr;
   HRESULT hr = ::CoCreateInstance(CLSID_DestinationList, nullptr,
@@ -200,6 +234,7 @@ bool UpdateJumpList(const std::vector<std::string>& paths) {
   UINT max_slots = 0;
   IObjectArray* removed = nullptr;
   hr = list->BeginList(&max_slots, IID_PPV_ARGS(&removed));
+  const std::vector<std::wstring> removed_args = RemovedArguments(removed);
   if (removed != nullptr) removed->Release();
   if (FAILED(hr)) {
     list->Release();
@@ -223,6 +258,8 @@ bool UpdateJumpList(const std::vector<std::string>& paths) {
   for (size_t i = 0; i < limit; ++i) {
     const std::wstring wide = Utf8ToWide(paths[i]);
     if (wide.empty()) continue;
+    const std::wstring arguments = QuoteArgument(wide);
+    if (IsRemovedArgument(removed_args, arguments)) continue;
 
     IShellLinkW* link = nullptr;
     hr = ::CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
@@ -230,7 +267,7 @@ bool UpdateJumpList(const std::vector<std::string>& paths) {
     if (FAILED(hr) || link == nullptr) continue;
 
     link->SetPath(exe_path);
-    link->SetArguments(QuoteArgument(wide).c_str());
+    link->SetArguments(arguments.c_str());
     const std::wstring title = Basename(wide);
     if (!title.empty()) {
       link->SetDescription(title.c_str());
@@ -249,8 +286,13 @@ bool UpdateJumpList(const std::vector<std::string>& paths) {
     return false;
   }
 
-  list->AppendCategory(L"Recent", items);
+  hr = list->AppendCategory(L"Recent", items);
   items->Release();
+  if (FAILED(hr)) {
+    list->AbortList();
+    list->Release();
+    return false;
+  }
   hr = list->CommitList();
   list->Release();
   return SUCCEEDED(hr);

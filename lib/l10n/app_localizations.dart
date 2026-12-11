@@ -77,8 +77,7 @@ abstract class AppLocalizations {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -86,9 +85,7 @@ abstract class AppLocalizations {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
         delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
       ];
 
   /// A list of this localizations delegate's supported locales.
@@ -418,11 +415,17 @@ abstract class AppLocalizations {
   /// **'Flatpak can only open files from Music, Videos, Downloads, and Pictures unless you use the file picker.'**
   String get flatpakSandboxHint;
 
-  /// No description provided for @settingsAllowMultipleWindowsSubtitle.
+  /// Subtitle under the Allow multiple windows switch, with the new-window shortcut filled in from the active binding.
   ///
   /// In en, this message translates to:
-  /// **'When off (default), opening a file from your OS reuses the running Dacx window. Press Ctrl/Cmd+N to open an extra window on demand.'**
-  String get settingsAllowMultipleWindowsSubtitle;
+  /// **'When off (default), opening a file from your OS reuses the running Dacx window. Press {shortcut} to open an extra window on demand.'**
+  String settingsAllowMultipleWindowsSubtitleWithShortcut(String shortcut);
+
+  /// Subtitle under the Allow multiple windows switch when the new-window action has no binding, so no shortcut is named.
+  ///
+  /// In en, this message translates to:
+  /// **'When off (default), opening a file from your OS reuses the running Dacx window. Set the New window shortcut under Keyboard shortcuts to open an extra window on demand.'**
+  String get settingsAllowMultipleWindowsSubtitleNoShortcut;
 
   /// No description provided for @settingsSectionPlayback.
   ///
@@ -688,6 +691,12 @@ abstract class AppLocalizations {
   /// **'Keyboard shortcuts'**
   String get settingsKeyboardShortcuts;
 
+  /// Subtitle under the Keyboard shortcuts row in Settings.
+  ///
+  /// In en, this message translates to:
+  /// **'View and change shortcuts. In the player, press F1 or ? to open this list.'**
+  String get settingsKeyboardShortcutsSubtitle;
+
   /// No description provided for @settingsHelp.
   ///
   /// In en, this message translates to:
@@ -724,11 +733,23 @@ abstract class AppLocalizations {
   /// **'Settings reset to defaults.'**
   String get snackSettingsReset;
 
+  /// No description provided for @snackSettingsResetFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not reset settings. Please try again.'**
+  String get snackSettingsResetFailed;
+
   /// No description provided for @settingsOpenSourceLicenses.
   ///
   /// In en, this message translates to:
   /// **'Open source licenses'**
   String get settingsOpenSourceLicenses;
+
+  /// Legal line shown in the About dialog under the app version.
+  ///
+  /// In en, this message translates to:
+  /// **'Made With ❤️ By: BurntToasters/Rosie.run'**
+  String get aboutLegalese;
 
   /// No description provided for @settingsAboutDacx.
   ///
@@ -946,11 +967,17 @@ abstract class AppLocalizations {
   /// **'Use Open File or Open Folder; drag-and-drop only works for Music, Videos, Downloads, and Pictures'**
   String get emptyStateFlatpakMessage;
 
-  /// No description provided for @emptyStateTipReopenLast.
+  /// Empty-state tip about Reopen Last, with the active reopen shortcut filled in.
   ///
   /// In en, this message translates to:
-  /// **'Tip: Reopen Last (Ctrl/Cmd+R) reopens your previous file; with Resume on, it continues near where you left off'**
-  String get emptyStateTipReopenLast;
+  /// **'Tip: Reopen Last ({shortcut}) reopens your previous file; with Resume on, it continues near where you left off'**
+  String emptyStateTipReopenLastWithShortcut(String shortcut);
+
+  /// Empty-state tip about Reopen Last shown when the action has no binding, so no shortcut is named.
+  ///
+  /// In en, this message translates to:
+  /// **'Tip: Reopen Last reopens your previous file; with Resume on, it continues near where you left off'**
+  String get emptyStateTipReopenLastNoShortcut;
 
   /// No description provided for @actionDismissTip.
   ///
@@ -975,6 +1002,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Waiting…'**
   String get keyCaptureWaiting;
+
+  /// Shown in the shortcut capture dialog when the pressed key cannot be bound.
+  ///
+  /// In en, this message translates to:
+  /// **'That key is reserved. Press another key.'**
+  String get keyCaptureReserved;
 
   /// No description provided for @buttonOpenFile.
   ///
@@ -1024,11 +1057,23 @@ abstract class AppLocalizations {
   /// **'Playlist saved'**
   String get snackPlaylistExportSaved;
 
+  /// Shown after a playlist is saved when network items were left out of the file.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, one{Playlist saved. 1 network item was left out.} other{Playlist saved. {count} network items were left out.}}'**
+  String snackPlaylistExportSavedSkipped(int count);
+
   /// No description provided for @snackPlaylistExportFailed.
   ///
   /// In en, this message translates to:
   /// **'Could not save playlist'**
   String get snackPlaylistExportFailed;
+
+  /// No description provided for @snackScanningFolder.
+  ///
+  /// In en, this message translates to:
+  /// **'Scanning folder…'**
+  String get snackScanningFolder;
 
   /// No description provided for @linuxUpdateGuidanceFlatpak.
   ///
@@ -1161,6 +1206,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Dacx is meant to run from /Applications/Dacx.app. Move it to the Applications folder for the best update experience.'**
   String get dialogMacInstallLocationMessage;
+
+  /// Update dialog message when the macOS app is not in /Applications; offers a manual download instead.
+  ///
+  /// In en, this message translates to:
+  /// **'Dacx must be in the Applications folder to update itself. Move it there, or download the update manually.'**
+  String get updateErrorNotInApplications;
 
   /// No description provided for @mediaInfoSource.
   ///
@@ -1399,7 +1450,7 @@ abstract class AppLocalizations {
   /// No description provided for @menuMiniPlayer.
   ///
   /// In en, this message translates to:
-  /// **'Mini-player (always on top)'**
+  /// **'Mini-player'**
   String get menuMiniPlayer;
 
   /// No description provided for @osdAudioTrack.
@@ -1633,7 +1684,7 @@ abstract class AppLocalizations {
   /// No description provided for @tooltipReopenLast.
   ///
   /// In en, this message translates to:
-  /// **'Reopen last file (Ctrl/Cmd+R)'**
+  /// **'Reopen last file'**
   String get tooltipReopenLast;
 
   /// No description provided for @tooltipStop.
@@ -1675,8 +1726,14 @@ abstract class AppLocalizations {
   /// No description provided for @tooltipOpenUrl.
   ///
   /// In en, this message translates to:
-  /// **'Open URL (Ctrl/Cmd+U)'**
+  /// **'Open URL'**
   String get tooltipOpenUrl;
+
+  /// Tooltip for a control with its keyboard shortcut in parentheses. Use the label and shortcut as-is.
+  ///
+  /// In en, this message translates to:
+  /// **'{label} ({shortcut})'**
+  String tooltipWithShortcut(String label, String shortcut);
 
   /// No description provided for @tooltipRecentFiles.
   ///
@@ -2278,12 +2335,6 @@ abstract class AppLocalizations {
   /// **'(none)'**
   String get keybindsNone;
 
-  /// No description provided for @dismissBarrierLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'Dismiss'**
-  String get dismissBarrierLabel;
-
   /// No description provided for @chapterFallbackLabel.
   ///
   /// In en, this message translates to:
@@ -2697,6 +2748,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{gain} dB'**
   String eqBandValue(String gain);
+
+  /// Visible gain value for an equalizer band. The placeholder is the gain in dB.
+  ///
+  /// In en, this message translates to:
+  /// **'{value} dB'**
+  String eqGainDb(String value);
 
   /// Number of items in the play queue, shown under the queue drawer title.
   ///

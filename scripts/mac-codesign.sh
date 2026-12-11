@@ -165,11 +165,12 @@ echo "Verifying codesign..."
 codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
 
 echo "Verifying entitlements..."
-if ! codesign -d --entitlements :- "$APP_BUNDLE" 2>/dev/null | grep -q 'com.apple.security.app-sandbox'; then
+ENTITLEMENT_CHECK="$SCRIPT_DIR/mac-entitlement-check.sh"
+if ! "$ENTITLEMENT_CHECK" "$APP_BUNDLE" must-have com.apple.security.app-sandbox; then
   echo "ERROR: Release app is missing com.apple.security.app-sandbox; the XPC update helper expects the main app to be sandboxed."
   exit 1
 fi
-if codesign -d --entitlements :- "$HELPER_OUT" 2>/dev/null | grep -q 'com.apple.security.app-sandbox'; then
+if ! "$ENTITLEMENT_CHECK" "$HELPER_OUT" must-not-have com.apple.security.app-sandbox; then
   echo "ERROR: XPC update helper must NOT be sandboxed."
   exit 1
 fi

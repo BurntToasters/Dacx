@@ -30,8 +30,9 @@ abstract final class UpdateLaunchPolicy {
     Duration maxAge = defaultMaxAge,
   }) {
     if (marker == null) return const UpdateLaunchNoticeDecision.none();
-    final targetVersion = marker['target_version'] as String?;
-    if (targetVersion == null) return const UpdateLaunchNoticeDecision.none();
+    final targetRaw = marker['target_version'];
+    if (targetRaw is! String) return const UpdateLaunchNoticeDecision.none();
+    final targetVersion = targetRaw;
 
     final startedRaw = marker['started_at_ms'];
     final startedAt = startedRaw is int

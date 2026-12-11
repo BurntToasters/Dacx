@@ -60,6 +60,13 @@ draft, build, and upload steps only, not for `release:prepare`.
 
 ## Verify draft before publishing
 
+Each platform signs and uploads only its own artifacts. On the verifying machine,
+gather all six artifacts into `release/` first:
+
+```text
+gh release download <tag> --dir release
+```
+
 Create a passing package proof report for **every shipped format** under:
 
 ```text

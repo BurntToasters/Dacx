@@ -72,7 +72,9 @@ class AdvancedPlaybackController extends ChangeNotifier {
 
   Future<void> _serializeDelay(Future<void> Function() action) {
     final run = _delayQueue.then((_) => action());
-    _delayQueue = run.catchError((Object _) {});
+    _delayQueue = run.catchError((Object _) {
+      // Errors reach the caller through run; the queue only needs to complete.
+    });
     return run;
   }
 

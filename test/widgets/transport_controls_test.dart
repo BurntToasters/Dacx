@@ -106,9 +106,9 @@ void main() {
 
       await tester.tap(find.byKey(const Key('transport-compact-overflow')));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Reopen last file (Ctrl/Cmd+R)'));
+      await tester.ensureVisible(find.text('Reopen last file'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Reopen last file (Ctrl/Cmd+R)'));
+      await tester.tap(find.text('Reopen last file'));
       await tester.pumpAndSettle();
       expect(reopenPressed, isTrue);
     });

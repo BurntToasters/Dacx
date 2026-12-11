@@ -1,55 +1,11 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-class ResumeEntry {
-  final int positionMs;
-  final int lastAccessMs;
-  const ResumeEntry({required this.positionMs, required this.lastAccessMs});
-}
+import 'resume_position_file_store.dart';
+import 'settings/safe_prefs.dart';
 
-abstract class ResumePositionStore {
-  Map<String, ResumeEntry> load();
-
-  Future<Map<String, ResumeEntry>> save(
-    Map<String, ResumeEntry> entries, {
-    Set<String> removed = const {},
-  });
-
-  Future<void> clear();
-
-  static Map<String, ResumeEntry> decode(String? raw) {
-    if (raw == null || raw.isEmpty) return <String, ResumeEntry>{};
-    try {
-      var decoded = jsonDecode(raw);
-      if (decoded is Map && decoded['entries'] is Map) {
-        decoded = decoded['entries'];
-      }
-      if (decoded is! Map) return <String, ResumeEntry>{};
-      final result = <String, ResumeEntry>{};
-      decoded.forEach((key, value) {
-        if (key is String && value is Map) {
-          final p = value['p'];
-          final t = value['t'];
-          if (p is int && p > 0 && t is int && t > 0) {
-            result[key] = ResumeEntry(positionMs: p, lastAccessMs: t);
-          }
-        }
-      });
-      return result;
-    } catch (_) {
-      return <String, ResumeEntry>{};
-    }
-  }
-
-  static Map<String, Map<String, int>> encodeEntries(
-    Map<String, ResumeEntry> entries,
-  ) => {
-    for (final entry in entries.entries)
-      entry.key: {'p': entry.value.positionMs, 't': entry.value.lastAccessMs},
-  };
-}
+export 'resume_position_file_store.dart';
 
 class PrefsResumePositionStore implements ResumePositionStore {
   PrefsResumePositionStore(this._prefs);
@@ -60,44 +16,7 @@ class PrefsResumePositionStore implements ResumePositionStore {
 
   @override
   Map<String, ResumeEntry> load() =>
-      ResumePositionStore.decode(_prefs.getString(key));
-
-  @override
-  Future<Map<String, ResumeEntry>> save(
-    Map<String, ResumeEntry> entries, {
-    Set<String> removed = const {},
-  }) async {
-    if (entries.isEmpty) {
-      await _prefs.remove(key);
-    } else {
-      await _prefs.setString(
-        key,
-        jsonEncode(ResumePositionStore.encodeEntries(entries)),
-      );
-    }
-    return Map<String, ResumeEntry>.of(entries);
-  }
-
-  @override
-  Future<void> clear() => _prefs.remove(key);
-}
-
-class FileResumePositionStore implements ResumePositionStore {
-  FileResumePositionStore(this.path, {this.maxEntries = 100});
-
-  final String path;
-  final int maxEntries;
-
-  @override
-  Map<String, ResumeEntry> load() {
-    try {
-      final file = File(path);
-      if (!file.existsSync()) return <String, ResumeEntry>{};
-      return ResumePositionStore.decode(file.readAsStringSync());
-    } catch (_) {
-      return <String, ResumeEntry>{};
-    }
-  }
+      ResumePositionStore.decode(_prefs.stringOrNull(key));
 
   @override
   Future<Map<String, ResumeEntry>> save(
@@ -111,43 +30,50 @@ class FileResumePositionStore implements ResumePositionStore {
         merged[key] = local;
       }
     });
-    if (merged.length > maxEntries) {
-      final ordered = merged.entries.toList()
-        ..sort((a, b) => a.value.lastAccessMs.compareTo(b.value.lastAccessMs));
-      final overflow = merged.length - maxEntries;
-      for (var i = 0; i < overflow; i++) {
-        merged.remove(ordered[i].key);
-      }
-    }
-    _writeAtomically(
-      jsonEncode({
-        'v': 1,
-        'entries': ResumePositionStore.encodeEntries(merged),
-      }),
-    );
+    await _write(merged);
     return merged;
   }
 
   @override
-  Future<void> clear() async {
-    try {
-      final file = File(path);
-      if (file.existsSync()) file.deleteSync();
-    } catch (_) {}
+  Future<Map<String, ResumeEntry>> touch(
+    Map<String, ResumeEntry> entries,
+  ) async {
+    final merged = load();
+    var changed = false;
+    entries.forEach((key, local) {
+      final disk = merged[key];
+      if (disk != null && local.lastAccessMs >= disk.lastAccessMs) {
+        merged[key] = ResumeEntry(
+          positionMs: disk.positionMs,
+          lastAccessMs: local.lastAccessMs,
+        );
+        changed = true;
+      }
+    });
+    if (changed) await _write(merged);
+    return merged;
   }
 
-  void _writeAtomically(String contents) {
-    final target = File(path);
-    target.parent.createSync(recursive: true);
-    final temp = File('$path.$pid.tmp');
-    try {
-      temp.writeAsStringSync(contents, flush: true);
-      temp.renameSync(path);
-    } catch (_) {
-      try {
-        if (temp.existsSync()) temp.deleteSync();
-      } catch (_) {}
-      rethrow;
+  Future<void> _write(Map<String, ResumeEntry> entries) async {
+    final bool ok;
+    if (entries.isEmpty) {
+      ok = await _prefs.remove(key);
+    } else {
+      ok = await _prefs.setString(
+        key,
+        jsonEncode(ResumePositionStore.encodeEntries(entries)),
+      );
+    }
+    if (!ok) {
+      throw StateError('Resume positions could not be written.');
+    }
+  }
+
+  @override
+  Future<void> clear() async {
+    final removed = await _prefs.remove(key);
+    if (!removed) {
+      throw StateError('Resume positions could not be cleared.');
     }
   }
 }

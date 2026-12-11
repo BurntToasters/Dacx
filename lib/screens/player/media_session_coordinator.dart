@@ -193,7 +193,14 @@ class MediaSessionCoordinator {
     int? gen,
   }) async {
     if (isDisposed()) return;
-    if (gen != null && !playback.isLoadCurrent(gen)) return;
+    // Callers without a generation (duration, album-art settle) bind the
+    // refresh to the load that was current when it started.
+    final generation = gen ?? playback.loadGeneration;
+    bool stillCurrent() =>
+        !isDisposed() &&
+        playback.isLoadCurrent(generation) &&
+        player.currentSource == source;
+    if (!stillCurrent()) return;
     final pushToSession = settings.mediaSessionEnabled;
     String? artist;
     String? album;
@@ -205,10 +212,13 @@ class MediaSessionCoordinator {
     } catch (_) {
       // Metadata is best-effort; title falls back to display name.
     }
-    if (gen != null && !playback.isLoadCurrent(gen)) return;
-    final title = (metaTitle != null && metaTitle.trim().isNotEmpty)
+    if (!stillCurrent()) return;
+    final tagTitle = (metaTitle != null && metaTitle.trim().isNotEmpty)
         ? metaTitle.trim()
-        : source.displayName;
+        : null;
+    // The OS media session keeps the file name; on-screen titles drop the extension.
+    final title = tagTitle ?? source.displayName;
+    final displayTitle = tagTitle ?? PlayerController.titleFor(source);
     final artistName = (artist != null && artist.trim().isNotEmpty)
         ? artist.trim()
         : null;
@@ -217,7 +227,7 @@ class MediaSessionCoordinator {
         : null;
     if (isMounted()) {
       update(() {
-        _displayTitle = title;
+        _displayTitle = displayTitle;
         _displayArtist = artistName;
         _displayAlbum = albumName;
       });
@@ -229,14 +239,14 @@ class MediaSessionCoordinator {
     } else if (!exportArt) {
       artUri = _lastArtUri;
     }
-    if (gen != null && !playback.isLoadCurrent(gen)) return;
+    if (!stillCurrent()) return;
     await mediaSession.updateMetadata(
       title: title,
       artist: artistName,
       album: albumName,
       duration: duration ?? player.duration,
       artUri: artUri,
-      trackIdentity: '${source.value}#${playback.loadGeneration}',
+      trackIdentity: '${source.value}#$generation',
       isAudio: player.isAudioFile,
     );
   }
@@ -454,7 +464,16 @@ class MediaSessionCoordinator {
               player.volume = pct;
             });
             settings.volume = pct;
-            unawaited(playerService.setVolume(pct).catchError((_) {}));
+            unawaited(
+              playerService.setVolume(pct).catchError((Object e) {
+                log(
+                  'media_session_set_volume_failed',
+                  category: DebugLogCategory.system,
+                  message: e.toString(),
+                  severity: DebugSeverity.warn,
+                );
+              }),
+            );
           });
         }
       case MediaSessionDispatchKind.setRate:
@@ -463,8 +482,26 @@ class MediaSessionCoordinator {
           _deferSetting(() => settings.speed = rate);
         }
       case MediaSessionDispatchKind.raise:
-        unawaited(windowManager.show().catchError((_) {}));
-        unawaited(windowManager.focus().catchError((_) {}));
+        unawaited(
+          windowManager.show().catchError((Object e) {
+            log(
+              'media_session_raise_failed',
+              category: DebugLogCategory.system,
+              message: e.toString(),
+              severity: DebugSeverity.warn,
+            );
+          }),
+        );
+        unawaited(
+          windowManager.focus().catchError((Object e) {
+            log(
+              'media_session_raise_failed',
+              category: DebugLogCategory.system,
+              message: e.toString(),
+              severity: DebugSeverity.warn,
+            );
+          }),
+        );
       case MediaSessionDispatchKind.quit:
         final onQuit = onQuitRequest();
         if (onQuit != null) {
@@ -475,8 +512,22 @@ class MediaSessionCoordinator {
             if (isDisposed()) return;
             try {
               await windowManager.setPreventClose(false);
-            } catch (_) {}
-            await windowManager.destroy().catchError((_) {});
+            } catch (e) {
+              log(
+                'media_session_quit_prevent_close_failed',
+                category: DebugLogCategory.system,
+                message: e.toString(),
+                severity: DebugSeverity.warn,
+              );
+            }
+            await windowManager.destroy().catchError((Object e) {
+              log(
+                'media_session_quit_destroy_failed',
+                category: DebugLogCategory.system,
+                message: e.toString(),
+                severity: DebugSeverity.warn,
+              );
+            });
           }());
         }
       case MediaSessionDispatchKind.noop:

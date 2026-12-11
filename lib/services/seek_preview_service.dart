@@ -11,12 +11,27 @@ import '../playback/seek_preview_utils.dart';
 /// muted secondary [Player] that we seek to the requested timestamp and
 /// screenshot on demand.
 class SeekPreviewService {
-  SeekPreviewService({@visibleForTesting this._captureForTesting});
+  SeekPreviewService({
+    @visibleForTesting this._captureForTesting,
+    @visibleForTesting this._ensureForTesting,
+    @visibleForTesting this._openForTesting,
+  });
 
   final Future<Uint8List?> Function(int key)? _captureForTesting;
+  final Future<void> Function()? _ensureForTesting;
+  final Future<void> Function(String path)? _openForTesting;
 
   @visibleForTesting
-  void markReadyForTesting(String path) => _loadedPath = path;
+  void markReadyForTesting(String path) {
+    // Treat the test seam like a source change so stale captures and cache
+    // entries from the previous path cannot satisfy a request for this one.
+    _sourceGeneration++;
+    _cancelPendingWork();
+    _prefetchQueue.clear();
+    _prefetchScheduled.clear();
+    _cache.clear();
+    _loadedPath = path;
+  }
 
   static const int _quantumMs = SeekPreviewUtils.defaultQuantumMs;
   static const int _cacheLimit = 192;
@@ -41,11 +56,17 @@ class SeekPreviewService {
   Timer? _debounceTimer;
   Completer<Uint8List?>? _pendingCompleter;
   int? _pendingKey;
+  int _pendingRequestId = 0;
+  int _requestSequence = 0;
   bool _busy = false;
 
   final Queue<int> _prefetchQueue = Queue<int>();
   final Set<int> _prefetchScheduled = {};
   bool _prefetching = false;
+
+  /// Serializes every seek/screenshot pair so foreground and prefetch work
+  /// never drive the hidden player at the same time.
+  Future<void> _workTail = Future<void>.value();
 
   bool get enabled => _enabled;
   bool get isReady => _player != null && _loadedPath != null;
@@ -67,24 +88,27 @@ class SeekPreviewService {
       return;
     }
     if (!_enabled) {
-      _loadedPath = null;
+      await _teardown();
       return;
     }
     if (_loadedPath == normalized && _player != null) return;
     _sourceGeneration++;
-    final generation = _sourceGeneration;
-    final pendingCompleter = _pendingCompleter;
-    if (pendingCompleter != null && !pendingCompleter.isCompleted) {
-      pendingCompleter.complete(null);
-    }
-    _pendingCompleter = null;
-    _pendingKey = null;
-    _debounceTimer?.cancel();
-    _debounceTimer = null;
+    _cancelPendingWork();
     _cache.clear();
     _prefetchQueue.clear();
     _prefetchScheduled.clear();
-    await _ensurePlayer();
+    _loadedPath = null;
+    final generation = _sourceGeneration;
+    final ensure = _ensureForTesting;
+    await (ensure != null ? ensure() : _ensurePlayer());
+    if (_disposed || generation != _sourceGeneration) return;
+    final open = _openForTesting;
+    if (open != null) {
+      await open(normalized);
+      if (_disposed || generation != _sourceGeneration) return;
+      _loadedPath = normalized;
+      return;
+    }
     final p = _player;
     if (p == null) return;
     try {
@@ -97,6 +121,8 @@ class SeekPreviewService {
           debugPrint('Dacx: seek-preview setVolume failed: $e');
         }
       }
+      // setVolume is another await; a newer source may have started.
+      if (_disposed || generation != _sourceGeneration) return;
       _loadedPath = normalized;
     } catch (e) {
       if (_disposed || generation != _sourceGeneration) return;
@@ -165,16 +191,18 @@ class SeekPreviewService {
       return Future.value(cached);
     }
 
-    if (_pendingCompleter != null && !_pendingCompleter!.isCompleted) {
+    final pending = _pendingCompleter;
+    if (pending != null && !pending.isCompleted) {
       _pendingKey = key;
       _debounceTimer?.cancel();
       _debounceTimer = Timer(_debounce, _runPending);
-      return _pendingCompleter!.future;
+      return pending.future;
     }
 
     final completer = Completer<Uint8List?>();
     _pendingCompleter = completer;
     _pendingKey = key;
+    _pendingRequestId = ++_requestSequence;
     _debounceTimer?.cancel();
     _debounceTimer = Timer(_debounce, _runPending);
     return completer.future;
@@ -187,50 +215,107 @@ class SeekPreviewService {
     if (_busy || _disposed) return;
     final key = _pendingKey;
     final completer = _pendingCompleter;
-    if (key == null || completer == null) return;
+    final requestId = _pendingRequestId;
+    if (key == null || completer == null || completer.isCompleted) return;
     _busy = true;
+    _debounceTimer?.cancel();
+    _debounceTimer = null;
     try {
-      final cached = _cache.get(key);
-      if (cached != null) {
-        if (!completer.isCompleted) completer.complete(cached);
-        _pendingCompleter = null;
-        _pendingKey = null;
-        if (!_disposed) _scheduleNeighborPrefetch(key);
-        return;
-      }
-      final bytes = await _captureAt(key);
-      if (_disposed) {
-        if (!completer.isCompleted) completer.complete(null);
-        return;
-      }
-      if (_pendingKey != key) return;
-      if (!completer.isCompleted) completer.complete(bytes);
-      _pendingCompleter = null;
-      _pendingKey = null;
-      if (bytes != null) _scheduleNeighborPrefetch(key);
+      await _serializeWork(
+        () => _runPendingWork(
+          key: key,
+          completer: completer,
+          requestId: requestId,
+          generation: _sourceGeneration,
+        ),
+      );
     } finally {
       _busy = false;
       if (!_disposed) {
         if (_pendingCompleter != null && !(_debounceTimer?.isActive ?? false)) {
           unawaited(Future.microtask(_runPending));
-        } else {
+        } else if (_pendingCompleter == null) {
           unawaited(_drainPrefetch());
         }
       }
     }
   }
 
-  Future<Uint8List?> _captureAt(int key) async {
-    if (_disposed) return null;
+  Future<void> _runPendingWork({
+    required int key,
+    required Completer<Uint8List?> completer,
+    required int requestId,
+    required int generation,
+  }) async {
+    if (_disposed) {
+      if (!completer.isCompleted) completer.complete(null);
+      return;
+    }
+    if (generation != _sourceGeneration || requestId != _pendingRequestId) {
+      // A source change, teardown or newer request replaced this work while it
+      // waited for the player. Never complete or clear the newer request.
+      if (!completer.isCompleted) completer.complete(null);
+      return;
+    }
+
+    final cached = _cache.get(key);
+    if (cached != null) {
+      // Another hover may have retargeted the shared pending request while
+      // this one waited. Leave it for its own debounce in that case.
+      if (_pendingKey != key) return;
+      if (!completer.isCompleted) completer.complete(cached);
+      _clearPending(completer, requestId);
+      _scheduleNeighborPrefetch(key);
+      return;
+    }
+
+    Uint8List? bytes;
+    try {
+      bytes = await _captureAt(key, generation);
+    } catch (e, stackTrace) {
+      if (!completer.isCompleted) completer.completeError(e, stackTrace);
+      _clearPending(completer, requestId);
+      return;
+    }
+    if (_disposed) {
+      if (!completer.isCompleted) completer.complete(null);
+      return;
+    }
+    if (generation != _sourceGeneration) {
+      if (!completer.isCompleted) completer.complete(null);
+      return;
+    }
+    if (requestId != _pendingRequestId) {
+      if (!completer.isCompleted) completer.complete(null);
+      return;
+    }
+    // A newer key superseded this request on the same source. Keep the shared
+    // completer pending so the next debounce can resolve the latest key.
+    if (_pendingKey != key) return;
+    if (!completer.isCompleted) completer.complete(bytes);
+    _clearPending(completer, requestId);
+    if (bytes != null) _scheduleNeighborPrefetch(key);
+  }
+
+  void _clearPending(Completer<Uint8List?> completer, int requestId) {
+    if (requestId != _pendingRequestId) return;
+    if (!identical(_pendingCompleter, completer)) return;
+    _pendingCompleter = null;
+    _pendingKey = null;
+    _pendingRequestId = 0;
+  }
+
+  Future<Uint8List?> _captureAt(int key, int generation) async {
+    if (_disposed || !_enabled || generation != _sourceGeneration) return null;
     final override = _captureForTesting;
     if (override != null) {
       final bytes = await override(key);
-      if (!_disposed && bytes != null) _cache.put(key, bytes);
+      if (_disposed || generation != _sourceGeneration) return null;
+      if (bytes != null) _cache.put(key, bytes);
       return bytes;
     }
     final p = _player;
     if (p == null || _loadedPath == null) return null;
-    final generation = _sourceGeneration;
     try {
       await p.seek(Duration(milliseconds: key));
     } catch (e) {
@@ -238,9 +323,13 @@ class SeekPreviewService {
         debugPrint('Dacx: seek-preview seek failed: $e');
       }
     }
-    if (_disposed) return null;
+    if (_disposed || generation != _sourceGeneration || _player != p) {
+      return null;
+    }
     await Future<void>.delayed(_frameSettleDelay);
-    if (_disposed) return null;
+    if (_disposed || generation != _sourceGeneration || _player != p) {
+      return null;
+    }
     Uint8List? bytes;
     try {
       bytes = await p.screenshot(format: 'image/jpeg');
@@ -250,8 +339,9 @@ class SeekPreviewService {
       }
       bytes = null;
     }
-    if (_disposed) return null;
-    if (generation != _sourceGeneration) return null;
+    if (_disposed || generation != _sourceGeneration || _player != p) {
+      return null;
+    }
     if (bytes != null) _cache.put(key, bytes);
     return bytes;
   }
@@ -276,19 +366,26 @@ class SeekPreviewService {
   }
 
   Future<void> _drainPrefetch() async {
-    if (_prefetching || _busy) return;
+    if (_prefetching || _busy || _disposed || !_enabled) return;
     if (_prefetchQueue.isEmpty) return;
     _prefetching = true;
     try {
       while (!_disposed &&
           _enabled &&
           !_busy &&
-          _prefetchQueue.isNotEmpty &&
-          _pendingCompleter == null) {
+          _pendingCompleter == null &&
+          _prefetchQueue.isNotEmpty) {
         final key = _prefetchQueue.removeFirst();
         _prefetchScheduled.remove(key);
         if (_cache.get(key) != null) continue;
-        await _captureAt(key);
+        final generation = _sourceGeneration;
+        await _serializeWork(() async {
+          if (_disposed || !_enabled || generation != _sourceGeneration) {
+            return;
+          }
+          if (_cache.get(key) != null) return;
+          await _captureAt(key, generation);
+        });
         await Future<void>.delayed(Duration.zero);
       }
     } finally {
@@ -296,14 +393,39 @@ class SeekPreviewService {
     }
   }
 
-  Future<void> _teardown() async {
+  /// Runs [work] after all previously queued seek/screenshot work. The tail
+  /// always advances so one failed capture cannot deadlock later requests.
+  Future<void> _serializeWork(Future<void> Function() work) {
+    final previous = _workTail;
+    final completer = Completer<void>();
+    _workTail = completer.future;
+    return () async {
+      try {
+        await previous;
+        await work();
+      } finally {
+        if (!completer.isCompleted) completer.complete();
+      }
+    }();
+  }
+
+  void _cancelPendingWork() {
     _debounceTimer?.cancel();
     _debounceTimer = null;
-    if (_pendingCompleter != null && !_pendingCompleter!.isCompleted) {
-      _pendingCompleter!.complete(null);
-    }
+    final completer = _pendingCompleter;
     _pendingCompleter = null;
     _pendingKey = null;
+    _pendingRequestId = 0;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete(null);
+    }
+  }
+
+  Future<void> _teardown() async {
+    // Advance before cancelling so any in-flight capture fails its generation
+    // check even if it resumes while this teardown awaits the player disposal.
+    _sourceGeneration++;
+    _cancelPendingWork();
     _prefetchQueue.clear();
     _prefetchScheduled.clear();
     _cache.clear();
