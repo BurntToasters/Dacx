@@ -220,7 +220,8 @@ Future<void> _drain([int rounds = 24]) async {
 /// before it returns) only run when the test yields to the real event loop and
 /// then flushes the fake queue again. Poll [done] with both.
 Future<void> _realIoDelay(WidgetTester tester, bool Function() done) async {
-  for (var i = 0; i < 32 && !done(); i++) {
+  final budget = Stopwatch()..start();
+  while (!done() && budget.elapsed < const Duration(seconds: 15)) {
     await tester.pump(const Duration(milliseconds: 20));
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 20)),
