@@ -38,6 +38,7 @@ import '../widgets/app_snackbar.dart';
 import '../widgets/buffering_indicator.dart';
 import '../widgets/custom_title_bar.dart';
 import '../widgets/keybinds_dialog.dart';
+import '../widgets/update_progress_dialog.dart';
 import 'player/media_session_coordinator.dart';
 import 'player/player_file_pickers.dart';
 import 'player/player_media_info.dart';
@@ -672,6 +673,14 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
 
   void _openSettings() {
     if (_settingsOpen) return;
+    if (UpdateProgressDialog.hasActiveBlockingModal) {
+      _log(
+        'open_settings_blocked_by_update_modal',
+        category: DebugLogCategory.ui,
+        severity: DebugSeverity.warn,
+      );
+      return;
+    }
     _settingsOpen = true;
     unawaited(
       openPlayerSettings(

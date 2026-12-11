@@ -9,6 +9,17 @@ abstract final class BookmarkRetentionPolicy {
     return value;
   }
 
+  /// POSIX spelling normalization that keeps backslashes literal. macOS file
+  /// names may contain `\`, so path rebasing must not turn `AC\DC.mp4` into a
+  /// subdirectory. Covering checks keep using [normalize].
+  static String normalizePosix(String path) {
+    var value = path.trim();
+    while (value.length > 1 && value.endsWith('/')) {
+      value = value.substring(0, value.length - 1);
+    }
+    return value;
+  }
+
   /// True when [directory] is [file] or a parent of [file].
   static bool isCoveringDirectory(String directory, String file) {
     final dir = normalize(directory);

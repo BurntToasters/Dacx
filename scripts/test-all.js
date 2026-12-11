@@ -46,13 +46,25 @@ export function stripAnsi(value) {
 
 // Matches the runner's closing line, e.g. "01:05 +1019 ~2 -1: Some tests failed."
 const flutterSummaryLine =
-  /^\d+:\d+\s+\+\d+(?:\s+~\d+)?(\s+-\d+)?:\s+(All tests passed!|Some tests failed\.)\s*$/gm;
+  /^(?:\d+:\d+\s+\+(\d+)(?:\s+~\d+)?(?:\s+-(\d+))?:\s+(All (?:other )?tests passed!|Some tests failed\.|All tests skipped\.)|(?:🎉 |::error::)(\d+) tests? passed(?:, (\d+) failed)?(?:, \d+ skipped)?\.)\s*$/gm;
 
 function lastFlutterSummary(clean) {
   const matches = [...clean.matchAll(flutterSummaryLine)];
   if (!matches.length) return null;
-  const [, failureCount, message] = matches[matches.length - 1];
-  return { passed: !failureCount && message === "All tests passed!" };
+  const [, legacyPassed, legacyFailed, message, githubPassed, githubFailed] =
+    matches[matches.length - 1];
+  const count = Number(legacyPassed ?? githubPassed);
+  const failed = Number(legacyFailed ?? githubFailed ?? 0);
+  return {
+    count,
+    failed,
+    passed:
+      count > 0 &&
+      failed === 0 &&
+      !matches[matches.length - 1][0].startsWith("::error::") &&
+      (githubPassed !== undefined ||
+        /^All (?:other )?tests passed!$/.test(message)),
+  };
 }
 
 export function flutterTestOutputLooksFailed(output) {
@@ -66,6 +78,7 @@ export function flutterTestOutputLooksFailed(output) {
   if (/^\d+:\d+\s+\+\d+(?:\s+~\d+)?\s+-\d+:.*\[E\]\s*$/m.test(clean)) {
     return true;
   }
+  if (/^::error::\d+ tests? passed(?:,.*)?\.\s*$/m.test(clean)) return true;
   const summary = lastFlutterSummary(clean);
   return summary !== null && !summary.passed;
 }
@@ -92,6 +105,12 @@ function printTail(output) {
 
 export function parseTest(output, results) {
   const cleanOutput = stripAnsi(output);
+  const summary = lastFlutterSummary(cleanOutput);
+  if (summary !== null) {
+    results.test.passed = summary.count;
+    results.test.failed = summary.failed;
+    return;
+  }
   const passedMatch = cleanOutput.match(/(\d+)\s+tests?\s+passed/i);
   const failedMatch = cleanOutput.match(/(\d+)\s+tests?\s+failed/i);
   const allPassedMatch = cleanOutput.match(/All\s+(\d+)\s+tests?\s+passed/i);
@@ -305,7 +324,13 @@ function main() {
     results,
   );
   if (process.env.DACX_SKIP_COVERAGE === "1") {
-    runCommand("test", "fvm", ["flutter", "test"], parseTest, results);
+    runCommand(
+      "test",
+      "fvm",
+      ["flutter", "test", "--reporter=expanded"],
+      parseTest,
+      results,
+    );
     results.coverage.status = "skipped";
     console.log(
       `${colors.blue}⏭  coverage skipped (DACX_SKIP_COVERAGE=1)${colors.reset}\n`,
@@ -314,7 +339,7 @@ function main() {
     const testPassed = runCommand(
       "test",
       "fvm",
-      ["flutter", "test", "--coverage"],
+      ["flutter", "test", "--coverage", "--reporter=expanded"],
       parseTest,
       results,
     );

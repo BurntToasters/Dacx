@@ -146,6 +146,7 @@
   "settingsResetTitle": "Reset Settings",
   "settingsResetConfirm": "This will reset all settings to their default values. Continue?",
   "snackSettingsReset": "Settings reset to defaults.",
+  "snackSettingsResetFailed": "Could not reset settings. Please try again.",
   "settingsOpenSourceLicenses": "Open source licenses",
   "aboutLegalese": "Made With ❤️ By: BurntToasters/Rosie.run",
   "@aboutLegalese": { "description": "Legal line shown in the About dialog under the app version." },

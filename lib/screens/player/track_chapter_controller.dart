@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:media_kit/media_kit.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../models/chapter_info.dart';
 import '../../models/playable_source.dart';
 import '../../playback/chapter_list_loader.dart';
 import '../../playback/chapter_navigation_policy.dart';
@@ -31,10 +32,16 @@ typedef TrackChapterLog = void Function(
 typedef AudioTrackPickerRequest = ({
   List<AudioTrack> tracks,
   String? currentId,
+  int loadGeneration,
 });
 typedef SubtitleTrackPickerRequest = ({
   List<SubtitleTrack> tracks,
   String? currentId,
+  int loadGeneration,
+});
+typedef ChapterPickerRequest = ({
+  List<ChapterInfo> chapters,
+  int loadGeneration,
 });
 
 class TrackChapterController {
@@ -79,6 +86,13 @@ class TrackChapterController {
   final _mixLoadState = PlaybackMixLoadState();
   bool _mixReloadInFlight = false;
   String? _rememberedSubtitleId;
+
+  bool _selectionContextCurrent(int generation) =>
+      isMounted() && !isDisposed() && playback.isLoadCurrent(generation);
+
+  bool _sameSource(PlayableSource? a, PlayableSource? b) =>
+      identical(a, b) ||
+      (a != null && b != null && a.type == b.type && a.value == b.value);
 
   /// The remembered track when it still exists, else the first real track.
   SubtitleTrack _subtitleToRestore(List<SubtitleTrack> subtitles) {
@@ -162,9 +176,10 @@ class TrackChapterController {
           currentIndex: idx,
           listLength: list.length,
         )];
-    await _disableMixForManualTrackSelection();
+    final generation = await _disableMixForManualTrackSelection();
+    if (generation == null || !_selectionContextCurrent(generation)) return;
     final ok = await playerService.setAudioTrack(next);
-    if (!ok) return;
+    if (!ok || !_selectionContextCurrent(generation)) return;
     showOsd(l10n.osdAudioTrack(trackLabel(next.title, next.language, next.id)));
   }
 
@@ -228,51 +243,120 @@ class TrackChapterController {
 
   AudioTrackPickerRequest? audioPickerRequest() {
     final tracks = player.currentTracks;
-    if (tracks == null) return null;
-    final list = tracks.audio
-        .where((t) => t.id != 'auto' && t.id != 'no')
-        .toList(growable: false);
-    return (tracks: list, currentId: player.currentTrackSelection?.audio.id);
+    if (tracks == null || isDisposed()) return null;
+    final generation = playback.loadGeneration;
+    if (!playback.isLoadCurrent(generation)) return null;
+    final list = List<AudioTrack>.unmodifiable(
+      tracks.audio.where((t) => t.id != 'auto' && t.id != 'no'),
+    );
+    return (
+      tracks: list,
+      currentId: player.currentTrackSelection?.audio.id,
+      loadGeneration: generation,
+    );
   }
 
-  Future<void> selectAudioTrackFromPicker(AudioTrack selected) async {
-    await _disableMixForManualTrackSelection();
+  Future<void> selectAudioTrackFromPicker(
+    AudioTrack selected, {
+    required int loadGeneration,
+  }) async {
+    if (!_selectionContextCurrent(loadGeneration)) return;
+    final generation = await _disableMixForManualTrackSelection(
+      loadGeneration: loadGeneration,
+    );
+    if (generation == null || !_selectionContextCurrent(generation)) return;
     final ok = await playerService.setAudioTrack(selected);
-    if (!ok && isMounted()) {
+    if (!_selectionContextCurrent(generation)) return;
+    if (!ok) {
       showMessage(l10n().snackPlaybackOperationFailed(selected.id));
     }
   }
 
   SubtitleTrackPickerRequest? subtitlePickerRequest() {
     final tracks = player.currentTracks;
-    if (tracks == null) return null;
-    final list = [
+    if (tracks == null || isDisposed()) return null;
+    final generation = playback.loadGeneration;
+    if (!playback.isLoadCurrent(generation)) return null;
+    final list = List<SubtitleTrack>.unmodifiable([
       SubtitleTrack.no(),
       ...tracks.subtitle.where((t) => t.id != 'auto' && t.id != 'no'),
-    ];
-    return (tracks: list, currentId: player.currentTrackSelection?.subtitle.id);
+    ]);
+    return (
+      tracks: list,
+      currentId: player.currentTrackSelection?.subtitle.id,
+      loadGeneration: generation,
+    );
   }
 
-  Future<void> selectSubtitleTrackFromPicker(SubtitleTrack selected) async {
+  Future<void> selectSubtitleTrackFromPicker(
+    SubtitleTrack selected, {
+    required int loadGeneration,
+  }) async {
+    if (!_selectionContextCurrent(loadGeneration)) return;
     final ok = await playerService.setSubtitleTrack(selected);
-    if (!ok) return;
+    if (!ok || !_selectionContextCurrent(loadGeneration)) return;
     _rememberSubtitle(selected.id);
     player.subtitlesVisible = selected.id != 'no';
   }
 
+  Future<ChapterPickerRequest?> chapterPickerRequest() async {
+    final generation = playback.loadGeneration;
+    if (!_selectionContextCurrent(generation)) return null;
+    if (player.chapters.isEmpty) {
+      await refreshChapters(gen: generation);
+      if (!_selectionContextCurrent(generation)) return null;
+    }
+    final chapters = List<ChapterInfo>.unmodifiable(player.chapters);
+    if (chapters.isEmpty) return null;
+    return (chapters: chapters, loadGeneration: generation);
+  }
+
+  /// Runs the native attachment inside the playback load queue. Source loads
+  /// cannot switch the engine during `_addTrack`'s track-count probe, and a
+  /// source load queued first invalidates the generation before this runs.
+  Future<bool?> _enqueueExternalAttachment(
+    int generation,
+    Future<bool> Function() attach,
+  ) async {
+    Object? error;
+    var ran = false;
+    var attached = false;
+    await playback.loadQueue.enqueue(
+      () async {
+        if (!_selectionContextCurrent(generation)) return;
+        ran = true;
+        attached = await attach();
+      },
+      onError: (e, st) {
+        error = e;
+      },
+    );
+    if (error != null) throw error!;
+    if (!ran || !_selectionContextCurrent(generation)) return null;
+    return attached;
+  }
+
   Future<void> pickExternalAudio() async {
+    final generation = playback.loadGeneration;
+    if (!_selectionContextCurrent(generation)) return;
     final l10n = this.l10n();
     try {
       final path = await pickers.pickExternalAudioFile();
-      if (path == null) return;
+      if (path == null || !_selectionContextCurrent(generation)) return;
       await captureBookmark(path);
-      final ok = await playerService.addExternalAudio(
-        path,
-        allowUnc: SourceOrigin.fileDialog.allowsUnc,
+      if (!_selectionContextCurrent(generation)) return;
+      final attached = await _enqueueExternalAttachment(
+        generation,
+        () => playerService.addExternalAudio(
+          path,
+          allowUnc: SourceOrigin.fileDialog.allowsUnc,
+        ),
       );
-      if (!isMounted()) return;
-      showOsd(ok ? l10n.osdExternalAudioLoaded : l10n.osdExternalAudioFailed);
-      if (ok) {
+      if (attached == null || !_selectionContextCurrent(generation)) return;
+      showOsd(
+        attached ? l10n.osdExternalAudioLoaded : l10n.osdExternalAudioFailed,
+      );
+      if (attached) {
         cacheTracksForCurrentLoad(playerService.currentTracks);
         update(() {});
       } else {
@@ -284,7 +368,7 @@ class TrackChapterController {
         message: e.toString(),
         severity: DebugSeverity.warn,
       );
-      if (isMounted()) {
+      if (_selectionContextCurrent(generation)) {
         showOsd(l10n.osdExternalAudioFailed);
         showMessage(l10n.osdExternalAudioFailed);
       }
@@ -292,20 +376,28 @@ class TrackChapterController {
   }
 
   Future<void> pickExternalSubtitle() async {
+    final generation = playback.loadGeneration;
+    if (!_selectionContextCurrent(generation)) return;
     final l10n = this.l10n();
     try {
       final path = await pickers.pickExternalSubtitleFile();
-      if (path == null) return;
+      if (path == null || !_selectionContextCurrent(generation)) return;
       await captureBookmark(path);
-      final ok = await playerService.addExternalSubtitle(
-        path,
-        allowUnc: SourceOrigin.fileDialog.allowsUnc,
+      if (!_selectionContextCurrent(generation)) return;
+      final attached = await _enqueueExternalAttachment(
+        generation,
+        () => playerService.addExternalSubtitle(
+          path,
+          allowUnc: SourceOrigin.fileDialog.allowsUnc,
+        ),
       );
-      if (!isMounted()) return;
+      if (attached == null || !_selectionContextCurrent(generation)) return;
       showOsd(
-        ok ? l10n.osdExternalSubtitleLoaded : l10n.osdExternalSubtitleFailed,
+        attached
+            ? l10n.osdExternalSubtitleLoaded
+            : l10n.osdExternalSubtitleFailed,
       );
-      if (ok) {
+      if (attached) {
         cacheTracksForCurrentLoad(playerService.currentTracks);
         update(() {});
       } else {
@@ -317,7 +409,7 @@ class TrackChapterController {
         message: e.toString(),
         severity: DebugSeverity.warn,
       );
-      if (isMounted()) {
+      if (_selectionContextCurrent(generation)) {
         showOsd(l10n.osdExternalSubtitleFailed);
         showMessage(l10n.osdExternalSubtitleFailed);
       }
@@ -382,7 +474,8 @@ class TrackChapterController {
     showOsd(l10n.osdChapter(player.chapters[next].title));
   }
 
-  Future<void> jumpToChapter(int index) async {
+  Future<void> jumpToChapter(int index, {required int loadGeneration}) async {
+    if (!_selectionContextCurrent(loadGeneration)) return;
     await playerService.setChapter(index);
   }
 
@@ -538,35 +631,60 @@ class TrackChapterController {
     showMessage(message);
   }
 
-  Future<void> reloadCurrentForMixChange() async {
+  /// Reloads the current source for a mix change and returns the generation
+  /// started by this reload, or null when another load intervened.
+  Future<int?> reloadCurrentForMixChange() async {
     final source = player.currentSource;
-    if (source == null) return;
-    if (_mixReloadInFlight) return;
+    if (source == null) return null;
+    if (_mixReloadInFlight) return null;
     _mixReloadInFlight = true;
+    final ownGeneration = playback.loadGeneration + 1;
+    var ownReload = false;
     try {
       final savedPos = player.position;
       await reloadSourceForMixChange(source);
-      if (savedPos > Duration.zero) {
+      ownReload =
+          !isDisposed() &&
+          isMounted() &&
+          playback.loadGeneration == ownGeneration &&
+          _sameSource(player.currentSource, source);
+      if (ownReload && savedPos > Duration.zero) {
         await Future<void>.delayed(_mixReloadDelay);
-        if (isMounted() && !isDisposed() && player.currentSource == source) {
+        ownReload =
+            !isDisposed() &&
+            isMounted() &&
+            playback.loadGeneration == ownGeneration &&
+            _sameSource(player.currentSource, source);
+        if (ownReload) {
           unawaited(playerService.seek(savedPos));
         }
       }
     } finally {
       _mixReloadInFlight = false;
     }
+    if (!ownReload || !_selectionContextCurrent(ownGeneration)) return null;
+    return ownGeneration;
   }
 
-  Future<void> _disableMixForManualTrackSelection() async {
-    if (!settings.multiAudioMix && !player.mixActive) return;
+  Future<int?> _disableMixForManualTrackSelection({int? loadGeneration}) async {
+    final generation = loadGeneration ?? playback.loadGeneration;
+    if (!_selectionContextCurrent(generation)) return null;
+    if (!settings.multiAudioMix && !player.mixActive) return generation;
     final wasActive = player.mixActive;
     if (settings.multiAudioMix) {
       settings.multiAudioMix = false;
     }
     await playerService.setProperty('lavfi-complex', '');
+    if (!_selectionContextCurrent(generation)) return null;
     player.mixActive = false;
     if (wasActive) {
-      await reloadCurrentForMixChange();
+      final reloadedGeneration = await reloadCurrentForMixChange();
+      if (reloadedGeneration == null ||
+          !_selectionContextCurrent(reloadedGeneration)) {
+        return null;
+      }
+      return reloadedGeneration;
     }
+    return _selectionContextCurrent(generation) ? generation : null;
   }
 }

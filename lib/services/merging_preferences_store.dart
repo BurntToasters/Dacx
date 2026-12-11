@@ -26,6 +26,16 @@ class MergingPreferencesStore extends SharedPreferencesStorePlatform {
 
   static const _defaultPrefix = 'flutter.';
 
+  /// Prefix used by the legacy plugin for every stored preference key.
+  static const String keyPrefix = _defaultPrefix;
+
+  /// The active store when main installed this implementation, or null when
+  /// the platform uses a different backing store.
+  static MergingPreferencesStore? get active {
+    final store = SharedPreferencesStorePlatform.instance;
+    return store is MergingPreferencesStore ? store : null;
+  }
+
   final Future<File?> Function() _storeFile;
 
   /// Optional lock directory for tests and sandboxes. Production uses the
@@ -98,6 +108,35 @@ class MergingPreferencesStore extends SharedPreferencesStorePlatform {
     return _mutate((map) {
       map[key] = value;
     });
+  }
+
+  /// Applies [change] to the current value of [key] under the same
+  /// cross-process lock as a normal write, against the file as it is now.
+  ///
+  /// A null result removes the key. The returned [previous] and [value] are
+  /// the raw stored value before and after the change. [ok] is false when the
+  /// lock or write failed; callers must not treat the change as durable then.
+  Future<({bool ok, Object? previous, Object? value})> updateValue(
+    String key,
+    Object? Function(Object? current) change,
+  ) {
+    Object? previous;
+    Object? value;
+    final result = _queue.then((_) async {
+      final ok = await _applyChange((map) {
+        previous = map[key];
+        final next = change(previous);
+        value = next;
+        if (next == null) {
+          map.remove(key);
+        } else {
+          map[key] = next;
+        }
+      });
+      return (ok: ok, previous: previous, value: value);
+    });
+    _queue = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
   }
 
   static bool _matches(String key, PreferencesFilter filter) {

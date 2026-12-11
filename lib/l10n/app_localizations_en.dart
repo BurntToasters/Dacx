@@ -382,6 +382,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get snackSettingsReset => 'Settings reset to defaults.';
 
   @override
+  String get snackSettingsResetFailed =>
+      'Could not reset settings. Please try again.';
+
+  @override
   String get settingsOpenSourceLicenses => 'Open source licenses';
 
   @override

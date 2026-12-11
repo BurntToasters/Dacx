@@ -12,5 +12,6 @@ abstract class _SettingsHost extends ChangeNotifier {
   bool _isSafeFilePath(String value);
   String? get screenshotDir;
   bool get resumePlaybackEnabled;
+  bool get _schemaMigrationNeedsResumeV1;
   List<PlaybackMarker> playbackMarkersFor(String source);
 }

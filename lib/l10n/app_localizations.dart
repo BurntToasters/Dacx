@@ -733,6 +733,12 @@ abstract class AppLocalizations {
   /// **'Settings reset to defaults.'**
   String get snackSettingsReset;
 
+  /// No description provided for @snackSettingsResetFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not reset settings. Please try again.'**
+  String get snackSettingsResetFailed;
+
   /// No description provided for @settingsOpenSourceLicenses.
   ///
   /// In en, this message translates to:

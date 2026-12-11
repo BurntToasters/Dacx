@@ -2,8 +2,11 @@ part of '../settings_service.dart';
 
 mixin _ResumeSettings on _SettingsHost {
   final Set<String> _removedResumeKeys = {};
+  final Set<String> _removedResumeKeysWhileSchemaPending = {};
+  final Set<String> _savedResumeKeysWhileSchemaPending = {};
   final Map<String, ResumeEntry> _pendingResumeSaves = {};
   final Map<String, ResumeEntry> _pendingResumeTouches = {};
+  bool _resumeClearedWhileSchemaPending = false;
 
   Map<String, ResumeEntry>? _resumePositionsCache;
   Timer? _resumePersistTimer;
@@ -35,24 +38,42 @@ mixin _ResumeSettings on _SettingsHost {
 
   void _migrateResumePositionsToStore() {
     if (_resumeStore is PrefsResumePositionStore) return;
+    // While the schema chain still has to convert v1 -> v2, only populate the
+    // in-memory resume view. The file-store write and legacy-key removal wait
+    // until the schema destination is durable; otherwise a failed/retried v2
+    // write can race the file migration and leave a resurrectable prefs key.
+    if (_schemaMigrationNeedsResumeV1) {
+      _cacheResumeMigrationEntries();
+      return;
+    }
+    if (_resumeClearRequested || _resumeClearedWhileSchemaPending) {
+      // If the clear already completed, disk contains valid post-clear saves;
+      // retain them. While the clear is still pending, do not read pre-clear
+      // disk into the cache.
+      final merged = _mergeResumeWithDisk(
+        const <String, ResumeEntry>{},
+        queueWrites: false,
+        retainDiskAfterClear: !_resumeClearRequested,
+      );
+      _resumeClearedWhileSchemaPending = false;
+      _removedResumeKeysWhileSchemaPending.clear();
+      _savedResumeKeysWhileSchemaPending.clear();
+      // The legacy view is never imported after a clear, and always release
+      // any v2 key the delayed schema write may have created.
+      _raiseResumeCounter(merged);
+      _resumePositionsCache = Map<String, ResumeEntry>.of(merged);
+      _resumeLegacyKeyPending = true;
+      _resumePersistRequested = true;
+      unawaited(_persistResumePositions());
+      return;
+    }
     if (!_prefs.containsKey(_kResumePositions)) return;
     final legacy = ResumePositionStore.decode(
       _prefs.stringOrNull(_kResumePositions),
     );
-    Map<String, ResumeEntry> disk;
-    try {
-      disk = _resumeStore.load();
-    } catch (_) {
-      disk = <String, ResumeEntry>{};
-    }
-    final merged = Map<String, ResumeEntry>.of(disk);
-    legacy.forEach((key, entry) {
-      final existing = merged[key];
-      if (existing == null || entry.lastAccessMs >= existing.lastAccessMs) {
-        merged[key] = entry;
-        _pendingResumeSaves[key] = entry;
-      }
-    });
+    final merged = _mergeResumeWithDisk(legacy, queueWrites: true);
+    _removedResumeKeysWhileSchemaPending.clear();
+    _savedResumeKeysWhileSchemaPending.clear();
     _raiseResumeCounter(merged);
     _resumePositionsCache = Map<String, ResumeEntry>.of(merged);
     // The legacy key is released only after a successful durable write to
@@ -62,6 +83,96 @@ mixin _ResumeSettings on _SettingsHost {
     _resumeLegacyKeyPending = true;
     _resumePersistRequested = true;
     unawaited(_persistResumePositions());
+  }
+
+  /// Makes legacy resume data visible to first play while the durable schema
+  /// conversion is still in flight. Nothing is written or removed here.
+  void _cacheResumeMigrationEntries() {
+    final Map<String, ResumeEntry> legacy;
+    final v2 = _prefs.stringOrNull(_kResumePositions);
+    if (v2 != null) {
+      legacy = ResumePositionStore.decode(v2);
+    } else {
+      final v1 = _prefs.stringOrNull('resume_positions_v1');
+      if (v1 == null) return;
+      legacy = _decodeLegacyResumePositions(v1);
+    }
+    if (legacy.isEmpty) return;
+    final merged = _mergeResumeWithDisk(legacy, queueWrites: false);
+    _raiseResumeCounter(merged);
+    _resumePositionsCache = Map<String, ResumeEntry>.of(merged);
+  }
+
+  Map<String, ResumeEntry> _mergeResumeWithDisk(
+    Map<String, ResumeEntry> legacy, {
+    required bool queueWrites,
+    bool retainDiskAfterClear = false,
+  }) {
+    Map<String, ResumeEntry> disk;
+    try {
+      disk = _resumeStore.load();
+    } catch (_) {
+      disk = <String, ResumeEntry>{};
+    }
+    final merged = Map<String, ResumeEntry>.of(disk);
+    final clearWins = _resumeClearRequested || _resumeClearedWhileSchemaPending;
+    if (clearWins) {
+      if (!retainDiskAfterClear) merged.clear();
+    } else {
+      legacy.forEach((key, entry) {
+        if (_removedResumeKeys.contains(key) ||
+            _removedResumeKeysWhileSchemaPending.contains(key) ||
+            _savedResumeKeysWhileSchemaPending.contains(key) ||
+            _pendingResumeSaves.containsKey(key)) {
+          return;
+        }
+        final existing = merged[key];
+        if (existing == null || entry.lastAccessMs >= existing.lastAccessMs) {
+          merged[key] = entry;
+          if (queueWrites) _pendingResumeSaves[key] = entry;
+        }
+      });
+    }
+    // Overlay edits made while the schema conversion was awaiting. The
+    // newest explicit save wins over both disk and the legacy view.
+    merged.addAll(_pendingResumeSaves);
+    _pendingResumeTouches.forEach((key, local) {
+      if (_pendingResumeSaves.containsKey(key)) return;
+      final existing = merged[key];
+      if (existing == null) return;
+      merged[key] = ResumeEntry(
+        positionMs: existing.positionMs,
+        lastAccessMs: local.lastAccessMs >= existing.lastAccessMs
+            ? local.lastAccessMs
+            : existing.lastAccessMs,
+      );
+    });
+    for (final key in _removedResumeKeys) {
+      merged.remove(key);
+    }
+    for (final key in _removedResumeKeysWhileSchemaPending) {
+      merged.remove(key);
+    }
+    return merged;
+  }
+
+  Map<String, ResumeEntry> _decodeLegacyResumePositions(String raw) {
+    final result = <String, ResumeEntry>{};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return result;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      decoded.forEach((key, value) {
+        if (key is String && value is int && value > 0) {
+          result[key] = ResumeEntry(positionMs: value, lastAccessMs: now);
+        }
+      });
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('Dacx: legacy resume positions decode failed: $e');
+      }
+    }
+    return result;
   }
 
   /// Writes any pending resume-position cache to disk now. Completes when
@@ -243,11 +354,13 @@ mixin _ResumeSettings on _SettingsHost {
 
   Future<void> _removeLegacyResumePrefsKey() async {
     if (!_resumeLegacyKeyPending) return;
-    if (_prefs.containsKey(_kResumePositions)) {
-      final removed = await _prefs.remove(_kResumePositions);
-      if (!removed) {
-        throw StateError('Legacy resume positions could not be removed.');
-      }
+    // SharedPreferences removes the key from its in-memory cache before the
+    // platform remove completes. After a failed remove containsKey is false
+    // even though the key is still on disk, so a pending removal always calls
+    // remove instead of using the cache as the source of truth.
+    final removed = await _prefs.remove(_kResumePositions);
+    if (!removed) {
+      throw StateError('Legacy resume positions could not be removed.');
     }
     _resumeLegacyKeyPending = false;
   }
@@ -306,8 +419,16 @@ mixin _ResumeSettings on _SettingsHost {
       _pendingResumeSaves.remove(normalized);
       _pendingResumeTouches.remove(normalized);
       _removedResumeKeys.add(normalized);
+      if (_schemaMigrationNeedsResumeV1) {
+        _removedResumeKeysWhileSchemaPending.add(normalized);
+        _savedResumeKeysWhileSchemaPending.remove(normalized);
+      }
     } else {
       _removedResumeKeys.remove(normalized);
+      _removedResumeKeysWhileSchemaPending.remove(normalized);
+      if (_schemaMigrationNeedsResumeV1) {
+        _savedResumeKeysWhileSchemaPending.add(normalized);
+      }
       _pendingResumeTouches.remove(normalized);
       final entry = ResumeEntry(
         positionMs: positionMs,
@@ -329,6 +450,10 @@ mixin _ResumeSettings on _SettingsHost {
         _pendingResumeSaves.remove(key);
         _pendingResumeTouches.remove(key);
         _removedResumeKeys.add(key);
+        if (_schemaMigrationNeedsResumeV1) {
+          _removedResumeKeysWhileSchemaPending.add(key);
+          _savedResumeKeysWhileSchemaPending.remove(key);
+        }
       }
     }
     _resumePositionsCache = Map<String, ResumeEntry>.of(positions);
@@ -344,6 +469,11 @@ mixin _ResumeSettings on _SettingsHost {
     _pendingResumeSaves.clear();
     _pendingResumeTouches.clear();
     _removedResumeKeys.clear();
+    _removedResumeKeysWhileSchemaPending.clear();
+    _savedResumeKeysWhileSchemaPending.clear();
+    if (_schemaMigrationNeedsResumeV1) {
+      _resumeClearedWhileSchemaPending = true;
+    }
     _resumeMigrationWritePending = false;
     if (_prefs.containsKey(_kResumePositions)) _resumeLegacyKeyPending = true;
     _resumeClearRequested = true;

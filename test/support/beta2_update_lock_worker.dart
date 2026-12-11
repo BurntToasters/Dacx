@@ -6,7 +6,7 @@
 //
 // Usage:
 //   dart beta2_update_lock_worker.dart <lockDir> <readyFile> <releaseFile>
-//
+
 // Protocol:
 //   - tries to acquire the update-directory lease
 //   - writes "ready <pid>" to <readyFile> when acquired, or "busy" and exits 17

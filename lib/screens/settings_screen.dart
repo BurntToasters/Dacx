@@ -725,7 +725,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
         );
         if (confirm == true) {
           _log('reset_settings_confirmed');
-          await _s.resetAll();
+          try {
+            await _s.resetAll();
+          } catch (e) {
+            _log(
+              'reset_settings_failed',
+              message: e.toString(),
+              severity: DebugSeverity.error,
+            );
+            if (!mounted) return;
+            showAppSnackBar(context, l10n.snackSettingsResetFailed);
+            return;
+          }
           _clearShellLists();
           if (mounted) {
             setState(() {});

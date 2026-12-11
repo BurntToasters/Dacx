@@ -5,7 +5,6 @@ import '../../playback/player_controller.dart';
 import '../../playback/screenshot_saver.dart';
 import '../../services/bookmark_service.dart';
 import '../../services/debug_log_service.dart';
-import '../../services/path_probe.dart';
 import '../../services/player_service.dart';
 import '../../services/settings_service.dart';
 import 'player_log.dart';
@@ -42,14 +41,28 @@ class PlayerScreenshotAction {
       final source = player.currentSource;
       if (source == null) return;
       final configuredDirectory = settings.screenshotDir;
-      final customDirectory =
-          configuredDirectory != null &&
-              await PathProbe.directoryExists(configuredDirectory)
-          ? configuredDirectory
-          : null;
+      String? customDirectory;
+      if (configuredDirectory != null) {
+        // Resolve the bookmark before checking the directory: macOS denies the
+        // raw stat outside a scope. Capture the grant before resolving because
+        // the resolver may refresh or prune bookmark state.
+        final bookmarked =
+            BookmarkService.isSupported &&
+            settings.coveringBookmarkKey(configuredDirectory) != null;
+        final available = await sourceLoad.directoryExistsWithScope(
+          configuredDirectory,
+          preserveBookmarkOnFailure: true,
+        );
+        // A granted custom folder never silently falls back to Pictures. It
+        // either resolves and saves there or reports a directory failure.
+        if (available || bookmarked) customDirectory = configuredDirectory;
+      }
       final saver = ScreenshotSaver(
         capture: (mime) => playerService.screenshot(format: mime),
-        resolveScope: sourceLoad.resolveBookmarkScope,
+        resolveScope: (directory) => sourceLoad.resolveBookmarkScope(
+          directory,
+          preserveBookmarkOnFailure: true,
+        ),
         releaseScope: BookmarkService.stop,
       );
       final result = await saver.save(

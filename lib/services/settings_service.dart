@@ -4,7 +4,9 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 import '../models/playable_source.dart';
 import '../models/update_channel.dart';
@@ -14,9 +16,11 @@ import '../playback/playback_mix_policy.dart';
 import 'app_exit_hooks.dart';
 import 'bookmark_service.dart';
 import 'instance_mode_service.dart';
+import 'merging_preferences_store.dart';
 import 'path_probe.dart';
 import 'resume_position_store.dart';
 import 'settings/safe_prefs.dart';
+import 'storage_file_lock.dart';
 import 'window_metrics.dart';
 
 part 'settings/settings_host.dart';
@@ -63,7 +67,7 @@ class SettingsService extends _SettingsHost
 
   SettingsService(this._prefs, {ResumePositionStore? resumeStore})
     : _resumeStore = resumeStore ?? PrefsResumePositionStore(_prefs) {
-    _runMigrationsIfNeeded();
+    _startSchemaMigrations();
     _migrateResumePositionsToStore();
     AppExitHooks.add(flushPendingWrites);
   }
@@ -80,12 +84,23 @@ class SettingsService extends _SettingsHost
     _resumePersistTimer?.cancel();
     _resumePersistTimer = null;
     unawaited(_persistResumePositions());
+    unawaited(_persistSchemaMigrations());
+    unawaited(_flushRecentFilesWrites());
     super.dispose();
   }
 
   final Map<String, Object> _pendingWrites = {};
   Timer? _pendingWriteTimer;
   Future<void>? _pendingWriteInFlight;
+  Object? _settingsPersistenceError;
+
+  /// Last deferred-write error, if the most recent attempt failed. Failed
+  /// values stay queued (unless a newer value replaced them) and the next
+  /// flush retries them.
+  Object? get settingsPersistenceError => _settingsPersistenceError;
+
+  /// True while a deferred write is waiting for a retry.
+  bool get hasPendingSettingsWrites => _pendingWrites.isNotEmpty;
 
   void _deferWrite(String key, Object value) {
     _pendingWrites[key] = value;
@@ -108,6 +123,10 @@ class SettingsService extends _SettingsHost
   }
 
   Future<void> _drainPendingWrites() async {
+    final retry = <String, Object>{};
+    Object? firstError;
+    StackTrace? firstStack;
+
     // Only one batch may reach the platform at a time. Changes made while it
     // is awaiting completion belong to the same drain, not a competing write.
     while (_pendingWrites.isNotEmpty) {
@@ -115,26 +134,83 @@ class SettingsService extends _SettingsHost
       _pendingWriteTimer = null;
       final batch = Map<String, Object>.of(_pendingWrites);
       _pendingWrites.clear();
-      final writes = <Future<bool>>[];
+      // A value queued after the failed snapshot supersedes that snapshot,
+      // even if the newer write also fails.
+      batch.keys.forEach(retry.remove);
+      final writes = <String, Future<bool>>{};
+      final failed = <String, Object>{};
       batch.forEach((key, value) {
-        switch (value) {
-          case final double v:
-            writes.add(_prefs.setDouble(key, v));
-          case final int v:
-            writes.add(_prefs.setInt(key, v));
-          case final String v:
-            writes.add(_prefs.setString(key, v));
-          case final bool v:
-            writes.add(_prefs.setBool(key, v));
+        try {
+          writes[key] = switch (value) {
+            final double v => _prefs.setDouble(key, v),
+            final int v => _prefs.setInt(key, v),
+            final String v => _prefs.setString(key, v),
+            final bool v => _prefs.setBool(key, v),
+            _ => Future<bool>.value(false),
+          };
+        } catch (error) {
+          failed[key] = error;
         }
       });
-      try {
-        await Future.wait(writes);
-      } catch (e) {
-        if (kDebugMode) {
-          debugPrint('Dacx: deferred settings write failed: $e');
+
+      if (writes.isNotEmpty) {
+        try {
+          final results = await Future.wait(writes.values);
+          var index = 0;
+          for (final key in writes.keys) {
+            if (!results[index++]) {
+              failed[key] = StateError('Deferred settings write failed.');
+            }
+          }
+        } catch (error, stack) {
+          // Future.wait reports only the first error. Retry every value in
+          // this batch unless a newer value was queued for the same key.
+          for (final key in writes.keys) {
+            failed.putIfAbsent(key, () => error);
+          }
+          firstError ??= error;
+          firstStack ??= stack;
         }
       }
+
+      if (failed.isNotEmpty) {
+        failed.forEach((key, error) {
+          if (!_pendingWrites.containsKey(key)) {
+            retry[key] = batch[key]!;
+          }
+          firstError ??= error;
+          firstStack ??= StackTrace.current;
+        });
+        // Drain values that were queued while this batch was failing, so a
+        // newer value still lands in the same flush. Do not immediately retry
+        // the failed snapshot itself.
+        if (_pendingWrites.isNotEmpty) continue;
+        break;
+      }
+      if (retry.isEmpty) _settingsPersistenceError = null;
+    }
+
+    if (retry.isNotEmpty) {
+      retry.forEach((key, value) {
+        if (!_pendingWrites.containsKey(key)) {
+          _pendingWrites[key] = value;
+        }
+      });
+      // Never spin on a failing platform inside one flush. The queued values
+      // stay observable through hasPendingSettingsWrites and the next explicit
+      // flush or edit retries them. A failure superseded by a newer value that
+      // succeeded is not reported.
+      _recordSettingsPersistenceError(
+        firstError ?? StateError('Deferred settings write failed.'),
+        firstStack ?? StackTrace.current,
+      );
+    }
+  }
+
+  void _recordSettingsPersistenceError(Object error, StackTrace stack) {
+    _settingsPersistenceError = error;
+    if (kDebugMode) {
+      debugPrint('Dacx: deferred settings write failed: $error');
     }
   }
 
@@ -144,16 +220,18 @@ class SettingsService extends _SettingsHost
       _pendingWriteTimer = null;
       final pending = _writePending();
       final resume = flushResumePositions();
-      await Future.wait([pending, resume]);
-      // Either lane can receive changes while the other is still awaiting I/O.
-      // A failed resume attempt leaves work queued but must not spin here; the
-      // error is exposed through resumePersistenceError and the next flush or
-      // edit retries it.
-    } while (_pendingWrites.isNotEmpty ||
-        _pendingWriteInFlight != null ||
-        _resumePersistTimer != null ||
-        _resumePersistInFlight != null ||
-        (_resumePersistenceError == null && _resumeHasPendingWork));
+      final recents = _flushRecentFilesWrites();
+      final schema = _persistSchemaMigrations();
+      await Future.wait([pending, resume, recents, schema]);
+      // Each lane can receive changes while another is still awaiting I/O.
+      // A failed attempt leaves work queued but must not spin here; the error
+      // is exposed through the lane's error getter and the next flush or edit
+      // retries it.
+    } while ((_settingsPersistenceError == null &&
+            (_pendingWrites.isNotEmpty || _pendingWriteInFlight != null)) ||
+        (_resumePersistenceError == null && _resumeHasPendingWork) ||
+        (_schemaMigrationPending && _schemaMigrationError == null) ||
+        _recentFilesWritesPending);
   }
 
   /// Re-reads preferences that another Dacx window may have written.
@@ -218,80 +296,150 @@ class SettingsService extends _SettingsHost
   /// settings key is added/removed/renamed/retyped in a way that needs to
   /// transform existing data on disk.
   ///
-  /// Each migration is a synchronous function `(prefs) => void` that takes
-  /// the schema from version `i` to version `i + 1`, where `i` is the
-  /// migration's index in [_migrations].
+  /// Each migration takes the schema from version `i` to version `i + 1`,
+  /// where `i` is the migration's index in [_migrations]. It returns true
+  /// only after every destination write is durable, so a false result or a
+  /// thrown error keeps the source key and the migration queued for retry.
   static const int currentSchemaVersion = 4;
 
   /// `_migrations[i]` upgrades from version `i` to version `i + 1`.
   /// Adding a new migration: append, then bump [currentSchemaVersion] to
   /// match the new list length.
-  static final List<void Function(SharedPreferences)> _migrations =
-      <void Function(SharedPreferences)>[
-        // 0 -> 1: baseline. No transform; just stamps the schema version on
-        // existing installs so future migrations have a known starting point.
-        (prefs) {},
-        // 1 -> 2: convert resume_positions_v1 (Map<path,int>) into
-        // resume_positions_v2 (Map<path,{p,t}>). Existing entries are stamped
-        // with the current wall-clock so subsequent LRU eviction has a starting
-        // ordering; v1 key is removed.
-        (prefs) {
-          final raw = prefs.stringOrNull('resume_positions_v1');
-          if (raw == null) return;
-          try {
-            final decoded = jsonDecode(raw);
-            if (decoded is! Map) {
-              prefs.remove('resume_positions_v1');
-              return;
-            }
-            final now = DateTime.now().millisecondsSinceEpoch;
-            final upgraded = <String, Map<String, int>>{};
-            decoded.forEach((key, value) {
-              if (key is String && value is int && value > 0) {
-                upgraded[key] = {'p': value, 't': now};
-              }
-            });
-            if (upgraded.isNotEmpty) {
-              prefs.setString('resume_positions_v2', jsonEncode(upgraded));
-            }
-            prefs.remove('resume_positions_v1');
-          } catch (e) {
-            if (kDebugMode) {
-              debugPrint('Dacx: resume_positions_v1 migration failed: $e');
-            }
-            prefs.remove('resume_positions_v1');
-          }
-        },
-        // 2 -> 3: historically introduced playlist_queue_v1 (no transform;
-        // stamped schema only). Queue persistence was removed in 3 -> 4.
-        (prefs) {},
-        // 3 -> 4: drop session queue restore; remove playlist_queue_v1.
-        (prefs) {
-          prefs.remove('playlist_queue_v1');
-        },
-      ];
+  static final List<_SettingsMigration> _migrations = <_SettingsMigration>[
+    // 0 -> 1: baseline. No transform; just stamps the schema version on
+    // existing installs so future migrations have a known starting point.
+    _noopSettingsMigration,
+    // 1 -> 2: convert resume_positions_v1 (Map<path,int>) into
+    // resume_positions_v2 (Map<path,{p,t}>). Existing entries are stamped
+    // with the current wall-clock so subsequent LRU eviction has a starting
+    // ordering; v1 key is released only after the destination is durable.
+    _migrateResumePositionsV1,
+    // 2 -> 3: historically introduced playlist_queue_v1 (no transform;
+    // stamped schema only). Queue persistence was removed in 3 -> 4.
+    _noopSettingsMigration,
+    // 3 -> 4: drop session queue restore; remove playlist_queue_v1.
+    _removePlaylistQueueV1,
+  ];
 
-  void _runMigrationsIfNeeded() {
+  bool _schemaMigrationPending = false;
+  int _schemaMigrationNext = 0;
+  final Map<String, Object?> _schemaMigrationScratch = <String, Object?>{};
+  Future<void>? _schemaMigrationInFlight;
+  Object? _schemaMigrationError;
+
+  /// Last schema-migration error, if the migration is waiting for a retry.
+  Object? get schemaMigrationError => _schemaMigrationError;
+
+  /// True while a schema migration still has to become durable.
+  bool get schemaMigrationPending => _schemaMigrationPending;
+
+  @override
+  bool get _schemaMigrationNeedsResumeV1 =>
+      _schemaMigrationPending && _schemaMigrationNext <= 1;
+
+  void _startSchemaMigrations() {
     // Fresh install: no settings keys have been written yet; stamp the
     // current schema version and skip running any migrations.
     final hasAnyKey = _prefs.getKeys().isNotEmpty;
-    final stored = _prefs.intOrNull(_kSchemaVersion);
     if (!hasAnyKey) {
       _prefs.setInt(_kSchemaVersion, currentSchemaVersion);
       return;
     }
-    final from = stored ?? 0;
+    final stored = _prefs.intOrNull(_kSchemaVersion);
+    // A negative index is a corrupt/pre-baseline marker. Treat it as version
+    // zero so the chain still starts at the baseline migration.
+    final from = (stored == null || stored < 0) ? 0 : stored;
     if (from >= currentSchemaVersion) return;
-    for (var i = from; i < currentSchemaVersion; i++) {
-      if (i < _migrations.length) {
-        _migrations[i](_prefs);
-      }
-    }
-    _prefs.setInt(_kSchemaVersion, currentSchemaVersion);
+    _schemaMigrationNext = from;
+    _schemaMigrationPending = true;
+    _schemaMigrationError = null;
+    _schemaMigrationScratch.clear();
+    unawaited(_persistSchemaMigrations());
   }
 
-  int get schemaVersion =>
-      _prefs.intOrNull(_kSchemaVersion) ?? currentSchemaVersion;
+  Future<void> _persistSchemaMigrations() {
+    final inFlight = _schemaMigrationInFlight;
+    if (inFlight != null) return inFlight;
+    if (!_schemaMigrationPending) return Future<void>.value();
+    late final Future<void> tracked;
+    tracked = _drainSchemaMigrations()
+        .then<void>(
+          (_) {},
+          onError: (Object error, StackTrace stack) {
+            _recordSchemaMigrationError(error, stack);
+          },
+        )
+        .whenComplete(() {
+          if (identical(_schemaMigrationInFlight, tracked)) {
+            _schemaMigrationInFlight = null;
+          }
+        });
+    _schemaMigrationInFlight = tracked;
+    return tracked;
+  }
+
+  Future<void> _drainSchemaMigrations() async {
+    if (!_schemaMigrationPending) return;
+    _schemaMigrationError = null;
+    while (_schemaMigrationPending) {
+      if (_schemaMigrationNext >= currentSchemaVersion) {
+        try {
+          final ok = await _prefs.setInt(_kSchemaVersion, currentSchemaVersion);
+          if (!ok) {
+            throw StateError('Settings schema version could not be written.');
+          }
+          _schemaMigrationPending = false;
+          _schemaMigrationScratch.clear();
+        } catch (error, stack) {
+          _recordSchemaMigrationError(error, stack);
+          break;
+        }
+        continue;
+      }
+      if (_schemaMigrationNext < 0 ||
+          _schemaMigrationNext >= _migrations.length) {
+        _recordSchemaMigrationError(
+          StateError('Unknown settings schema index $_schemaMigrationNext.'),
+          StackTrace.current,
+        );
+        break;
+      }
+      final index = _schemaMigrationNext;
+      try {
+        final ok = await _migrations[index](_prefs, _schemaMigrationScratch);
+        if (!ok) {
+          throw StateError('Settings migration ${index + 1} failed.');
+        }
+        _schemaMigrationNext = index + 1;
+        if (index == 1) {
+          // The v2 prefs value is durable now; start (or retry) the file-store
+          // migration from that value. This also covers installs whose schema
+          // migration started after the constructor's initial check.
+          _migrateResumePositionsToStore();
+        }
+      } catch (error, stack) {
+        _recordSchemaMigrationError(error, stack);
+        break;
+      }
+    }
+  }
+
+  void _recordSchemaMigrationError(Object error, StackTrace stack) {
+    _schemaMigrationError = error;
+    if (kDebugMode) {
+      debugPrint('Dacx: settings migration failed: $error');
+    }
+  }
+
+  int get schemaVersion {
+    // While a migration is still becoming durable, expose the target version
+    // (the same value callers saw when migrations were synchronous) without
+    // writing the schema key before the migration succeeds.
+    if (_schemaMigrationPending) return currentSchemaVersion;
+    final stored = _prefs.intOrNull(_kSchemaVersion);
+    if (stored == null || stored < 0) return currentSchemaVersion;
+    return stored;
+  }
 
   /// Persisted preference keys. Renaming requires a migration; keep in sync with
   /// [test/services/frozen_identifiers_test.dart].
@@ -361,6 +509,12 @@ class SettingsService extends _SettingsHost
   static const int resumeTailIgnoreSeconds = 15;
 
   static const int maxRecentFiles = 20;
+
+  /// Forces the macOS reload-and-lock recents path for tests using an
+  /// in-memory platform store. Production selects it for the real macOS store.
+  @visibleForTesting
+  static bool macRecentFilesLockForTesting = false;
+
   static const int maxPlaybackAdjustmentSources = 100;
   static const int maxPlaybackMarkersPerSource = 50;
   static const int maxPlaybackMarkerSources = 100;
@@ -959,11 +1113,31 @@ class SettingsService extends _SettingsHost
     return _writeInstanceFlag(allowMultipleInstances);
   }
 
+  void _invalidateCachedSettings() {
+    _recentFilesCache = null;
+    _eqBandsCache = null;
+    _keybindsCache = null;
+    _resumePositionsCache = null;
+  }
+
   /// Clears all stored preferences and reverts to defaults.
   Future<void> resetAll() async {
     _pendingWriteTimer?.cancel();
     _pendingWriteTimer = null;
+    // A failed batch must not requeue after reset cleared its pending map.
+    final pendingWrites = _pendingWriteInFlight;
+    if (pendingWrites != null) {
+      await pendingWrites;
+    }
     _pendingWrites.clear();
+    _settingsPersistenceError = null;
+    _recentFilesPersistenceError = null;
+
+    // Settle the schema lane before clearing. If its last attempt failed, the
+    // captured source/destination scratch state stays in place so a false
+    // platform clear can still be followed by a successful migration retry.
+    await _persistSchemaMigrations();
+
     _resumePersistTimer?.cancel();
     _resumePersistTimer = null;
     _resumePersistRequested = false;
@@ -979,11 +1153,111 @@ class SettingsService extends _SettingsHost
       throw resumePersistenceError ??
           StateError('Resume positions could not be cleared.');
     }
+    await _flushRecentFilesWrites();
     _resumePositionsCache = null;
-    await _prefs.clear();
-    // Restamp the schema so the next launch does not re-run migrations.
-    _runMigrationsIfNeeded();
+    final cleared = await _prefs.clear();
+    if (!cleared) {
+      // SharedPreferences already evicted its cache. Do not discard schema
+      // scratch here: it is the only recoverable copy of the pending source.
+      throw StateError('Settings could not be reset.');
+    }
+    // The clear is durable; discard any migration scratch and restamp.
+    _schemaMigrationPending = false;
+    _schemaMigrationNext = 0;
+    _schemaMigrationScratch.clear();
+    _schemaMigrationError = null;
+    // A listener or rebuild can have refilled a cache while reset was
+    // awaiting I/O. Drop every cache again after the clear, and once more
+    // immediately before notifying in case the final await rebuilt one.
+    _invalidateCachedSettings();
+    _startSchemaMigrations();
     await syncInstanceModeFlag();
+    _invalidateCachedSettings();
     notifyListeners();
   }
+}
+
+typedef _SettingsMigration = Future<bool> Function(
+  SharedPreferences prefs,
+  Map<String, Object?> scratch,
+);
+
+Future<bool> _noopSettingsMigration(
+  SharedPreferences prefs,
+  Map<String, Object?> scratch,
+) async => true;
+
+Future<bool> _migrateResumePositionsV1(
+  SharedPreferences prefs,
+  Map<String, Object?> scratch,
+) async {
+  const sourceKey = 'resume_positions_v1';
+  const destinationKey = 'resume_positions_v2';
+  const capturedKey = 'resume_v1_captured';
+  const rawKey = 'resume_v1_raw';
+  const destinationStateKey = 'resume_v1_destination';
+
+  if (scratch[capturedKey] != true) {
+    if (!prefs.containsKey(sourceKey)) return true;
+    scratch[capturedKey] = true;
+    scratch[rawKey] = prefs.stringOrNull(sourceKey) ?? '';
+  }
+
+  if (!scratch.containsKey(destinationStateKey)) {
+    final raw = scratch[rawKey] as String?;
+    String? destination;
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          final now = DateTime.now().millisecondsSinceEpoch;
+          final upgraded = <String, Map<String, int>>{};
+          decoded.forEach((key, value) {
+            if (key is String && value is int && value > 0) {
+              upgraded[key] = {'p': value, 't': now};
+            }
+          });
+          if (upgraded.isNotEmpty) {
+            destination = jsonEncode(upgraded);
+          }
+        }
+      } catch (e) {
+        if (kDebugMode) {
+          debugPrint('Dacx: resume_positions_v1 migration failed: $e');
+        }
+      }
+    }
+    scratch[destinationStateKey] = destination;
+  }
+
+  final destination = scratch[destinationStateKey] as String?;
+  if (destination != null) {
+    final written = await prefs.setString(destinationKey, destination);
+    if (!written) return false;
+  }
+  // The source may already be gone from the SharedPreferences cache after a
+  // failed remove. The captured scratch state proves it still has to be
+  // removed from disk, so retries call remove directly.
+  final removed = await prefs.remove(sourceKey);
+  if (!removed) return false;
+  scratch
+    ..remove(capturedKey)
+    ..remove(rawKey)
+    ..remove(destinationStateKey);
+  return true;
+}
+
+Future<bool> _removePlaylistQueueV1(
+  SharedPreferences prefs,
+  Map<String, Object?> scratch,
+) async {
+  const key = 'playlist_queue_v1';
+  const pendingKey = 'playlist_queue_v1_pending';
+  final pending = scratch[pendingKey] == true;
+  if (!pending && !prefs.containsKey(key)) return true;
+  scratch[pendingKey] = true;
+  final removed = await prefs.remove(key);
+  if (!removed) return false;
+  scratch.remove(pendingKey);
+  return true;
 }

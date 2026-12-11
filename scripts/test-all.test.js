@@ -88,6 +88,60 @@ test("accepts a passing summary with skipped tests", () => {
   assert.equal(flutterTestRunSucceeded(output, 0), true);
 });
 
+test("accepts pinned GitHub reporter success with optional skips", () => {
+  for (const output of [
+    "🎉 1 test passed.\n",
+    "🎉 85 tests passed.\r\n",
+    "🎉 85 tests passed, 2 skipped.\n",
+    "\x1b[32m🎉 85 tests passed.\x1b[0m\n",
+  ]) {
+    assert.equal(flutterTestRunSucceeded(output, 0), true, output);
+    assert.equal(flutterTestRunSucceeded(output, 1), false, output);
+  }
+});
+
+test("accepts compact success with skipped tests", () => {
+  const output =
+    "00:10 +85 ~2: 2 skipped tests.\n00:10 +85 ~2: All other tests passed!\n";
+  assert.equal(flutterTestRunSucceeded(output, 0), true);
+});
+
+test("rejects GitHub failures, all-skipped, and embedded success phrases", () => {
+  for (const output of [
+    "::error::85 tests passed, 1 failed.\n",
+    "🎉 85 tests passed, 1 failed, 2 skipped.\n",
+    "🎉 0 tests passed, 2 skipped.\n",
+    "00:10 +0 ~2: All tests skipped.\n",
+    "log: 🎉 85 tests passed.\n",
+    "00:01 +2: banner says 🎉 85 tests passed.\n",
+  ]) {
+    assert.equal(flutterTestRunSucceeded(output, 0), false, output);
+  }
+});
+
+test("parses final reporter counts rather than earlier progress", () => {
+  const results = testAll.createInitialResults();
+  testAll.parseTest(
+    "00:01 +2: working\n00:10 +85 ~2: All other tests passed!\n",
+    results,
+  );
+  assert.equal(results.test.passed, 85);
+  assert.equal(results.test.failed, 0);
+  testAll.parseTest(
+    "🎉 12 tests passed.\n::error::13 tests passed, 2 failed, 1 skipped.\n",
+    results,
+  );
+  assert.equal(results.test.passed, 13);
+  assert.equal(results.test.failed, 2);
+  assert.equal(
+    flutterTestRunSucceeded(
+      "🎉 12 tests passed.\n::error::13 tests passed, 2 failed.\n",
+      0,
+    ),
+    false,
+  );
+});
+
 test("rejects a real load failure line on its own", () => {
   const output = [
     '  Failed to load "C:/Users/main/github/DACX/test/foo_test.dart":',

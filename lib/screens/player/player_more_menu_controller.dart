@@ -184,7 +184,10 @@ class PlayerMoreMenuController {
       currentId: request.currentId,
     );
     if (selected != null) {
-      await trackController.selectAudioTrackFromPicker(selected);
+      await trackController.selectAudioTrackFromPicker(
+        selected,
+        loadGeneration: request.loadGeneration,
+      );
     }
   }
 
@@ -197,16 +200,22 @@ class PlayerMoreMenuController {
       currentId: request.currentId,
     );
     if (selected != null) {
-      await trackController.selectSubtitleTrackFromPicker(selected);
+      await trackController.selectSubtitleTrackFromPicker(
+        selected,
+        loadGeneration: request.loadGeneration,
+      );
     }
   }
 
   Future<void> showChaptersDialog(BuildContext context) async {
-    if (player.chapters.isEmpty) await trackController.refreshChapters();
-    if (!context.mounted || player.chapters.isEmpty) return;
-    final picked = await pickChapter(context, player.chapters);
+    final request = await trackController.chapterPickerRequest();
+    if (request == null || !context.mounted) return;
+    final picked = await pickChapter(context, request.chapters);
     if (picked != null) {
-      await trackController.jumpToChapter(picked);
+      await trackController.jumpToChapter(
+        picked,
+        loadGeneration: request.loadGeneration,
+      );
     }
   }
 }

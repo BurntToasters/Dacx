@@ -365,7 +365,7 @@ class PlayerOpenActions {
 
   Future<void> removeMissingQueueItems() async {
     var currentRemoved = false;
-    final removed = await playlist().removeMissingFiles(
+    final removed = await sourceLoad.removeMissingQueueFiles(
       onCurrentRemoved: () => currentRemoved = true,
     );
     if (!isMounted()) return;

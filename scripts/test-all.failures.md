@@ -30,3 +30,17 @@ in these cases:
 - `outdated` or `cacert` is shown as PASS instead of ADVISORY.
 - A failing `npm run lint` does not fail `test:all`.
 - A SKIP or ADVISORY step fails the run, or a real failure is counted as SKIP or ADVISORY.
+
+# Pinned Reporter Failure Inventory
+
+Regression cases must exist before changing the gate.
+
+- A GitHub reporter success is rejected despite a zero process exit.
+- A compact success with skipped tests is rejected.
+- A reporter failure, load failure, or nonzero exit is accepted.
+- An all-skipped run or a truncated run is accepted as full proof.
+- A success phrase inside an application log is mistaken for a closing summary.
+- Final counts are taken from an earlier progress line or failure summary.
+
+Run `node --test --test-reporter=tap scripts/test-all.test.js` in the isolated
+runner. Retain the reporter output, exit code, and source hashes as evidence.

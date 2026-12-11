@@ -20,7 +20,9 @@ void main() {
           }),
         });
         final prefs = await SharedPreferences.getInstance();
-        SettingsService(prefs);
+        final service = SettingsService(prefs);
+        addTearDown(service.dispose);
+        await service.flushPendingWrites();
 
         expect(prefs.getString('resume_positions_v1'), isNull);
         final raw = prefs.getString('resume_positions_v2');
@@ -43,7 +45,9 @@ void main() {
           'resume_positions_v1': jsonEncode(['/not-a-map']),
         });
         final prefs = await SharedPreferences.getInstance();
-        SettingsService(prefs);
+        final service = SettingsService(prefs);
+        addTearDown(service.dispose);
+        await service.flushPendingWrites();
 
         expect(prefs.getString('resume_positions_v1'), isNull);
         expect(prefs.getString('resume_positions_v2'), isNull);

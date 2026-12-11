@@ -55,6 +55,7 @@ class SeekDurationLabel extends StatelessWidget {
       button: true,
       focusable: true,
       label: message,
+      value: format(position, duration, showRemaining),
       excludeSemantics: true,
       onTap: onToggle,
       child: Tooltip(

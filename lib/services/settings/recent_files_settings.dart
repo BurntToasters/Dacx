@@ -2,9 +2,16 @@ part of '../settings_service.dart';
 
 mixin _RecentFilesSettings on _SettingsHost {
   List<String>? _recentFilesCache;
+  Future<void> _recentFilesWrites = Future<void>.value();
+  int _recentFilesWritesQueued = 0;
+  Object? _recentFilesPersistenceError;
   int _bookmarkRetentionSeq = 0;
   final Map<int, Set<String>> _retainedBookmarks = <int, Set<String>>{};
   bool _bookmarkRetentionDisposed = false;
+
+  Object? get recentFilesPersistenceError => _recentFilesPersistenceError;
+
+  bool get _recentFilesWritesPending => _recentFilesWritesQueued > 0;
 
   // Cached and read only. Every writer of the recents key clears it.
   List<String> get recentFiles {
@@ -33,17 +40,220 @@ mixin _RecentFilesSettings on _SettingsHost {
   void addRecentFile(String path) {
     final normalizedPath = path.trim();
     if (!_isSafeFilePath(normalizedPath)) return;
-    final current = recentFiles;
-    final files = List<String>.from(current)..remove(normalizedPath);
-    files.insert(0, normalizedPath);
-    if (files.length > SettingsService.maxRecentFiles) {
-      files.removeRange(SettingsService.maxRecentFiles, files.length);
+    final mergingStore = MergingPreferencesStore.active;
+    if (mergingStore != null) {
+      _addRecentFileToMergingStore(mergingStore, normalizedPath);
+      return;
     }
+    if (_useMacRecentFilesLock) {
+      _addRecentFileWithMacLock(normalizedPath);
+      return;
+    }
+    final current = recentFiles;
+    final files = _recentFilesWith(current, normalizedPath);
     if (listEquals(files, current)) return;
     _recentFilesCache = null;
     _prefs.setString(_kRecentFiles, jsonEncode(files));
     _pruneBookmarksToList(files);
     notifyListeners();
+  }
+
+  List<String> _recentFilesWith(List<String> current, String path) {
+    final files = List<String>.from(current)..remove(path);
+    files.insert(0, path);
+    if (files.length > SettingsService.maxRecentFiles) {
+      files.removeRange(SettingsService.maxRecentFiles, files.length);
+    }
+    return files;
+  }
+
+  String get _prefixedRecentFilesKey =>
+      '${MergingPreferencesStore.keyPrefix}$_kRecentFiles';
+
+  bool get _useMacRecentFilesLock {
+    if (MergingPreferencesStore.active != null) return false;
+    if (SettingsService.macRecentFilesLockForTesting) return true;
+    return Platform.isMacOS &&
+        SharedPreferencesStorePlatform.instance
+            is! InMemorySharedPreferencesStore;
+  }
+
+  String get _macRecentFilesLockTarget =>
+      p.join(p.dirname(InstanceModeService.flagFilePath()), 'recent_files');
+
+  void _addRecentFileWithMacLock(String path) {
+    final optimistic = _recentFilesWith(recentFiles, path);
+    final changed = !listEquals(optimistic, recentFiles);
+    if (changed) {
+      _recentFilesCache = List<String>.unmodifiable(optimistic);
+      notifyListeners();
+    }
+    _enqueueRecentFilesWrite(() async {
+      late List<String> latest;
+      await StorageFileLock.withLock(_macRecentFilesLockTarget, () async {
+        await _prefs.reload();
+        latest = _recentFilesWith(_readStoredRecentFiles(), path);
+        final written = await _prefs.setString(
+          _kRecentFiles,
+          jsonEncode(latest),
+        );
+        if (!written) {
+          throw StateError('Recent files could not be saved.');
+        }
+        _recentFilesCache = List<String>.unmodifiable(latest);
+        _pruneBookmarksToList(latest);
+      });
+      _recentFilesPersistenceError = null;
+      if (!_bookmarkRetentionDisposed && !listEquals(latest, optimistic)) {
+        notifyListeners();
+      }
+    });
+  }
+
+  void _clearRecentFilesWithMacLock() {
+    final hadRecents = _prefs.containsKey(_kRecentFiles);
+    _recentFilesCache = const <String>[];
+    if (hadRecents) notifyListeners();
+    _enqueueRecentFilesWrite(() async {
+      var hadLatest = false;
+      var prunedLate = false;
+      await StorageFileLock.withLock(_macRecentFilesLockTarget, () async {
+        await _prefs.reload();
+        hadLatest = _prefs.containsKey(_kRecentFiles);
+        final removed = await _prefs.remove(_kRecentFiles);
+        if (!removed) {
+          throw StateError('Recent files could not be cleared.');
+        }
+        _recentFilesCache = const <String>[];
+        prunedLate = _pruneBookmarksToList(const <String>[]);
+      });
+      _recentFilesPersistenceError = null;
+      if (!_bookmarkRetentionDisposed && (hadLatest || prunedLate)) {
+        notifyListeners();
+      }
+    });
+  }
+
+  void _addRecentFileToMergingStore(
+    MergingPreferencesStore store,
+    String path,
+  ) {
+    final optimistic = _recentFilesWith(recentFiles, path);
+    final changed = !listEquals(optimistic, recentFiles);
+    if (changed) {
+      _recentFilesCache = List<String>.unmodifiable(optimistic);
+      notifyListeners();
+    }
+    _enqueueRecentFilesWrite(() async {
+      final result = await store.updateValue(_prefixedRecentFilesKey, (raw) {
+        final latest = _decodeStoredRecentFiles(raw is String ? raw : '');
+        return jsonEncode(_recentFilesWith(latest, path));
+      });
+      if (!result.ok) {
+        _recordRecentFilesPersistenceError(
+          StateError('Recent files could not be saved.'),
+        );
+        return;
+      }
+      final saved = _decodeStoredRecentFiles(
+        result.value is String ? result.value as String : '',
+      );
+      final reloaded = await _reloadPreferencesFromStore();
+      final latest = reloaded ? _readStoredRecentFiles() : saved;
+      _recentFilesCache = reloaded ? null : List<String>.unmodifiable(saved);
+      if (_pruneBookmarksToList(latest)) {
+        // The bookmark rewrite is another platform write. Joining the store's
+        // queue keeps a caller's next read from racing that prune.
+        await _reloadPreferencesFromStore();
+      }
+      _recentFilesPersistenceError = null;
+      if (!_bookmarkRetentionDisposed && !listEquals(latest, optimistic)) {
+        notifyListeners();
+      }
+    });
+  }
+
+  void _clearRecentFilesInMergingStore(MergingPreferencesStore store) {
+    final hadRecents = _prefs.containsKey(_kRecentFiles);
+    _recentFilesCache = const <String>[];
+    if (hadRecents) notifyListeners();
+    _enqueueRecentFilesWrite(() async {
+      final result = await store.updateValue(
+        _prefixedRecentFilesKey,
+        (_) => null,
+      );
+      if (!result.ok) {
+        _recordRecentFilesPersistenceError(
+          StateError('Recent files could not be cleared.'),
+        );
+        return;
+      }
+      final reloaded = await _reloadPreferencesFromStore();
+      final latest = reloaded ? _readStoredRecentFiles() : const <String>[];
+      _recentFilesCache = reloaded ? null : const <String>[];
+      final prunedLate = _pruneBookmarksToList(latest);
+      if (prunedLate) await _reloadPreferencesFromStore();
+      _recentFilesPersistenceError = null;
+      if (!_bookmarkRetentionDisposed &&
+          (result.previous != null || prunedLate)) {
+        notifyListeners();
+      }
+    });
+  }
+
+  Future<bool> _reloadPreferencesFromStore() async {
+    try {
+      await _prefs.reload();
+      return true;
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('Dacx: recent files reload failed: $e');
+      }
+      return false;
+    }
+  }
+
+  void _enqueueRecentFilesWrite(Future<void> Function() body) {
+    unawaited(
+      _enqueueRecentFilesOperation<void>(() async {
+        await body();
+      }, null),
+    );
+  }
+
+  Future<T> _enqueueRecentFilesOperation<T>(
+    Future<T> Function() body,
+    T fallback,
+  ) {
+    _recentFilesWritesQueued++;
+    final previous = _recentFilesWrites;
+    final result = previous.then<T>((_) async {
+      try {
+        return await body();
+      } catch (error) {
+        _recordRecentFilesPersistenceError(error);
+        return fallback;
+      } finally {
+        _recentFilesWritesQueued--;
+      }
+    });
+    _recentFilesWrites = result.then<void>((_) {});
+    return result;
+  }
+
+  Future<void> _flushRecentFilesWrites() async {
+    while (true) {
+      final tail = _recentFilesWrites;
+      await tail;
+      if (identical(tail, _recentFilesWrites)) return;
+    }
+  }
+
+  void _recordRecentFilesPersistenceError(Object error) {
+    _recentFilesPersistenceError = error;
+    if (kDebugMode) {
+      debugPrint('Dacx: recent files persistence failed: $error');
+    }
   }
 
   Map<String, String> _readBookmarkMap() {
@@ -167,10 +377,89 @@ mixin _RecentFilesSettings on _SettingsHost {
 
   /// Drops Recents entries whose target is gone. Existence checks run off the
   /// UI isolate so a slow or stale mount never freezes the app.
-  Future<bool> pruneRecentFiles({bool notifyListeners = true}) async {
+  ///
+  /// The whole check-and-write runs in the tracked recents lane so reset
+  /// cannot clear prefs while a prune is still writing its pre-reset list.
+  Future<bool> pruneRecentFiles({bool notifyListeners = true}) {
+    return _enqueueRecentFilesOperation(
+      () => _pruneRecentFiles(notifyListeners: notifyListeners),
+      false,
+    );
+  }
+
+  Future<bool> _pruneRecentFiles({required bool notifyListeners}) async {
+    if (_useMacRecentFilesLock) {
+      return _pruneRecentFilesWithMacLock(notifyListeners: notifyListeners);
+    }
     final raw = _prefs.stringOrNull(_kRecentFiles);
     if (raw == null) return false;
     final entries = _decodeStoredRecentFiles(raw);
+    final missing = await _missingRecentFiles(entries);
+
+    // Recents may have changed while the checks ran; apply the result to the
+    // latest on-disk list so concurrent adds and removes are not lost.
+    final mergingStore = MergingPreferencesStore.active;
+    if (mergingStore != null) {
+      final result = await mergingStore.updateValue(_prefixedRecentFilesKey, (
+        raw,
+      ) {
+        final current = _decodeStoredRecentFiles(raw is String ? raw : '');
+        final pruned = current
+            .where((path) => !missing.contains(path))
+            .toList(growable: false);
+        return pruned.isEmpty ? null : jsonEncode(pruned);
+      });
+      if (!result.ok) {
+        _recordRecentFilesPersistenceError(
+          StateError('Recent files could not be pruned.'),
+        );
+        return false;
+      }
+      final saved = _decodeStoredRecentFiles(
+        result.value is String ? result.value as String : '',
+      );
+      final reloaded = await _reloadPreferencesFromStore();
+      final latest = reloaded ? _readStoredRecentFiles() : saved;
+      _recentFilesCache = reloaded ? null : List<String>.unmodifiable(saved);
+      if (_pruneBookmarksToList(latest)) await _reloadPreferencesFromStore();
+      _recentFilesPersistenceError = null;
+      final changed = result.previous != result.value;
+      if (changed && notifyListeners && !_bookmarkRetentionDisposed) {
+        this.notifyListeners();
+      }
+      return changed;
+    }
+    final currentRaw = _prefs.stringOrNull(_kRecentFiles);
+    if (currentRaw == null) return false;
+    final pruned = _decodeStoredRecentFiles(currentRaw)
+        .where((path) => !missing.contains(path))
+        .toList(growable: false);
+    final nextRaw = pruned.isEmpty ? null : jsonEncode(pruned);
+    if (nextRaw == currentRaw) return false;
+
+    // The platform write is awaited inside the tracked recents lane so reset
+    // cannot clear prefs before this prune has committed.
+    _recentFilesCache = null;
+    final bool written;
+    if (nextRaw == null) {
+      written = await _prefs.remove(_kRecentFiles);
+    } else {
+      written = await _prefs.setString(_kRecentFiles, nextRaw);
+    }
+    if (!written) {
+      _recordRecentFilesPersistenceError(
+        StateError('Recent files could not be pruned.'),
+      );
+      return false;
+    }
+    _pruneBookmarksToList(pruned);
+    if (notifyListeners) {
+      this.notifyListeners();
+    }
+    return true;
+  }
+
+  Future<Set<String>> _missingRecentFiles(List<String> entries) async {
     final existingFiles = await PathProbe.existingFiles(
       entries
           .where((path) => !PlayableSource.isSupportedUrl(path))
@@ -186,33 +475,59 @@ mixin _RecentFilesSettings on _SettingsHost {
       if (Platform.isMacOS && await _bookmarkedPathExists(path)) continue;
       missing.add(path);
     }
+    return missing;
+  }
 
-    // Recents may have changed while the checks ran; apply the result to the
-    // current list so concurrent adds and removes are not lost.
-    final currentRaw = _prefs.stringOrNull(_kRecentFiles);
-    if (currentRaw == null) return false;
-    final pruned = _decodeStoredRecentFiles(currentRaw)
-        .where((path) => !missing.contains(path))
-        .toList(growable: false);
-    final nextRaw = pruned.isEmpty ? null : jsonEncode(pruned);
-    if (nextRaw == currentRaw) return false;
-
-    // No await between the re-read and these writes: the in-memory prefs
-    // cache updates synchronously, so the read-modify-write stays atomic.
-    _recentFilesCache = null;
-    if (nextRaw == null) {
-      unawaited(_prefs.remove(_kRecentFiles));
-    } else {
-      unawaited(_prefs.setString(_kRecentFiles, nextRaw));
+  Future<bool> _pruneRecentFilesWithMacLock({
+    required bool notifyListeners,
+  }) async {
+    var changed = false;
+    try {
+      await StorageFileLock.withLock(_macRecentFilesLockTarget, () async {
+        await _prefs.reload();
+        final entries = _readStoredRecentFiles();
+        final missing = await _missingRecentFiles(entries);
+        final currentRaw = _prefs.stringOrNull(_kRecentFiles);
+        final pruned = entries
+            .where((path) => !missing.contains(path))
+            .toList(growable: false);
+        final nextRaw = pruned.isEmpty ? null : jsonEncode(pruned);
+        _recentFilesCache = null;
+        if (nextRaw == currentRaw) return;
+        final bool written;
+        if (nextRaw == null) {
+          written = await _prefs.remove(_kRecentFiles);
+        } else {
+          written = await _prefs.setString(_kRecentFiles, nextRaw);
+        }
+        if (!written) {
+          throw StateError('Recent files could not be pruned.');
+        }
+        _recentFilesCache = List<String>.unmodifiable(pruned);
+        _pruneBookmarksToList(pruned);
+        changed = true;
+      });
+    } catch (error) {
+      _recordRecentFilesPersistenceError(error);
+      return false;
     }
-    _pruneBookmarksToList(pruned);
-    if (notifyListeners) {
+    _recentFilesPersistenceError = null;
+    if (changed && notifyListeners && !_bookmarkRetentionDisposed) {
       this.notifyListeners();
     }
-    return true;
+    return changed;
   }
 
   void clearRecentFiles() {
+    final mergingStore = MergingPreferencesStore.active;
+    if (mergingStore != null) {
+      _clearRecentFilesInMergingStore(mergingStore);
+      return;
+    }
+    if (_useMacRecentFilesLock) {
+      _clearRecentFilesWithMacLock();
+      return;
+    }
     _recentFilesCache = null;
     final hadRecents = _prefs.containsKey(_kRecentFiles);
     if (hadRecents) _prefs.remove(_kRecentFiles);

@@ -98,12 +98,10 @@ void main(List<String> args) async {
   final savedSize = settings.rememberWindow ? settings.windowSize : null;
   var savedPos = settings.rememberWindow ? settings.windowPosition : null;
 
-  if (savedPos != null) {
-    final effectiveSize = savedSize ?? const Size(960, 600);
-    if (!_isPositionOnScreen(savedPos, effectiveSize)) {
-      savedPos = null;
-    }
-  }
+  savedPos = await visibleWindowPosition(
+    savedPos,
+    savedSize ?? const Size(960, 600),
+  );
 
   final windowOptions = WindowOptions(
     size: savedSize ?? const Size(960, 600),
@@ -461,15 +459,16 @@ class _DacxAppState extends State<DacxApp>
   }
 
   Future<void> _syncMinimizeToTray({AppLocalizations? l10n}) async {
-    if (!TrayService.isSupported) return;
     final enabled = widget.settings.minimizeToTray;
     try {
-      await windowManager.setPreventClose(enabled);
+      // Native close must wait for exit hooks even when tray mode is off.
+      await windowManager.setPreventClose(true);
     } catch (e) {
       if (kDebugMode) {
         debugPrint('Dacx: setPreventClose failed: $e');
       }
     }
+    if (!TrayService.isSupported) return;
     if (enabled) {
       await _tray.init(
         labels: TrayLabels.fromL10n(l10n ?? AppLocalizationsEn()),
@@ -533,12 +532,20 @@ class _DacxAppState extends State<DacxApp>
 
   @override
   void onWindowClose() {
+    if (_windowCloseInProgress) return;
+    _windowCloseInProgress = true;
     unawaited(_handleWindowClose());
   }
 
+  bool _windowCloseInProgress = false;
+
   Future<void> _handleWindowClose() async {
     if (widget.settings.minimizeToTray && TrayService.isSupported) {
-      await _tray.hideToTray();
+      try {
+        await _tray.hideToTray();
+      } finally {
+        _windowCloseInProgress = false;
+      }
       return;
     }
     await _runExitHooks();
@@ -553,6 +560,7 @@ class _DacxAppState extends State<DacxApp>
     try {
       await windowManager.destroy();
     } catch (e) {
+      _windowCloseInProgress = false;
       if (kDebugMode) {
         debugPrint('Dacx: window destroy on close failed: $e');
       }
