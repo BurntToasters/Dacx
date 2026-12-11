@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 import '../support/audit12_report.dart';
+import '../support/temp_dir_cleanup.dart';
 
 late Directory _dir;
 late File _file;
@@ -65,11 +66,11 @@ void main() {
     SharedPreferences.resetStatic();
   });
 
-  tearDown(() {
+  tearDown(() async {
     SharedPreferencesStorePlatform.instance =
         InMemorySharedPreferencesStore.empty();
     SharedPreferences.resetStatic();
-    if (_dir.existsSync()) _dir.deleteSync(recursive: true);
+    await deleteTempDir(_dir);
   });
 
   group('finding 13: typed reads', () {

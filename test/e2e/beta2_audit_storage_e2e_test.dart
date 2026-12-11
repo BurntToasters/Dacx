@@ -13,6 +13,7 @@ import 'package:dacx/services/resume_position_store.dart';
 import 'package:dacx/services/settings_service.dart';
 
 import '../support/audit9_report.dart';
+import '../support/temp_dir_cleanup.dart';
 
 const _workerFlag = 'DACX_BETA2_AUDIT_WORKER';
 const _scratchEnv = 'DACX_BETA2_AUDIT_SCRATCH';
@@ -477,10 +478,10 @@ void main() {
     _previousPlatform = SharedPreferencesStorePlatform.instance;
   });
 
-  tearDown(() {
+  tearDown(() async {
     SharedPreferencesStorePlatform.instance = _previousPlatform;
     SharedPreferences.resetStatic();
-    if (_dir.existsSync()) _dir.deleteSync(recursive: true);
+    await deleteTempDir(_dir);
   });
 
   test(

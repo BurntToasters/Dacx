@@ -170,6 +170,10 @@ final class _Window {
       return;
     }
     final saved = _beforeFullscreen;
+    if (Platform.isWindows && saved != null) {
+      size = saved.size;
+      position = saved.position;
+    }
     Timer(_transition, () {
       if (saved != null) {
         size = saved.size;

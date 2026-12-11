@@ -374,6 +374,21 @@ String _workerScriptPath() {
   );
 }
 
+Future<void> _waitForLeaseRelease(Directory directory) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 15));
+  while (true) {
+    final probe = await WindowsUpdateLease.tryAcquire(directory: directory);
+    if (probe != null) {
+      await probe.release();
+      return;
+    }
+    if (DateTime.now().isAfter(deadline)) {
+      fail('The killed lease holder never released its OS lock.');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+}
+
 Future<_LeaseWorker> _startLeaseWorker(
   Directory lockDir,
   Directory controlDir,
@@ -607,6 +622,7 @@ void main() {
       'lock release and a retry succeeds', () async {
     final worker = await _startLeaseWorker(cacheDir, controlDir);
     await worker.killAndWait();
+    await _waitForLeaseRelease(cacheDir);
 
     final hooks = _PipelineHooks();
     final result = await hooks.service().applyWindowsUpdate(_windowsInfo());

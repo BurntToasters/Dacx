@@ -21,6 +21,7 @@ import 'package:dacx/services/windows_shell_service.dart';
 import 'package:dacx/widgets/keybinds_dialog.dart';
 
 import '../support/player_screen_harness.dart';
+import '../support/temp_dir_cleanup.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -108,7 +109,7 @@ void main() {
   group('resume migration', () {
     test('legacy entries land in the store before the key is gone', () async {
       final dir = Directory.systemTemp.createTempSync('dacx-a7-');
-      addTearDown(() => dir.deleteSync(recursive: true));
+      addTearDown(() => deleteTempDir(dir));
       final path = '${dir.path}/resume_positions.json';
       await FileResumePositionStore(path).save({
         '/m/new.mp3': const ResumeEntry(positionMs: 50000, lastAccessMs: 7),
