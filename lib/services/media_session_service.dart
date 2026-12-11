@@ -93,6 +93,16 @@ class MediaSessionService {
 
   static const _channel = MethodChannel('run.rosie.dacx/media_session');
 
+  /// Tests force the native method-channel bridge on any host so the
+  /// Windows/macOS payloads stay covered on Linux CI. False keeps the rule.
+  @visibleForTesting
+  static bool debugForceNativeBridge = false;
+
+  bool get _useNativeBridge =>
+      debugForceNativeBridge || Platform.isWindows || Platform.isMacOS;
+
+  bool get _useMpris => !_useNativeBridge && Platform.isLinux;
+
   bool _enabled = false;
   bool _platformAvailable = true;
   String? _lastTitle;
@@ -111,7 +121,7 @@ class MediaSessionService {
       _platformAvailable = false;
       return;
     }
-    if (Platform.isLinux) {
+    if (_useMpris) {
       if (!_nativeMediaSessionAvailable) {
         _platformAvailable = false;
         return;
@@ -156,8 +166,7 @@ class MediaSessionService {
     await _safeInvoke('setEnabled', {'enabled': enabled});
   }
 
-  bool get _supportedPlatform =>
-      Platform.isLinux || Platform.isWindows || Platform.isMacOS;
+  bool get _supportedPlatform => _useNativeBridge || Platform.isLinux;
 
   /// `flutter test` hosts have no durable session bus. dbus 0.7 can emit an
   /// unhandled [DBusClosedException] when a signal subscription is cancelled
@@ -167,7 +176,7 @@ class MediaSessionService {
 
   Future<void> setEnabled(bool enabled) async {
     _enabled = enabled;
-    if (Platform.isLinux) {
+    if (_useMpris) {
       _mpris?.setEnabled(enabled);
       if (!enabled) await clear();
       return;
@@ -188,7 +197,7 @@ class MediaSessionService {
     if (!_enabled || !_platformAvailable) return;
     _lastTitle = title;
     if (duration != null) _lastDuration = duration;
-    if (Platform.isLinux) {
+    if (_useMpris) {
       _mpris?.updateMetadata(
         title: title,
         artist: artist,
@@ -218,7 +227,7 @@ class MediaSessionService {
     required bool playing,
   }) async {
     if (!_enabled || !_platformAvailable) return;
-    if (Platform.isLinux) {
+    if (_useMpris) {
       _mpris?.applyPosition(position, playing: playing);
       return;
     }
@@ -232,7 +241,7 @@ class MediaSessionService {
 
   Future<void> updateLoop(String mode) async {
     if (!_platformAvailable) return;
-    if (Platform.isLinux) {
+    if (_useMpris) {
       _mpris?.pushLoop(mode);
       return;
     }
@@ -241,7 +250,7 @@ class MediaSessionService {
 
   Future<void> updateShuffle(bool shuffle) async {
     if (!_platformAvailable) return;
-    if (Platform.isLinux) {
+    if (_useMpris) {
       _mpris?.pushShuffle(shuffle);
       return;
     }
@@ -250,7 +259,7 @@ class MediaSessionService {
 
   Future<void> updateVolume(double volume) async {
     if (!_platformAvailable) return;
-    if (Platform.isLinux) {
+    if (_useMpris) {
       _mpris?.pushVolume(volume);
       return;
     }
@@ -259,7 +268,7 @@ class MediaSessionService {
 
   Future<void> updateRate(double rate) async {
     if (!_platformAvailable) return;
-    if (Platform.isLinux) {
+    if (_useMpris) {
       _mpris?.pushRate(rate);
       return;
     }
@@ -270,7 +279,7 @@ class MediaSessionService {
     if (!_platformAvailable) return;
     _lastTitle = null;
     _lastDuration = Duration.zero;
-    if (Platform.isLinux) {
+    if (_useMpris) {
       _mpris?.clear();
       return;
     }

@@ -181,13 +181,33 @@ Future<void> _pressCtrlComma(WidgetTester tester) async {
   await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
   await tester.sendKeyEvent(LogicalKeyboardKey.comma);
   await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-  await tester.pumpAndSettle();
+  // A gated update dialog keeps its indeterminate progress indicator
+  // animating, so pumpAndSettle cannot be used while it is on screen. Pump a
+  // bounded window instead: it covers the 340 ms settings route transition
+  // without requiring the tree to go idle.
+  for (var i = 0; i < 16; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
 }
 
 Future<void> _drain([int rounds = 24]) async {
   for (var i = 0; i < rounds; i++) {
     await Future<void>.delayed(Duration.zero);
   }
+}
+
+/// Widget tests run inside a fake-async zone: the continuations of real file
+/// I/O (for example the pending-marker write that [triggerUpdateAction] awaits
+/// before it returns) only run when the test yields to the real event loop and
+/// then flushes the fake queue again. Poll [done] with both.
+Future<void> _realIoDelay(WidgetTester tester, bool Function() done) async {
+  for (var i = 0; i < 32 && !done(); i++) {
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+  }
+  await tester.pump();
 }
 
 Future<void> _pumpPlayer(
@@ -218,6 +238,7 @@ void main() {
   late Directory tempRoot;
 
   setUp(() {
+    installBeta2AuditModalsPlatformMocks();
     tempRoot = Directory.systemTemp.createTempSync('beta2_audit_modals_');
     SelfUpdateService.updateCacheDirOverride = Directory(
       p.join(tempRoot.path, 'updates'),
@@ -225,6 +246,7 @@ void main() {
   });
 
   tearDown(() {
+    uninstallBeta2AuditModalsPlatformMocks();
     SelfUpdateService.updateCacheDirOverride = null;
     if (tempRoot.existsSync()) tempRoot.deleteSync(recursive: true);
   });
@@ -290,8 +312,11 @@ void main() {
 
         result.complete(const SelfUpdateResult(SelfUpdateOutcome.spawned));
         await tester.pumpAndSettle();
-        await tester.runAsync(
-          () => finished.future.timeout(const Duration(seconds: 10)),
+        await _realIoDelay(tester, () => finished.isCompleted);
+        expect(
+          finished.isCompleted,
+          isTrue,
+          reason: 'triggerUpdateAction did not return',
         );
 
         expect(exitCalls, 1);

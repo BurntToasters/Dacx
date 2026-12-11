@@ -121,7 +121,10 @@ class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
 
   @override
   Widget build(BuildContext context) {
-    if ((!Platform.isWindows && !Platform.isMacOS) ||
+    // Linux has no in-app title bar, but tests opt in to the Windows controls
+    // through [CustomTitleBar.debugWindowControlsOverride].
+    if (((!Platform.isWindows && !Platform.isMacOS) &&
+            CustomTitleBar.debugWindowControlsOverride != true) ||
         (Platform.isWindows && _nativeCaptionVisible)) {
       return const SizedBox.shrink();
     }

@@ -294,7 +294,11 @@ class PlayerWindowController extends ChangeNotifier {
       try {
         // Leave fullscreen first: its size is not the windowed size to restore.
         if (await windowManager.isFullScreen()) {
-          if (Platform.isMacOS) _enterFullscreenTransition = Completer<void>();
+          // Linux (GTK) returns before the window manager restores the
+          // windowed bounds, so wait for the leave event before reading them.
+          if (Platform.isMacOS || Platform.isLinux) {
+            _enterFullscreenTransition = Completer<void>();
+          }
           await windowManager.setFullScreen(false);
           await _awaitEnterTransition();
           if (isMounted()) {

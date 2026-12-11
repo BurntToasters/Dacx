@@ -10,6 +10,7 @@ import 'package:dacx/l10n/app_localizations.dart';
 import 'package:dacx/models/playable_source.dart';
 import 'package:dacx/playback/player_controller.dart';
 import 'package:dacx/services/headless_player_service.dart';
+import 'package:dacx/services/media_session_service.dart';
 import 'package:dacx/theme/window_visuals.dart';
 import 'package:dacx/widgets/compact_exit_button.dart';
 import 'package:dacx/widgets/custom_title_bar.dart';
@@ -274,6 +275,7 @@ void main() {
 
   tearDown(() {
     CustomTitleBar.debugWindowControlsOverride = null;
+    MediaSessionService.debugForceNativeBridge = false;
     PlayerScreenHarness.uninstallChannelMocks();
     if (_tempDir.existsSync()) _tempDir.deleteSync(recursive: true);
   });
@@ -510,6 +512,10 @@ void main() {
         tester,
       ) async {
         final (tag, expected) = entry.value;
+        // The OS media session is the native channel on Windows/macOS and
+        // MPRIS on Linux; force the native bridge so the payload is covered
+        // on every test host.
+        MediaSessionService.debugForceNativeBridge = true;
         final sent = <MethodCall>[];
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(PlayerScreenHarness.mediaSessionChannel, (

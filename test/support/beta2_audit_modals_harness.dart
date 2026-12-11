@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:media_kit/media_kit.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:dacx/l10n/app_localizations.dart';
@@ -20,6 +22,37 @@ const beta2AudioMain = AudioTrack('1', 'English', 'en');
 const beta2AudioCommentary = AudioTrack('2', 'Commentary', 'en');
 const beta2SubtitleEnglish = SubtitleTrack('1', 'English', 'en');
 const beta2SubtitleFrench = SubtitleTrack('2', 'French', 'fr');
+
+/// The settings route asks the platform for the installed version while it
+/// builds (`UpdateService.currentVersionFromPlatform`). Plugin registrations
+/// do not exist under `flutter test`, so the call must be answered here:
+/// otherwise it fails with `MissingPluginException`, which becomes an
+/// unhandled async error whenever no `FutureBuilder` subscribes (for example
+/// when the about tile is below the viewport).
+const beta2PackageInfoChannel = MethodChannel(
+  'dev.fluttercommunity.plus/package_info',
+);
+
+/// Answers the package-info channel reached by the player and settings routes
+/// exercised by the audit-modals E2E test with deterministic values.
+void installBeta2AuditModalsPlatformMocks() {
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(beta2PackageInfoChannel, (call) async {
+        if (call.method != 'getAll') return null;
+        return <String, Object?>{
+          'appName': 'Dacx',
+          'packageName': 'run.rosie.dacx',
+          'version': '1.1.0',
+          'buildNumber': '1',
+          'buildSignature': '',
+        };
+      });
+}
+
+void uninstallBeta2AuditModalsPlatformMocks() {
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(beta2PackageInfoChannel, null);
+}
 
 const _chaptersA = <ChapterInfo>[
   ChapterInfo(index: 0, title: 'A intro', time: Duration.zero),

@@ -188,6 +188,20 @@ Widget _app(Widget child) {
   );
 }
 
+/// Widget tests run inside a fake-async zone: the continuations of real file
+/// I/O (for example the pending-marker write that [triggerUpdateAction] awaits
+/// before it returns) only run when the test yields to the real event loop and
+/// then flushes the fake queue again. Poll [done] with both.
+Future<void> _realIoDelay(WidgetTester tester, bool Function() done) async {
+  for (var i = 0; i < 32 && !done(); i++) {
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+  }
+  await tester.pump();
+}
+
 class _LeaseWorker {
   _LeaseWorker(this.process, this.releaseFile, this.stderrText);
 
@@ -785,8 +799,11 @@ void main() {
 
       result.complete(const SelfUpdateResult(SelfUpdateOutcome.spawned));
       await tester.pumpAndSettle();
-      await tester.runAsync(
-        () => finished.future.timeout(const Duration(seconds: 10)),
+      await _realIoDelay(tester, () => finished.isCompleted);
+      expect(
+        finished.isCompleted,
+        isTrue,
+        reason: 'triggerUpdateAction did not return',
       );
 
       expect(exitCalls, 1);

@@ -943,7 +943,9 @@ void main() {
       var resetDone = false;
       Object? resetError;
       final reset = settings.resetAll().then(
-        (_) => resetDone = true,
+        (_) {
+          resetDone = true;
+        },
         onError: (Object error) {
           resetDone = true;
           resetError = error;
@@ -1085,12 +1087,14 @@ void main() {
   test(
     'A20 merging prune keeps result.value bookmarks when reload fails',
     () async {
+      final keep = File(p.join(_dir.path, 'keep.mp4'))..writeAsStringSync('x');
+      final missing = p.join(_dir.path, 'missing.mp4');
       await _seedPrefs({
         'settings_schema_version': SettingsService.currentSchemaVersion,
-        'recent_files': jsonEncode(['/m/keep.mp4', '/m/missing.mp4']),
+        'recent_files': jsonEncode([keep.path, missing]),
         'file_bookmarks_v1': jsonEncode({
-          '/m/keep.mp4': 'keep-bookmark',
-          '/m/missing.mp4': 'missing-bookmark',
+          keep.path: 'keep-bookmark',
+          missing: 'missing-bookmark',
         }),
       });
       final store = _ReloadFailingMergingStore(
@@ -1102,13 +1106,13 @@ void main() {
 
       final changed = await settings.pruneRecentFiles(notifyListeners: false);
       expect(changed, isTrue);
-      expect(settings.recentFiles, ['/m/keep.mp4']);
-      expect(settings.fileBookmark('/m/keep.mp4'), 'keep-bookmark');
-      expect(settings.fileBookmark('/m/missing.mp4'), isNull);
+      expect(settings.recentFiles, [keep.path]);
+      expect(settings.fileBookmark(keep.path), 'keep-bookmark');
+      expect(settings.fileBookmark(missing), isNull);
       final all = await _store().getAll();
       expect(
         all['flutter.recent_files'],
-        jsonEncode(['/m/keep.mp4']),
+        jsonEncode([keep.path]),
         reason: 'the committed prune result must survive a failed reload',
       );
       report.pass('A20');

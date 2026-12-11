@@ -141,9 +141,11 @@ class _ControlledResumeStore implements ResumePositionStore {
   Future<void> _waitForGate() async {
     final gate = saveGate;
     if (gate == null) return;
-    saveGate = null;
-    saveBlocked?.complete();
+    // Keep the gate reachable until the save resumes so the owning test can
+    // release it after waiting for [saveBlocked].
+    if (!(saveBlocked?.isCompleted ?? true)) saveBlocked!.complete();
     await gate.future;
+    if (identical(saveGate, gate)) saveGate = null;
   }
 
   void _maybeFailSave() {

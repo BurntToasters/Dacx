@@ -36,6 +36,7 @@ mixin _ResumeSettings on _SettingsHost {
       _pendingResumeTouches.isNotEmpty ||
       _removedResumeKeys.isNotEmpty;
 
+  @override
   void _migrateResumePositionsToStore() {
     if (_resumeStore is PrefsResumePositionStore) return;
     // While the schema chain still has to convert v1 -> v2, only populate the

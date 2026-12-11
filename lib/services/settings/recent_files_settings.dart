@@ -242,6 +242,10 @@ mixin _RecentFilesSettings on _SettingsHost {
   }
 
   Future<void> _flushRecentFilesWrites() async {
+    // An idle lane must not await the completed future from construction.
+    // Its callbacks belong to the constructor's zone, so awaiting it after a
+    // fake-async or runAsync transition would never complete.
+    if (_recentFilesWritesQueued == 0) return;
     while (true) {
       final tail = _recentFilesWrites;
       await tail;

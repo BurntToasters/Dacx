@@ -13,5 +13,6 @@ abstract class _SettingsHost extends ChangeNotifier {
   String? get screenshotDir;
   bool get resumePlaybackEnabled;
   bool get _schemaMigrationNeedsResumeV1;
+  void _migrateResumePositionsToStore();
   List<PlaybackMarker> playbackMarkersFor(String source);
 }

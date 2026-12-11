@@ -285,4 +285,53 @@ mixin _AdvancedPlaybackSettings on _SettingsHost {
       _prefs.setString(_kPlaybackMarkers, jsonEncode(map));
     }
   }
+
+  @override
+  List<PlaybackMarker> playbackMarkersFor(String source) {
+    final normalized = source.trim();
+    if (!_isSafeFilePath(normalized)) return const [];
+    final raw = _prefs.stringOrNull(_kPlaybackMarkers);
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return const [];
+      if (decoded.length > SettingsService.maxPlaybackMarkerSources) {
+        return const [];
+      }
+      final entry = decoded[normalized];
+      if (entry is! Map ||
+          entry['t'] is! int ||
+          (entry['t'] as int) <= 0 ||
+          entry['markers'] is! List ||
+          (entry['markers'] as List).length >
+              SettingsService.maxPlaybackMarkersPerSource) {
+        return const [];
+      }
+      final markers = <PlaybackMarker>[];
+      for (final rawMarker in entry['markers'] as List) {
+        if (rawMarker is! Map) continue;
+        final id = rawMarker['id'];
+        final position = rawMarker['p'];
+        final label = rawMarker['label'];
+        if (id is! String ||
+            id.isEmpty ||
+            id.length > 128 ||
+            !SettingsService._isSafeMarkerId(id) ||
+            position is! int ||
+            position < 0 ||
+            position > SettingsService.playbackMarkerPositionLimitMs ||
+            label is! String ||
+            !SettingsService._isSafeMarkerLabel(label)) {
+          continue;
+        }
+        markers.add(PlaybackMarker(id: id, positionMs: position, label: label));
+        if (markers.length >= SettingsService.maxPlaybackMarkersPerSource) {
+          break;
+        }
+      }
+      return List<PlaybackMarker>.unmodifiable(markers);
+    } catch (_) {
+      return const [];
+    }
+  }
 }
