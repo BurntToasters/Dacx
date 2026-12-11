@@ -50,7 +50,7 @@ String _write(String name, String content) {
   final file = File(p.join(_tempDir.path, name));
   file.parent.createSync(recursive: true);
   file.writeAsStringSync(content);
-  return file.path;
+  return p.normalize(file.path);
 }
 
 String _touch(String name) => _write(name, '');
