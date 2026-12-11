@@ -57,6 +57,25 @@ final class _Beta2AuditModalsReport extends Audit9Report {
 
 final report = _Beta2AuditModalsReport();
 
+/// The real `SettingsScreen` renders `CustomTitleBar`, whose `initState` asks
+/// `window_manager` whether the window is maximized. Plugin registrations do
+/// not exist under `flutter test`, so the call must be answered here or it
+/// fails with `MissingPluginException`.
+const _windowManagerChannel = MethodChannel('window_manager');
+
+void _installWindowManagerMock() {
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(_windowManagerChannel, (call) async {
+        if (call.method == 'isMaximized') return false;
+        return null;
+      });
+}
+
+void _uninstallWindowManagerMock() {
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(_windowManagerChannel, null);
+}
+
 UpdateInfo _info() =>
     const UpdateInfo(version: '1.1.0-beta.2', url: _releaseUrl, notes: '');
 
@@ -239,6 +258,7 @@ void main() {
 
   setUp(() {
     installBeta2AuditModalsPlatformMocks();
+    _installWindowManagerMock();
     tempRoot = Directory.systemTemp.createTempSync('beta2_audit_modals_');
     SelfUpdateService.updateCacheDirOverride = Directory(
       p.join(tempRoot.path, 'updates'),
@@ -247,6 +267,7 @@ void main() {
 
   tearDown(() {
     uninstallBeta2AuditModalsPlatformMocks();
+    _uninstallWindowManagerMock();
     SelfUpdateService.updateCacheDirOverride = null;
     if (tempRoot.existsSync()) tempRoot.deleteSync(recursive: true);
   });
