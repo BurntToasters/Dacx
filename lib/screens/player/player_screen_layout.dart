@@ -186,6 +186,7 @@ extension _PlayerScreenLayout on _PlayerScreenState {
         _settings.loopMode = mode;
       },
       onRecentFileSelected: _open.loadRecentFile,
+      onClearRecentFiles: _open.clearRecentFiles,
       onSettingsPressed: _openSettings,
       onMoreActions: (anchor) =>
           unawaited(_moreMenu.showMoreMenu(context, anchor: anchor)),

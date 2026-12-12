@@ -4,10 +4,6 @@ import '../../../l10n/app_localizations.dart';
 import '../../../playback/linux_install_kind.dart';
 import '../../../theme/emphasis_colors.dart';
 import 'player_center_panel.dart';
-import 'recent_files_list.dart';
-
-const _maxRecentRows = 5;
-const _maxCompactRecentRows = 3;
 
 class PlayerEmptyState extends StatefulWidget {
   const PlayerEmptyState({
@@ -18,9 +14,6 @@ class PlayerEmptyState extends StatefulWidget {
     required this.onOpenFolder,
     required this.onOpenPlaylist,
     required this.onOpenUrl,
-    required this.onReopenLast,
-    this.recentFiles = const [],
-    this.onOpenRecent,
     this.reopenLastShortcut,
   });
 
@@ -30,9 +23,6 @@ class PlayerEmptyState extends StatefulWidget {
   final VoidCallback onOpenFolder;
   final VoidCallback onOpenPlaylist;
   final VoidCallback onOpenUrl;
-  final VoidCallback onReopenLast;
-  final List<String> recentFiles;
-  final ValueChanged<String>? onOpenRecent;
 
   /// Active Reopen Last shortcut text, or null when it is unbound.
   final String? reopenLastShortcut;
@@ -64,15 +54,8 @@ class _PlayerEmptyStateState extends State<PlayerEmptyState> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final compact = constraints.maxHeight < 520;
-        final recents = widget.recentFiles
-            .take(compact ? _maxCompactRecentRows : _maxRecentRows)
-            .toList();
-        final hasRecents = recents.isNotEmpty;
-        final heroDiameter = hasRecents
-            ? (compact ? 56.0 : 96.0)
-            : (compact ? 72.0 : 132.0);
         // Outside the compact layout the tip is pinned below the scroll area,
-        // so Dismiss stays reachable even when the recents overflow.
+        // so Dismiss stays reachable even when the card overflows.
         final pinTip = !compact;
         final tipRow = widget.tipDismissed
             ? null
@@ -95,7 +78,7 @@ class _PlayerEmptyStateState extends State<PlayerEmptyState> {
                           maxWidth: 480,
                           outerPadding: EdgeInsets.symmetric(
                             horizontal: compact ? 16 : 24,
-                            vertical: compact ? (hasRecents ? 8 : 12) : 24,
+                            vertical: compact ? 12 : 24,
                           ),
                           panelPadding: compact
                               ? const EdgeInsets.fromLTRB(24, 20, 24, 20)
@@ -104,7 +87,7 @@ class _PlayerEmptyStateState extends State<PlayerEmptyState> {
                             PlayerCenterIconSurface(
                               icon: Icons.music_note,
                               size: 40,
-                              diameter: heroDiameter,
+                              diameter: compact ? 72 : 132,
                               color: colorScheme.primary.withValues(
                                 alpha: 0.88,
                               ),
@@ -152,42 +135,6 @@ class _PlayerEmptyStateState extends State<PlayerEmptyState> {
                                 ),
                               ],
                             ),
-                            if (hasRecents) ...[
-                              SizedBox(height: compact ? 12 : 20),
-                              SizedBox(
-                                width: double.infinity,
-                                child: Wrap(
-                                  alignment: WrapAlignment.spaceBetween,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    Text(
-                                      l10n.emptyStateRecentTitle,
-                                      style: theme.textTheme.labelMedium
-                                          ?.copyWith(
-                                            color: colorScheme.textMuted,
-                                          ),
-                                    ),
-                                    TextButton.icon(
-                                      key: const Key(
-                                        'reopen-last-empty-button',
-                                      ),
-                                      onPressed: widget.onReopenLast,
-                                      icon: const Icon(Icons.history, size: 16),
-                                      label: Text(l10n.buttonReopenLast),
-                                      style: TextButton.styleFrom(
-                                        visualDensity: VisualDensity.compact,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              RecentFilesList(
-                                recents: recents,
-                                onOpen: widget.onOpenRecent,
-                                dense: compact,
-                              ),
-                            ],
                             if (!pinTip && tipRow != null)
                               Padding(
                                 padding: const EdgeInsets.only(top: 12),

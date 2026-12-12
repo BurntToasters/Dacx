@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:dacx/l10n/app_localizations.dart';
 import 'package:dacx/models/playable_source.dart';
 import 'package:dacx/playback/recent_entry_presentation.dart';
-import 'package:dacx/screens/player/widgets/recent_files_list.dart';
 import 'package:dacx/services/settings_service.dart';
 import 'package:dacx/widgets/recent_entry_icon.dart';
 import 'package:dacx/widgets/transport_controls.dart';
@@ -13,7 +12,7 @@ import '../support/audit11_report.dart';
 
 final report = Audit11Report(
   'dock',
-  expectedIds: [for (var i = 1; i <= 12; i++) 'M2.$i'],
+  expectedIds: [for (var i = 3; i <= 9; i++) 'M2.$i', 'M2.11'],
 );
 
 const _audio = '/music/album/track.mp3';
@@ -21,12 +20,10 @@ const _video = '/videos/clip.mkv';
 const _url = 'https://cdn.example.com/live/stream.mp3';
 const _three = [_audio, _video, _url];
 
-const _reopenKey = Key('reopen-last-transport-button');
+const _historyKey = Key('recents-transport-button');
 const _folderKey = Key('open-folder-transport-button');
 const _urlKey = Key('open-url-transport-button');
 const _compactKey = Key('transport-compact-overflow');
-
-Finder get _caret => find.byTooltip('Recent files');
 
 Widget _app(Widget body) => MaterialApp(
   localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -70,7 +67,7 @@ Future<void> _pump(WidgetTester tester, double width, Widget bar) async {
 }
 
 Future<void> _openMenu(WidgetTester tester) async {
-  await tester.tap(_caret);
+  await tester.tap(find.byKey(_historyKey));
   await tester.pumpAndSettle();
 }
 
@@ -79,31 +76,7 @@ void main() {
 
   tearDownAll(report.write);
 
-  testWidgets('M2.1 caret sits directly right of Reopen Last and is slim', (
-    tester,
-  ) async {
-    await _pump(tester, 1000, _bar(recents: [_audio]));
-    final reopen = tester.getRect(find.byKey(_reopenKey));
-    final caret = tester.getRect(_caret);
-    expect(caret.left - reopen.right, inInclusiveRange(0, 2));
-    expect((caret.center.dy - reopen.center.dy).abs(), lessThan(1));
-    expect(caret.width, lessThanOrEqualTo(28));
-    report.pass('M2.1');
-  });
-
-  testWidgets('M2.2 caret shows only with recents, Reopen Last always', (
-    tester,
-  ) async {
-    await _pump(tester, 1000, _bar());
-    expect(_caret, findsNothing);
-    expect(find.byKey(_reopenKey), findsOneWidget);
-
-    await _pump(tester, 1000, _bar(recents: [_audio]));
-    expect(_caret, findsOneWidget);
-    report.pass('M2.2');
-  });
-
-  testWidgets('M2.3 open buttons come in order before Reopen Last', (
+  testWidgets('M2.3 open buttons come in order before Recent files', (
     tester,
   ) async {
     await _pump(tester, 1000, _bar(recents: [_audio]));
@@ -112,10 +85,10 @@ void main() {
     );
     final folder = tester.getRect(find.byKey(_folderKey));
     final url = tester.getRect(find.byKey(_urlKey));
-    final reopen = tester.getRect(find.byKey(_reopenKey));
+    final history = tester.getRect(find.byKey(_historyKey));
     expect(file.left, lessThan(folder.left));
     expect(folder.left, lessThan(url.left));
-    expect(url.left, lessThan(reopen.left));
+    expect(url.left, lessThan(history.left));
     report.pass('M2.3');
   });
 
@@ -253,58 +226,11 @@ void main() {
     report.pass('M2.9');
   });
 
-  testWidgets('M2.10 recentEntryIcon matches the empty-state row icon', (
-    tester,
-  ) async {
-    expect(recentEntryIcon(RecentEntryKind.audio), Icons.music_note);
-    expect(recentEntryIcon(RecentEntryKind.video), Icons.movie);
-    expect(recentEntryIcon(RecentEntryKind.url), Icons.link);
-
-    _setWindow(tester, const Size(800, 900));
-    await tester.pumpWidget(
-      _app(const SizedBox(width: 400, child: RecentFilesList(recents: _three))),
-    );
-    await tester.pumpAndSettle();
-    for (var i = 0; i < _three.length; i++) {
-      final kind = RecentEntryPresentation.fromStored(_three[i]).kind;
-      expect(
-        find.descendant(
-          of: find.byKey(Key('empty-recent-$i')),
-          matching: find.byIcon(recentEntryIcon(kind)),
-        ),
-        findsOneWidget,
-        reason: _three[i],
-      );
-    }
-    report.pass('M2.10');
-  });
-
-  testWidgets(
-    'M2.12 caret icon uses onSurfaceVariant and a rounded highlight',
-    (tester) async {
-      await _pump(tester, 1000, _bar(recents: [_audio]));
-      final caret = find.byTooltip('Recent files');
-      final colors = Theme.of(tester.element(caret)).colorScheme;
-      final icon = tester.widget<Icon>(
-        find.descendant(
-          of: caret,
-          matching: find.byIcon(Icons.arrow_drop_down),
-        ),
-      );
-      expect(icon.color, colors.onSurfaceVariant);
-      final button = tester.widget<PopupMenuButton<String>>(
-        find.byType(PopupMenuButton<String>),
-      );
-      expect(button.borderRadius, BorderRadius.circular(14));
-      report.pass('M2.12');
-    },
-  );
-
-  testWidgets('M2.11 Reopen Last sits 8 px after Open URL', (tester) async {
+  testWidgets('M2.11 Recent files sits 8 px after Open URL', (tester) async {
     await _pump(tester, 1000, _bar(recents: [_audio]));
     final url = tester.getRect(find.byKey(_urlKey));
-    final reopen = tester.getRect(find.byKey(_reopenKey));
-    expect(reopen.left - url.right, closeTo(8, 0.01));
+    final history = tester.getRect(find.byKey(_historyKey));
+    expect(history.left - url.right, closeTo(8, 0.01));
     report.pass('M2.11');
   });
 }

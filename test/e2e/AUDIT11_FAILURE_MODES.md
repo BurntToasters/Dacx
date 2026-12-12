@@ -10,37 +10,22 @@ fix is reverted.
 
 ## Finding 1: empty-state recents (area `empty-state`)
 
-- M1.1 The recent rows do not share one left edge and one width.
-- M1.2 A row title differs from `PlayableSource.displayName`, or the tooltip is not the exact stored string.
-- M1.3 The location of a file in a folder is not the name of its parent folder.
-- M1.4 A file directly in a root (for example `/track.mp3`) shows a location.
-- M1.5 A UNC path (`\\server\share\dir\file.mp3`) shows the wrong location instead of `dir`.
-- M1.6 A URL shows a location other than its host.
-- M1.7 An audio row does not show the music icon, a video row does not show the movie icon, or a URL row does not show the link icon.
-- M1.8 Reopen Last is still inside the secondary button row, is missing when there are recents, or is present without recents.
-- M1.9 A narrow parent with long titles or locations overflows.
-- M1.10 A tap does not pass the exact stored string to `onOpen`, or a row is tappable when `onOpen` is null.
-- M1.11 Enter or Space on a focused row does not open it, or opens it more than once.
-- M1.12 More than five recent rows are shown, in the normal or the compact layout.
-- M1.13 The hero icon does not shrink when there are recents, or shrinks when there are none.
+- M1.1 to M1.8, M1.10 to M1.13 and M1.16 Retired: the welcome card no longer lists recent files. See `RECENTS_MENU_FAILURE_MODES.md` (R1.1, R1.2, R2.6) and M2.4 to M2.6 below.
+- M1.9 The card overflows in a narrow window.
 - M1.14 `RecentEntryPresentation.fromStored` throws on empty or whitespace input.
 - M1.15 A URL with a video extension is classed as video instead of URL.
-- M1.16 In the compact layout (height under 520) a recent row is taller than 32 px, or in the normal layout a row is not 36 px tall.
 
 ## Finding 2: dock recents (area `dock`)
 
-- M2.1 The recent-files caret is not directly right of Reopen Last (another control or a gap over 2 px sits between them), or it is wider than 28 px.
-- M2.2 The caret shows with no recents, or Reopen Last is missing when there are no recents.
-- M2.3 Open File, Open Folder, or Open URL is out of order, or sits after Reopen Last.
+- M2.1, M2.2, M2.10 and M2.12 Retired: the Reopen Last button and its caret are now one history button. See `RECENTS_MENU_FAILURE_MODES.md` (R2.1, R2.2, R2.9).
+- M2.3 Open File, Open Folder, or Open URL is out of order, or sits after the history button.
 - M2.4 A full-bar recent item shows the wrong icon for audio, video, or URL, or shows no icon.
 - M2.5 A full-bar recent item title differs from `PlayableSource.displayName`.
 - M2.6 Selecting a full-bar recent item does not pass the exact stored string to `onRecentFileSelected`.
 - M2.7 A compact overflow recent item loses its icon, its `compact-recent-` key, or its callback.
 - M2.8 More than ten recents are listed, in the full bar or the compact menu.
 - M2.9 A very long recent title overflows the menu, in the full bar or the compact menu.
-- M2.10 `recentEntryIcon` returns a different icon than the empty-state row shows for the same kind.
-- M2.11 The gap between Open URL and Reopen Last is not 8 px.
-- M2.12 The caret icon colour is not the theme's `onSurfaceVariant` (the colour of the neighbouring icon buttons), or its hover highlight is not rounded.
+- M2.11 The gap between Open URL and the history button is not 8 px.
 
 ## Finding 3: queue footer (area `queue-footer`)
 
@@ -60,16 +45,16 @@ fix is reverted.
 
 ## Finding 5: recents menu placement (area `open-actions`)
 
-- M5.1 With the bar at the bottom of a 1000x800 window, a recent menu item extends below the caret's top edge, for 1, 4 or 10 recents.
-- M5.2 The menu's left edge is more than 8 px from the caret's left edge.
+- M5.1 With the bar at the bottom of a 1000x800 window, a recent menu item extends below the history button's top edge, for 1, 4 or 10 recents.
+- M5.2 The menu's left edge is more than 8 px from the history button's left edge.
 - M5.3 In a window too short for the menu, opening it throws or places an item off screen.
 - M5.4 Selecting an item no longer passes the exact stored string.
 
 ## Finding 6: emphasis colours (area `emphasis`)
 
-- M6.1 A token's alpha differs from 0.88, 0.74, 0.60, 0.40, 0.08, 0.04 (`textStrong`, `textMedium`, `textMuted`, `textFaint`, `hoverFill`, `subtleFill`).
+- M6.1 A token's alpha differs from 0.88, 0.74, 0.60, 0.40, 0.08 (`textStrong`, `textMedium`, `textMuted`, `textFaint`, `hoverFill`).
 - M6.2 A file under `lib/` other than `lib/theme/emphasis_colors.dart` applies `.withValues(alpha:` to `onSurface`, on one line or split over lines.
-- M6.3 A sampled widget does not use its token: audio title (`textStrong`), audio artist (`textMedium`), audio caption (`textMuted`), empty-state Recent label (`textMuted`), recent-row location (`textMuted`), recents list fill (`subtleFill`), queue drag handle (`textFaint`).
+- M6.3 A sampled widget does not use its token: audio title (`textStrong`), audio artist (`textMedium`), audio caption (`textMuted`), empty-state tip (`textMuted`), queue drag handle (`textFaint`).
 
 ## Finding 7: file picker (area `file-picker`)
 

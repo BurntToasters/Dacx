@@ -87,8 +87,8 @@ Known limit: a window that stays unfocused can still drop a recents or marker en
 ## P11 `widgets`
 - M11.1 The same OSD message sent twice with different tokens shows once. M11.2 A rebuild with the same token re-shows it.
 - M11.3 Equalizer overflows at 480x320, 900x320 or text scale 2.0; Reset or Close is not hittable.
-- M11.4 At 960x600 with 5 recents the tip Dismiss button is not fully inside the viewport; compact layout shows more than 3 rows; the normal layout shows fewer than 5.
-- M11.5 A tooltip shows `Ctrl/Cmd`, ignores a custom binding, or shows empty parentheses when unbound.
+- M11.4 At 960x600 the tip Dismiss button is not fully inside the viewport.
+- M11.5 A tooltip or the Reopen last file menu item shows `Ctrl/Cmd`, ignores a custom binding, or shows empty parentheses when unbound.
   With Reopen Last unbound, the empty-state tip still names Ctrl/Cmd+R.
 - M11.6 The Mini-player menu label is ellipsised at the standard menu width.
 - M11.7 The Open URL field is narrower than 400 px in a 1000 px window, or overflows at 480.

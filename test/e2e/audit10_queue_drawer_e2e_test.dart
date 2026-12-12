@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:dacx/l10n/app_localizations.dart';
 import 'package:dacx/models/playable_source.dart';
 import 'package:dacx/screens/player/widgets/play_queue_drawer.dart';
-import 'package:dacx/screens/player/widgets/player_empty_state.dart';
 import 'package:dacx/services/playlist_service.dart';
 import 'package:dacx/theme/window_visuals.dart';
 import 'package:dacx/widgets/queue_item_tile.dart';
@@ -19,8 +18,6 @@ final report = Audit10Report(
     'M6.2',
     'M6.3',
     'M13.1',
-    'M13.2',
-    'M13.3',
     'M14.1',
     'M14.2',
     'M14.3',
@@ -142,18 +139,6 @@ class _UnsetIndexPlaylist extends PlaylistService {
 List<PlayableSource> _tracks(int count) => [
   for (var i = 0; i < count; i++) PlayableSource.file('/music/track$i.mp3'),
 ];
-
-Widget _empty(List<String> recent) => PlayerEmptyState(
-  tipDismissed: true,
-  onDismissTip: () {},
-  onOpenFile: () {},
-  onOpenFolder: () {},
-  onOpenPlaylist: () {},
-  onOpenUrl: () {},
-  onReopenLast: () {},
-  recentFiles: recent,
-  onOpenRecent: (_) {},
-);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -310,58 +295,6 @@ void main() {
       expect(current, contains(Icons.play_arrow));
       expect(current, isNot(contains(Icons.movie)));
       report.pass('M13.1');
-    });
-
-    testWidgets('M13.2 empty-state recents use displayName and icon by kind', (
-      tester,
-    ) async {
-      _setWindow(tester, const Size(800, 900));
-      await tester.pumpWidget(
-        _app(_empty(['/music/album/track.mp3', '/videos/clip.mkv'])),
-      );
-      await tester.pumpAndSettle();
-
-      final audioRow = find.byKey(const Key('empty-recent-0'));
-      expect(
-        find.descendant(
-          of: audioRow,
-          matching: find.text(
-            PlayableSource.file('/music/album/track.mp3').displayName,
-          ),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: audioRow, matching: find.byIcon(Icons.music_note)),
-        findsOneWidget,
-      );
-
-      final videoRow = find.byKey(const Key('empty-recent-1'));
-      expect(
-        find.descendant(of: videoRow, matching: find.text('clip.mkv')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: videoRow, matching: find.byIcon(Icons.movie)),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: videoRow, matching: find.byIcon(Icons.music_note)),
-        findsNothing,
-      );
-      report.pass('M13.2');
-    });
-
-    testWidgets('M13.3 recent tooltip keeps the full path', (tester) async {
-      _setWindow(tester, const Size(800, 900));
-      await tester.pumpWidget(
-        _app(_empty(['/music/album/track.mp3', '/videos/clip.mkv'])),
-      );
-      await tester.pumpAndSettle();
-
-      expect(find.byTooltip('/music/album/track.mp3'), findsOneWidget);
-      expect(find.byTooltip('/videos/clip.mkv'), findsOneWidget);
-      report.pass('M13.3');
     });
   });
 

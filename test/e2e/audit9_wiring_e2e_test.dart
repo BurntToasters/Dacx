@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -22,7 +20,6 @@ const _titleOverlay = ValueKey('fullscreen-title-overlay');
 const _dockOverlay = ValueKey('fullscreen-dock-overlay');
 const _overlayOpacity = ValueKey('chrome-overlay-opacity');
 const _caption = Key('audio-caption');
-const _uncFile = r'\\localhost\dacx_wiring_test\music\song.mp3';
 const _hideDelay = Duration(seconds: 3);
 const _recheckDelay = Duration(milliseconds: 250);
 
@@ -176,19 +173,6 @@ bool _shown(WidgetTester tester, ValueKey<String> overlay) {
 Future<void> _elapse(WidgetTester tester, Duration duration) =>
     tester.pump(duration);
 
-Directory _tempDir() {
-  final dir = Directory.systemTemp.createTempSync('dacx_wiring_');
-  addTearDown(() {
-    if (dir.existsSync()) dir.deleteSync(recursive: true);
-  });
-  return dir;
-}
-
-List<String> _makeFiles(Directory dir, int count) => [
-  for (var i = 0; i < count; i++)
-    (File(p.join(dir.path, 'track$i.mp3'))..writeAsBytesSync([0])).path,
-];
-
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -203,8 +187,6 @@ void main() {
       'M20.8',
       'M20.9',
       'M21.14',
-      'M22.10',
-      'M22.11',
     ],
   );
 
@@ -300,89 +282,6 @@ void main() {
       await checkAnchored(tester, null);
       await checkAnchored(tester, const Size(700, 700));
       report.pass('M21.14');
-    });
-  });
-
-  group('Finding 22: empty state recents', () {
-    testWidgets('M22.10 recents and reopen last only when recents exist', (
-      tester,
-    ) async {
-      final dir = _tempDir();
-      final none = await _pump(tester);
-      await _settle(tester);
-      expect(find.byKey(const Key('open-file-empty-button')), findsOneWidget);
-      expect(find.byKey(const Key('reopen-last-empty-button')), findsNothing);
-      expect(find.byKey(const Key('empty-recent-0')), findsNothing);
-      expect(none.settings.recentFiles, isEmpty);
-
-      final files = _makeFiles(dir, 6);
-      final some = await _pump(
-        tester,
-        prefs: {'recent_files': jsonEncode(files)},
-      );
-      await _settle(tester);
-      expect(some.settings.recentFiles, files);
-      expect(find.byKey(const Key('reopen-last-empty-button')), findsOneWidget);
-      for (var i = 0; i < 5; i++) {
-        expect(find.byKey(Key('empty-recent-$i')), findsOneWidget);
-        expect(
-          find.descendant(
-            of: find.byKey(Key('empty-recent-$i')),
-            matching: find.text('track$i.mp3'),
-          ),
-          findsOneWidget,
-        );
-      }
-      expect(find.byKey(const Key('empty-recent-5')), findsNothing);
-
-      some.settings.clearRecentFiles();
-      await tester.pump();
-      await tester.pump();
-      expect(find.byKey(const Key('reopen-last-empty-button')), findsNothing);
-      expect(find.byKey(const Key('empty-recent-0')), findsNothing);
-      report.pass('M22.10');
-    });
-
-    testWidgets('M22.11 a tapped recent opens through the recents origin', (
-      tester,
-    ) async {
-      final unc = await _pump(
-        tester,
-        prefs: {
-          'recent_files': jsonEncode([_uncFile]),
-        },
-      );
-      await _settle(tester);
-      expect(find.byKey(const Key('empty-recent-0')), findsOneWidget);
-      await tester.tap(find.byKey(const Key('empty-recent-0')));
-      await tester.pump();
-      await _settle(tester);
-      expect(_opened(unc.player), [_uncFile]);
-      expect(find.text(_l10n.snackInvalidFilePath), findsNothing);
-
-      final dir = _tempDir();
-      final files = _makeFiles(dir, 3);
-      final reopen = await _pump(
-        tester,
-        prefs: {'recent_files': jsonEncode(files)},
-      );
-      await _settle(tester);
-      await tester.tap(find.byKey(const Key('reopen-last-empty-button')));
-      await tester.pump();
-      await _settle(tester);
-      expect(_opened(reopen.player).map(p.basename), ['track0.mp3']);
-
-      final pick = await _pump(
-        tester,
-        prefs: {'recent_files': jsonEncode(files)},
-      );
-      await _settle(tester);
-      await tester.tap(find.byKey(const Key('empty-recent-2')));
-      await tester.pump();
-      await _settle(tester);
-      expect(_opened(pick.player).map(p.basename), ['track2.mp3']);
-      expect(pick.settings.recentFiles.first, endsWith('track2.mp3'));
-      report.pass('M22.11');
     });
   });
 

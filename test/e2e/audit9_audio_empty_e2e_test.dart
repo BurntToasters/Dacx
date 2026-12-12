@@ -23,10 +23,6 @@ final report = Audit9Report(
     'M22.1',
     'M22.2',
     'M22.3',
-    'M22.4',
-    'M22.5',
-    'M22.6',
-    'M22.7',
     'M22.8',
     'M22.9',
   ],
@@ -85,11 +81,7 @@ Future<void> _pumpAudio(WidgetTester tester, Size size, Widget view) async {
   await tester.pumpAndSettle();
 }
 
-Widget _empty({
-  bool tipDismissed = false,
-  List<String> recent = const [],
-  List<String>? log,
-}) {
+Widget _empty({bool tipDismissed = false, List<String>? log}) {
   void mark(String name) => log?.add(name);
   return PlayerEmptyState(
     tipDismissed: tipDismissed,
@@ -98,9 +90,6 @@ Widget _empty({
     onOpenFolder: () => mark('folder'),
     onOpenPlaylist: () => mark('playlist'),
     onOpenUrl: () => mark('url'),
-    onReopenLast: () => mark('reopen'),
-    recentFiles: recent,
-    onOpenRecent: (path) => mark('recent:$path'),
   );
 }
 
@@ -109,10 +98,6 @@ Future<void> _pumpEmpty(WidgetTester tester, Size size, Widget view) async {
   await tester.pumpWidget(_app(view));
   await tester.pumpAndSettle();
 }
-
-List<String> _recents(int count) => [
-  for (var i = 0; i < count; i++) '/music/album$i/track$i.mp3',
-];
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -278,19 +263,13 @@ void main() {
         Size(200, 200),
       ];
       for (final size in sizes) {
-        for (final recent in [0, 3, 8]) {
-          for (final dismissed in [false, true]) {
-            await _pumpEmpty(
-              tester,
-              size,
-              _empty(tipDismissed: dismissed, recent: _recents(recent)),
-            );
-            expect(
-              tester.takeException(),
-              isNull,
-              reason: '$size recent=$recent dismissed=$dismissed',
-            );
-          }
+        for (final dismissed in [false, true]) {
+          await _pumpEmpty(tester, size, _empty(tipDismissed: dismissed));
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: '$size dismissed=$dismissed',
+          );
         }
       }
       report.pass('M22.1');
@@ -299,11 +278,7 @@ void main() {
     testWidgets('M22.2 one filled primary and lighter secondaries', (
       tester,
     ) async {
-      await _pumpEmpty(
-        tester,
-        const Size(800, 600),
-        _empty(recent: _recents(2)),
-      );
+      await _pumpEmpty(tester, const Size(800, 600), _empty());
       expect(find.byType(FilledButton), findsOneWidget);
       final primary = find.byKey(const Key('open-file-empty-button'));
       expect(primary, findsOneWidget);
@@ -312,7 +287,6 @@ void main() {
         'open-folder-empty-button',
         'open-playlist-empty-button',
         'open-url-empty-button',
-        'reopen-last-empty-button',
       ]) {
         final widget = tester.widget(find.byKey(Key(key)));
         expect(widget, isA<TextButton>(), reason: key);
@@ -323,17 +297,12 @@ void main() {
 
     testWidgets('M22.3 existing keys fire their own callbacks', (tester) async {
       final log = <String>[];
-      await _pumpEmpty(
-        tester,
-        const Size(800, 600),
-        _empty(recent: _recents(1), log: log),
-      );
+      await _pumpEmpty(tester, const Size(800, 600), _empty(log: log));
       const expectations = {
         'open-file-empty-button': 'file',
         'open-folder-empty-button': 'folder',
         'open-playlist-empty-button': 'playlist',
         'open-url-empty-button': 'url',
-        'reopen-last-empty-button': 'reopen',
         'empty-state-tip-dismiss': 'dismiss',
       };
       for (final entry in expectations.entries) {
@@ -346,86 +315,6 @@ void main() {
         expect(log, [entry.value], reason: entry.key);
       }
       report.pass('M22.3');
-    });
-
-    testWidgets('M22.4 reopen last only with recent files', (tester) async {
-      await _pumpEmpty(tester, const Size(800, 600), _empty());
-      expect(find.byKey(const Key('reopen-last-empty-button')), findsNothing);
-      expect(find.text('Reopen Last'), findsNothing);
-      expect(find.byKey(const Key('open-folder-empty-button')), findsOneWidget);
-
-      await _pumpEmpty(
-        tester,
-        const Size(800, 600),
-        _empty(recent: _recents(1)),
-      );
-      expect(find.byKey(const Key('reopen-last-empty-button')), findsOneWidget);
-      report.pass('M22.4');
-    });
-
-    testWidgets('M22.5 recent list is capped at five and labelled', (
-      tester,
-    ) async {
-      final recent = _recents(8);
-      await _pumpEmpty(tester, const Size(800, 900), _empty(recent: recent));
-      for (var i = 0; i < 5; i++) {
-        final row = find.byKey(Key('empty-recent-$i'));
-        expect(row, findsOneWidget, reason: 'row $i');
-        expect(
-          find.descendant(of: row, matching: find.text('track$i.mp3')),
-          findsOneWidget,
-        );
-        expect(find.byTooltip(recent[i]), findsOneWidget, reason: 'tip $i');
-      }
-      expect(find.byKey(const Key('empty-recent-5')), findsNothing);
-      expect(find.byKey(const Key('empty-recent-7')), findsNothing);
-      expect(find.byTooltip(recent[5]), findsNothing);
-      final tops = [
-        for (var i = 0; i < 5; i++)
-          tester.getTopLeft(find.byKey(Key('empty-recent-$i'))).dy,
-      ];
-      expect(tops, [...tops]..sort());
-
-      await _pumpEmpty(
-        tester,
-        const Size(800, 900),
-        _empty(recent: _recents(2)),
-      );
-      expect(find.byKey(const Key('empty-recent-1')), findsOneWidget);
-      expect(find.byKey(const Key('empty-recent-2')), findsNothing);
-      report.pass('M22.5');
-    });
-
-    testWidgets('M22.6 tapping a recent row opens that path only', (
-      tester,
-    ) async {
-      final log = <String>[];
-      final recent = _recents(4);
-      await _pumpEmpty(
-        tester,
-        const Size(800, 900),
-        _empty(recent: recent, log: log),
-      );
-      final row = find.byKey(const Key('empty-recent-2'));
-      await tester.ensureVisible(row);
-      await tester.tap(row);
-      await tester.pump();
-      expect(log, ['recent:${recent[2]}']);
-      report.pass('M22.6');
-    });
-
-    testWidgets('M22.7 no recent files means no list', (tester) async {
-      await _pumpEmpty(tester, const Size(800, 900), _empty());
-      expect(find.byKey(const Key('empty-recent-0')), findsNothing);
-      expect(find.text('Recent'), findsNothing);
-
-      await _pumpEmpty(
-        tester,
-        const Size(800, 900),
-        _empty(recent: _recents(1)),
-      );
-      expect(find.text('Recent'), findsOneWidget);
-      report.pass('M22.7');
     });
 
     testWidgets('M22.8 tip shows until dismissed', (tester) async {
@@ -450,11 +339,7 @@ void main() {
     });
 
     testWidgets('M22.9 primary action is on screen at 480x320', (tester) async {
-      await _pumpEmpty(
-        tester,
-        const Size(480, 320),
-        _empty(recent: _recents(5)),
-      );
+      await _pumpEmpty(tester, const Size(480, 320), _empty());
       final rect = tester.getRect(
         find.byKey(const Key('open-file-empty-button')),
       );

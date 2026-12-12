@@ -7,7 +7,6 @@ import 'package:dacx/l10n/app_localizations.dart';
 import 'package:dacx/models/playable_source.dart';
 import 'package:dacx/screens/player/widgets/audio_now_playing_view.dart';
 import 'package:dacx/screens/player/widgets/player_empty_state.dart';
-import 'package:dacx/screens/player/widgets/recent_files_list.dart';
 import 'package:dacx/theme/emphasis_colors.dart';
 import 'package:dacx/theme/window_visuals.dart';
 import 'package:dacx/widgets/queue_item_tile.dart';
@@ -57,7 +56,6 @@ void main() {
     expect(_scheme.textMuted.a, closeTo(0.60, _tolerance), reason: 'muted');
     expect(_scheme.textFaint.a, closeTo(0.40, _tolerance), reason: 'faint');
     expect(_scheme.hoverFill.a, closeTo(0.08, _tolerance), reason: 'hover');
-    expect(_scheme.subtleFill.a, closeTo(0.04, _tolerance), reason: 'subtle');
     report.pass('M6.1');
   });
 
@@ -112,32 +110,15 @@ void main() {
           onOpenFolder: () {},
           onOpenPlaylist: () {},
           onOpenUrl: () {},
-          onReopenLast: () {},
-          recentFiles: const ['/music/album/track.mp3'],
-          onOpenRecent: (_) {},
         ),
       ),
     );
     await tester.pumpAndSettle();
     expect(
-      _textColor(tester, find.text('Recent')),
+      _textColor(tester, find.textContaining('Tip: Reopen Last')),
       scheme.textMuted,
-      reason: 'empty-state Recent label',
+      reason: 'empty-state tip',
     );
-    expect(
-      _textColor(tester, find.text('album')),
-      scheme.textMuted,
-      reason: 'recent row location',
-    );
-    final fill = tester.widget<Material>(
-      find
-          .descendant(
-            of: find.byType(RecentFilesList),
-            matching: find.byType(Material),
-          )
-          .first,
-    );
-    expect(fill.color, scheme.subtleFill, reason: 'recents list fill');
 
     await tester.pumpWidget(
       _app(
