@@ -18,17 +18,6 @@
 ### ℹ️ Enjoying Dacx? Consider [❤️ Supporting Me! ❤️](https://rosie.run/support)
 
 ## Changes in `v1.1.0:`
-
-## Changes in `v1.1.0-beta.3:`
-- **Recents:** Moved recently opened files to `history`.
-- **PKG:** Updated packages.
-
-## Changes in `v1.1.0-beta.2:`
-- **Flutter:** Updated FVM to `3.50.2`.
-- **Linux packaging:** DEB and RPM artifacts are retired. The candidate release set is Windows MSI, macOS DMG/ZIP, and Linux AppImage/Flatpak/TAR.GZ; existing DEB/RPM installations remain recognized and receive migration guidance.
-- **Linux playback runtime:** AppImage, Flatpak, tarball, and Linux builds now use the verified `linux-x64` libmpv builder release instead of the build host's copy. Bundled source receipts, headers, and legal notices travel with the runtime.
-
-## Changes in `v1.1.0-beta.1:`
 - **NEW - Fullscreen controls:** In fullscreen, the title bar and controls now slide in over the video, so the video no longer resizes. They stay visible while you hover or drag on them, while a menu or the queue is open, and while playback is paused. Otherwise they hide after 3 seconds, and the cursor hides with them. Press Tab to show them; hidden controls cannot be reached with the keyboard.
 - **NEW - Mini-player:** The mini-player has its own compact layout with no title bar. Drag anywhere to move the window. Hover to show the title, previous / play-pause / next, and a seek bar. Audio shows its cover art, and video windows keep the video's aspect ratio. Double-click to leave the mini-player. Pressing F or choosing Fullscreen leaves the mini-player first, and changing Always on top in Settings no longer unpins it.
 - **NEW - More menu:** The ⋯ menu opens instantly next to its button. Sleep timer and track options are in submenus, and items show their keyboard shortcuts.
@@ -36,14 +25,15 @@
 - **NEW - Remaining time:** Click the duration next to the seek bar to switch between total and remaining time. The choice is remembered.
 - **NEW - Tray controls:** The tray menu now has Play/Pause, Next and Previous. The tray tooltip shows what is playing. On Windows, left-clicking the tray icon restores the window.
 - **NEW - Updates:** Before an update installs, Dacx shows what's new in that release and links to the full release notes. You can cancel a Windows update download.
-- **NEW - Network paths:** Files on network shares (`\\server\share`) now open when you pick them in a dialog, drop them, or reopen them from Recents or the queue. Network paths from the command line, Open With, playlist files and media controls are still refused.
+- **NEW - Network paths:** Files on network shares (`\\server\share`) now open when you pick them in a dialog, drop them, or reopen them from the history menu or the queue. Network paths from the command line, Open With, playlist files and media controls are still refused.
 - **NEW - Formats:** Folder scans, drops and pickers now accept `m4b`, `oga`, `mka`, `ac3`, `eac3`, `dts`, `amr`, `weba`, `3gp` and `f4v` files.
 - **NEW - Playlist titles:** The play queue shows the titles stored in `.m3u` (`#EXTINF`) and `.pls` (`TitleN`) playlists. Saving the queue as a playlist keeps them.
 - **NEW - Windows taskbar:** The taskbar progress bar stays visible while paused and shows the paused state. It clears when playback stops or ends.
 - **NEW - Open File with several files:** Open File accepts several files at once. The first file plays and the rest are added to the queue. Playlist files in a multi-selection are skipped.
 - **NEW - Buffering indicator:** Streams that buffer for more than 0.4 seconds show a spinner over the video.
 - **NEW - Chapters on the seek bar:** Chapters appear as ticks on the seek bar, and hovering the bar shows the name of the chapter under the pointer.
-- **Update - Empty state:** Open File is now the main action. Reopen Last only appears when there is a recent file, and your most recent files are listed for one-click opening.
+- **Update - Empty state:** Open File is now the main action.
+- **Update - History menu:** Reopen Last and recent files now live in the dock's history menu. Clearing recent files also clears the stored error log and the Windows Jump List.
 - **Update - Audio view:** The now-playing view adapts to small windows and the mini-player instead of overflowing. It shows the album name when the file has one.
 - **Update - Transport:** Previous and Next are disabled when there is nothing to go to. The volume icon shows muted, low and high levels.
 - **Update - Settings:** Wide controls move under their label in narrow windows. You can reach and select accent colors with the keyboard.
@@ -55,14 +45,14 @@
 - **Update - Keyboard focus:** Queue rows show a visible outline when they have keyboard focus.
 - **Update - Equalizer labels:** Each equalizer slider tells screen readers which band it controls and its gain.
 - **Update - Queue drawer:** The queue drawer shows the item count, and it scrolls to the current item when it opens on a long queue.
-- **Update - Video icons:** Video files show a film icon in the queue and in Recents.
+- **Update - Video icons:** Video files show a film icon in the queue and in the history menu.
 - **Fix - Add files to queue:** The picker now shows audio files on Windows and Linux, opens in your last folder, and reports errors.
 - **Fix - Track title:** The audio view and Media Info show the title and artist even when system media controls are turned off. They no longer keep the previous file's title.
 - **Fix - System media controls:** Windows and macOS media overlays no longer keep the previous track's artist or album when the new track has none.
 - **Fix - Window size:** Dacx no longer saves the window size while maximized, fullscreen, minimized or in the mini-player. A maximized window reopens maximized, and an invalid saved size falls back to the default.
 - **Fix - Mini-player toggle:** Toggling the mini-player twice quickly no longer loses the previous window size. If the resize fails, Dacx stays in the normal layout. Always-on-top returns to your current setting.
 - **Fix - macOS install location:** The warning shown when Dacx runs outside `/Applications` now appears instead of failing silently.
-- **Fix - macOS screenshot folder:** A custom screenshot folder keeps its access permission after you open files or clear Recents.
+- **Fix - macOS screenshot folder:** A custom screenshot folder keeps its access permission after you open files or clear recent files.
 - **Fix - Scroll volume:** Trackpads and high-resolution mouse wheels now change volume by one step per notch instead of jumping to 0 or 100.
 - **Update - Click to pause:** A single click pauses or resumes after the double-click recognition interval; a double-click toggles fullscreen without toggling playback.
 - **Fix - Windows blur:** Focusing the window no longer re-applies blur and nudges the window size when blur is off, maximized or fullscreen.
@@ -77,7 +67,10 @@
 - **Fix - Reset all settings:** Reset all settings no longer runs the old settings migrations again on the next launch.
 - **Fix - Shortcut reassignment:** Reassigning a shortcut now removes it from the old action even when the two differ only in modifier order, or in Cmd versus Ctrl.
 - **Codebase:** The player screen is split from one 5,400-line file into focused controllers and widgets. Light and dark themes share one builder, and unused code is removed.
-- **Testing:** Audit 9 adds documented failure modes and E2E tests for every change above, each writing a JSON report under `test-results/e2e/<os>/`. A real-window test now drives the mini-player and fullscreen on Windows, macOS and Linux and writes `window-modes.json`.
+- **Testing:** Audit 9 adds documented failure modes and E2E tests for the player changes above, each writing a JSON report under `test-results/e2e/<os>/`. A real-window test now drives the mini-player and fullscreen on Windows, macOS and Linux and writes `window-modes.json`.
+- **Flutter:** Updated FVM to `3.50.2`.
+- **Linux packaging:** DEB and RPM artifacts are retired. The candidate release set is Windows MSI, macOS DMG/ZIP, and Linux AppImage/Flatpak/TAR.GZ; existing DEB/RPM installations remain recognized and receive migration guidance.
+- **Linux playback runtime:** AppImage, Flatpak, tarball, and Linux builds now use the verified `linux-x64` libmpv builder release instead of the build host's copy. Bundled source receipts, headers, and legal notices travel with the runtime.
 
 ## Changes in `v1.0.2:`
 - **PKG:** Updated Dependency & Packages.
