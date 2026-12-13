@@ -18,6 +18,7 @@
 ### ℹ️ Enjoying Dacx? Consider [❤️ Supporting Me! ❤️](https://rosie.run/support)
 
 ## Changes in `v1.1.0:`
+### IMPORTANT: This release contains breaking changes - DEB and RPM packages are now fully retired and no-longer offered.
 - **NEW - Fullscreen controls:** In fullscreen, the title bar and controls now slide in over the video, so the video no longer resizes. They stay visible while you hover or drag on them, while a menu or the queue is open, and while playback is paused. Otherwise they hide after 3 seconds, and the cursor hides with them. Press Tab to show them; hidden controls cannot be reached with the keyboard.
 - **NEW - Mini-player:** The mini-player has its own compact layout with no title bar. Drag anywhere to move the window. Hover to show the title, previous / play-pause / next, and a seek bar. Audio shows its cover art, and video windows keep the video's aspect ratio. Double-click to leave the mini-player. Pressing F or choosing Fullscreen leaves the mini-player first, and changing Always on top in Settings no longer unpins it.
 - **NEW - More menu:** The ⋯ menu opens instantly next to its button. Sleep timer and track options are in submenus, and items show their keyboard shortcuts.
