@@ -239,7 +239,6 @@
     "description": "Empty-state tip about Reopen Last shown when the action has no binding, so no shortcut is named."
   },
   "actionDismissTip": "Got it",
-  "emptyStateRecentTitle": "Recent",
   "dropOverlayHint": "Drop media files to play or enqueue",
   "keyCaptureWaiting": "Waiting…",
   "keyCaptureReserved": "That key is reserved. Press another key.",
@@ -265,7 +264,6 @@
   "linuxUpdateGuidancePortable": "Download the latest Linux build from the release page and replace this install.",
   "linuxUpdateGuidanceGeneric": "Download the latest Linux build from the release page.",
   "settingsLinuxUpdateHint": "Linux self-update is not built in; use your package type’s update path.",
-  "buttonReopenLast": "Reopen Last",
 
   "dialogAudioTrackTitle": "Audio track",
   "dialogSubtitleTrackTitle": "Subtitle track",
@@ -409,6 +407,7 @@
     }
   },
   "tooltipRecentFiles": "Recent files",
+  "menuClearRecentFiles": "Clear recent files",
   "tooltipMediaInfo": "Media info",
   "tooltipPreviousTrack": "Previous Track (Shift+P)",
   "tooltipNextTrack": "Next Track (Shift+N)",

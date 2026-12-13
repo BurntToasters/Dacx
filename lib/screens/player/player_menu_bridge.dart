@@ -5,13 +5,11 @@ import 'package:flutter/services.dart';
 
 import '../../services/instance_mode_service.dart';
 import '../../services/settings_service.dart';
-import 'media_session_coordinator.dart';
 import 'player_open_actions.dart';
 
 class PlayerMenuBridge {
   PlayerMenuBridge({
     required this.settings,
-    required this.media,
     required this.open,
     required this.isActive,
     required this.onCheckForUpdates,
@@ -19,7 +17,6 @@ class PlayerMenuBridge {
   });
 
   final SettingsService settings;
-  final MediaSessionCoordinator media;
   final PlayerOpenActions open;
   final bool Function() isActive;
   final Future<void> Function() onCheckForUpdates;
@@ -67,8 +64,7 @@ class PlayerMenuBridge {
           unawaited(InstanceModeService.openNewWindow());
           return null;
         case InstanceModeService.clearRecentFilesMethod:
-          settings.clearRecentFiles();
-          media.clearJumpList();
+          open.clearRecentFiles();
           return null;
         case InstanceModeService.openRecentMethod:
           final path = call.arguments;

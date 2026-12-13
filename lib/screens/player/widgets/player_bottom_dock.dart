@@ -37,6 +37,7 @@ class PlayerBottomDock extends StatelessWidget {
     required this.onVolumeChanged,
     required this.onLoopModeChanged,
     required this.onRecentFileSelected,
+    required this.onClearRecentFiles,
     required this.onSettingsPressed,
     required this.onMoreActions,
     required this.onPrevious,
@@ -65,6 +66,7 @@ class PlayerBottomDock extends StatelessWidget {
   final ValueChanged<double> onVolumeChanged;
   final ValueChanged<LoopMode> onLoopModeChanged;
   final ValueChanged<String> onRecentFileSelected;
+  final VoidCallback onClearRecentFiles;
   final VoidCallback onSettingsPressed;
   final ValueChanged<Rect> onMoreActions;
   final VoidCallback onPrevious;
@@ -205,6 +207,7 @@ class PlayerBottomDock extends StatelessWidget {
                 onVolumeChanged: onVolumeChanged,
                 onLoopModeChanged: onLoopModeChanged,
                 onRecentFileSelected: onRecentFileSelected,
+                onClearRecentFiles: onClearRecentFiles,
                 onSettingsPressed: onSettingsPressed,
                 onMoreActions: onMoreActions,
                 onPrevious: onPrevious,

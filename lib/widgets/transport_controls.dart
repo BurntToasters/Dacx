@@ -29,6 +29,7 @@ class TransportControls extends StatelessWidget {
   final ValueChanged<double> onVolumeChanged;
   final ValueChanged<LoopMode> onLoopModeChanged;
   final ValueChanged<String> onRecentFileSelected;
+  final VoidCallback? onClearRecentFiles;
   final VoidCallback onSettingsPressed;
   final VoidCallback? onPrevious;
   final VoidCallback? onNext;
@@ -58,6 +59,7 @@ class TransportControls extends StatelessWidget {
     required this.onVolumeChanged,
     required this.onLoopModeChanged,
     required this.onRecentFileSelected,
+    this.onClearRecentFiles,
     required this.onSettingsPressed,
     this.onPrevious,
     this.onNext,
@@ -133,17 +135,7 @@ class TransportControls extends StatelessWidget {
             children: [
               _buildOpenButton(l10n),
               const SizedBox(width: 8),
-              IconButton(
-                key: const Key('reopen-last-transport-button'),
-                icon: const Icon(Icons.history),
-                tooltip: _tooltip(
-                  l10n,
-                  l10n.tooltipReopenLast,
-                  reopenLastShortcut,
-                ),
-                onPressed: onReopenLast,
-              ),
-              if (_recents.isNotEmpty) _recentsButton(context, l10n),
+              _recentsButton(context, l10n),
             ],
           ),
         ),
@@ -298,6 +290,8 @@ class TransportControls extends StatelessWidget {
             value: () => onRecentFileSelected(path),
             child: _recentItemContent(path),
           ),
+        if (recents.isNotEmpty && onClearRecentFiles != null)
+          _clearRecentsItem(l10n),
       ],
     );
   }
@@ -432,20 +426,33 @@ class TransportControls extends StatelessWidget {
     ];
   }
 
-  Widget _recentItemContent(String path) {
-    final entry = RecentEntryPresentation.fromStored(path);
+  Widget _menuRow(IconData icon, String label, {Widget? trailing}) {
     return Row(
       children: [
-        Icon(recentEntryIcon(entry.kind), size: 18),
+        Icon(icon, size: 18),
         const SizedBox(width: 12),
         Expanded(
-          child: Text(
-            entry.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
+          child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
         ),
+        if (trailing != null) ...[const SizedBox(width: 12), trailing],
       ],
+    );
+  }
+
+  /// The tooltip tells apart files that share a name.
+  Widget _recentItemContent(String path) {
+    final entry = RecentEntryPresentation.fromStored(path);
+    return Tooltip(
+      message: entry.stored,
+      child: _menuRow(recentEntryIcon(entry.kind), entry.title),
+    );
+  }
+
+  PopupMenuItem<VoidCallback> _clearRecentsItem(AppLocalizations l10n) {
+    return PopupMenuItem<VoidCallback>(
+      key: const Key('clear-recents-menu-item'),
+      value: onClearRecentFiles,
+      child: _menuRow(Icons.delete_outline, l10n.menuClearRecentFiles),
     );
   }
 
@@ -477,28 +484,60 @@ class TransportControls extends StatelessWidget {
     );
   }
 
-  /// Slim caret that sits right after Reopen Last, so it reads as its menu.
-  Widget _recentsButton(BuildContext context, AppLocalizations l10n) {
-    final iconColor = Theme.of(context).colorScheme.onSurfaceVariant;
-    return PopupMenuButton<String>(
-      tooltip: l10n.tooltipRecentFiles,
-      position: PopupMenuPosition.over,
-      offset: Offset(0, -(_recents.length * kMinInteractiveDimension + 16)),
-      borderRadius: BorderRadius.circular(14),
-      onSelected: onRecentFileSelected,
-      child: SizedBox(
-        width: 28,
-        height: 48,
-        child: Center(child: Icon(Icons.arrow_drop_down, color: iconColor)),
+  List<PopupMenuEntry<VoidCallback>> _recentsMenuItems(
+    BuildContext context,
+    AppLocalizations l10n,
+  ) {
+    final theme = Theme.of(context);
+    final shortcut = reopenLastShortcut;
+    return [
+      PopupMenuItem<VoidCallback>(
+        key: const Key('reopen-last-menu-item'),
+        value: onReopenLast,
+        child: _menuRow(
+          Icons.history,
+          l10n.tooltipReopenLast,
+          trailing: shortcut == null || shortcut.isEmpty
+              ? null
+              : Text(
+                  shortcut,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+        ),
       ),
-      itemBuilder: (context) => [
-        for (final path in _recents)
-          PopupMenuItem<String>(
-            key: ValueKey<String>(path),
-            value: path,
-            child: _recentItemContent(path),
-          ),
+      const PopupMenuDivider(),
+      for (final path in _recents)
+        PopupMenuItem<VoidCallback>(
+          key: ValueKey<String>(path),
+          value: () => onRecentFileSelected(path),
+          child: _recentItemContent(path),
+        ),
+      if (onClearRecentFiles != null) ...[
+        const PopupMenuDivider(),
+        _clearRecentsItem(l10n),
       ],
+    ];
+  }
+
+  /// The only place the window lists recent files. Disabled, not hidden, when
+  /// there are none, so the buttons beside it never move.
+  Widget _recentsButton(BuildContext context, AppLocalizations l10n) {
+    final items = _recentsMenuItems(context, l10n);
+    final menuHeight = items.fold<double>(16, (sum, e) => sum + e.height);
+    return PopupMenuButton<VoidCallback>(
+      key: const Key('recents-transport-button'),
+      enabled: _recents.isNotEmpty,
+      tooltip: l10n.tooltipRecentFiles,
+      icon: const Icon(Icons.history),
+      // Unlike IconButton, this does not default to the dock icon colour.
+      iconColor: Theme.of(context).colorScheme.onSurfaceVariant,
+      position: PopupMenuPosition.over,
+      offset: Offset(0, -menuHeight),
+      constraints: const BoxConstraints(minWidth: 280, maxWidth: 360),
+      onSelected: (action) => action(),
+      itemBuilder: (_) => items,
     );
   }
 }

@@ -112,8 +112,7 @@ the headless E2E suite. They write `audit10-engine-real-report.json`.
 ## Finding 13: icons and labels (area `queue-drawer`)
 
 - M13.1 A video row shows the music icon, an audio row the movie icon, a URL row loses the link icon, or the current row loses the play icon.
-- M13.2 An empty-state recent shows a label different from `PlayableSource.displayName`, or a video recent shows the music icon.
-- M13.3 The recent tooltip no longer shows the full path.
+- M13.2 and M13.3 Retired: the welcome card no longer lists recent files. See `RECENTS_MENU_FAILURE_MODES.md` (R2.6) and `AUDIT11_FAILURE_MODES.md` (M2.4, M2.5).
 
 ## Finding 14: queue header and reveal (area `queue-drawer`)
 

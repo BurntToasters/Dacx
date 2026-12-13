@@ -136,8 +136,6 @@ Widget _surface(
       mediaDisplayTitle: null,
       mediaDisplayArtist: null,
       mediaDisplayAlbum: null,
-      recentFiles: const [],
-      onOpenRecent: (_) {},
       compactMode: false,
       isFullscreen: false,
       fullscreenChromeVisible: true,
@@ -150,7 +148,6 @@ Widget _surface(
       onOpenFolder: () {},
       onOpenPlaylist: () {},
       onOpenUrl: () {},
-      onReopenLast: () {},
     ),
   );
 }
@@ -186,12 +183,8 @@ Future<SettingsService> _pumpEqualizer(
   return settings;
 }
 
-// Empty state: the tip, Dismiss and the recent rows.
-Widget _empty({
-  List<String> recents = const [],
-  String? reopenLastShortcut,
-  bool tipDismissed = false,
-}) {
+// Empty state: the tip and Dismiss.
+Widget _empty({String? reopenLastShortcut, bool tipDismissed = false}) {
   return PlayerEmptyState(
     tipDismissed: tipDismissed,
     onDismissTip: () {},
@@ -199,14 +192,24 @@ Widget _empty({
     onOpenFolder: () {},
     onOpenPlaylist: () {},
     onOpenUrl: () {},
-    onReopenLast: () {},
-    recentFiles: recents,
-    onOpenRecent: (_) {},
     reopenLastShortcut: reopenLastShortcut,
   );
 }
 
-final _fiveRecents = [for (var i = 0; i < 5; i++) '/music/album/track-$i.mp3'];
+/// Opens the dock history menu and returns the texts of its Reopen Last item.
+Future<List<String?>> _reopenItemTexts(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('recents-transport-button')));
+  await tester.pumpAndSettle();
+  return [
+    for (final text in tester.widgetList<Text>(
+      find.descendant(
+        of: find.byKey(const Key('reopen-last-menu-item')),
+        matching: find.byType(Text),
+      ),
+    ))
+      text.data,
+  ];
+}
 
 // Transport bar: full layout at 1000 px, compact layout below 848 px.
 Widget _transport({
@@ -224,7 +227,7 @@ Widget _transport({
         hasMedia: true,
         speed: speed,
         loopMode: LoopMode.none,
-        recentFiles: const [],
+        recentFiles: const ['/music/album/track.mp3'],
         onPlayPause: () {},
         onStop: () {},
         onOpenFile: () {},
@@ -281,6 +284,7 @@ Future<void> _pumpDock(WidgetTester tester, SettingsService settings) async {
         onVolumeChanged: (_) {},
         onLoopModeChanged: (_) {},
         onRecentFileSelected: (_) {},
+        onClearRecentFiles: () {},
         onSettingsPressed: () {},
         onMoreActions: (_) {},
         onPrevious: () {},
@@ -487,16 +491,11 @@ void main() {
   });
 
   group('M11.4 empty state fits 960x600', () {
-    testWidgets('M11.4 five recents at 960x600 keep Dismiss in view', (
-      tester,
-    ) async {
+    testWidgets('M11.4 Dismiss is in view at 960x600', (tester) async {
       const size = Size(960, 600);
       _setWindow(tester, size);
-      await tester.pumpWidget(_app(_empty(recents: _fiveRecents)));
+      await tester.pumpWidget(_app(_empty()));
       await tester.pumpAndSettle();
-      for (var i = 0; i < 5; i++) {
-        expect(find.byKey(Key('empty-recent-$i')), findsOneWidget);
-      }
       final dismiss = find.byKey(const Key('empty-state-tip-dismiss'));
       expect(_insideView(tester.getRect(dismiss), size), isTrue);
       final tip = find.text(_l10n.emptyStateTipReopenLastNoShortcut);
@@ -510,21 +509,10 @@ void main() {
       expect(tester.takeException(), isNull);
       report.pass('M11.4');
     });
-
-    testWidgets('M11.4 compact layout shows at most three rows', (
-      tester,
-    ) async {
-      _setWindow(tester, const Size(960, 500));
-      await tester.pumpWidget(_app(_empty(recents: _fiveRecents)));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('empty-recent-2')), findsOneWidget);
-      expect(find.byKey(const Key('empty-recent-3')), findsNothing);
-      report.pass('M11.4');
-    });
   });
 
   group('M11.5 tooltips use the active shortcut', () {
-    testWidgets('M11.5 hint text is added to both Reopen Last and Open URL', (
+    testWidgets('M11.5 hints show on both Reopen Last and Open URL', (
       tester,
     ) async {
       _setWindow(tester, const Size(1000, 200));
@@ -532,13 +520,6 @@ void main() {
         _transport(reopenLastShortcut: 'Ctrl+R', openUrlShortcut: 'Ctrl+U'),
       );
       await tester.pump();
-      final reopen = tester.widget<IconButton>(
-        find.byKey(const Key('reopen-last-transport-button')),
-      );
-      expect(
-        reopen.tooltip,
-        _l10n.tooltipWithShortcut(_l10n.tooltipReopenLast, 'Ctrl+R'),
-      );
       final openUrl = tester.widget<IconButton>(
         find.byKey(const Key('open-url-transport-button')),
       );
@@ -546,6 +527,10 @@ void main() {
         openUrl.tooltip,
         _l10n.tooltipWithShortcut(_l10n.tooltipOpenUrl, 'Ctrl+U'),
       );
+      expect(await _reopenItemTexts(tester), [
+        _l10n.tooltipReopenLast,
+        'Ctrl+R',
+      ]);
       report.pass('M11.5');
     });
 
@@ -553,14 +538,11 @@ void main() {
       _setWindow(tester, const Size(1000, 200));
       await tester.pumpWidget(_transport());
       await tester.pump();
-      final reopen = tester.widget<IconButton>(
-        find.byKey(const Key('reopen-last-transport-button')),
-      );
-      expect(reopen.tooltip, _l10n.tooltipReopenLast);
       final openUrl = tester.widget<IconButton>(
         find.byKey(const Key('open-url-transport-button')),
       );
       expect(openUrl.tooltip, _l10n.tooltipOpenUrl);
+      expect(await _reopenItemTexts(tester), [_l10n.tooltipReopenLast]);
       report.pass('M11.5');
     });
 
@@ -601,6 +583,7 @@ void main() {
       tester,
     ) async {
       final settings = await _settings();
+      settings.addRecentFile('/music/album/track.mp3');
       settings.keybinds = {
         ...settings.keybinds,
         PlayerShortcutAction.reopenLast.name: ['Ctrl+Shift+L'],
@@ -611,13 +594,7 @@ void main() {
         PlayerShortcutAction.reopenLast,
       );
       expect(hint, isNotNull);
-      final reopen = tester.widget<IconButton>(
-        find.byKey(const Key('reopen-last-transport-button')),
-      );
-      expect(
-        reopen.tooltip,
-        _l10n.tooltipWithShortcut(_l10n.tooltipReopenLast, hint!),
-      );
+      expect(await _reopenItemTexts(tester), [_l10n.tooltipReopenLast, hint!]);
 
       settings.keybinds = {
         ...settings.keybinds,
@@ -625,10 +602,7 @@ void main() {
       };
       await tester.pumpWidget(Container());
       await _pumpDock(tester, settings);
-      final unbound = tester.widget<IconButton>(
-        find.byKey(const Key('reopen-last-transport-button')),
-      );
-      expect(unbound.tooltip, _l10n.tooltipReopenLast);
+      expect(await _reopenItemTexts(tester), [_l10n.tooltipReopenLast]);
       report.pass('M11.5');
     });
 
@@ -636,9 +610,7 @@ void main() {
       tester,
     ) async {
       _setWindow(tester, const Size(960, 600));
-      await tester.pumpWidget(
-        _app(_empty(recents: _fiveRecents, reopenLastShortcut: 'Ctrl+R')),
-      );
+      await tester.pumpWidget(_app(_empty(reopenLastShortcut: 'Ctrl+R')));
       await tester.pumpAndSettle();
       expect(
         find.text(_l10n.emptyStateTipReopenLastWithShortcut('Ctrl+R')),
@@ -651,7 +623,7 @@ void main() {
       tester,
     ) async {
       _setWindow(tester, const Size(960, 600));
-      await tester.pumpWidget(_app(_empty(recents: _fiveRecents)));
+      await tester.pumpWidget(_app(_empty()));
       await tester.pumpAndSettle();
       final texts = tester
           .widgetList<Text>(

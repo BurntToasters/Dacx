@@ -523,6 +523,7 @@ void main() {
             onVolumeChanged: (_) {},
             onLoopModeChanged: (_) {},
             onRecentFileSelected: (_) {},
+            onClearRecentFiles: () {},
             onSettingsPressed: () {},
             onMoreActions: (_) {},
             onPrevious: () {},

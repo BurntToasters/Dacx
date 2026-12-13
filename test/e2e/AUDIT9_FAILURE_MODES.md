@@ -540,32 +540,20 @@ Covered in `test/e2e/audit9_menu_e2e_test.dart`.
 Covered in `test/e2e/audit9_audio_empty_e2e_test.dart`.
 
 - M22.1 The empty state never overflows at 1280x720, 800x600, 480x320, 300x300
-  and 200x200, with and without recent files, with the tip shown or dismissed.
+  and 200x200, with the tip shown or dismissed.
 - M22.2 Open file is the only filled primary button; Open folder, Open
-  playlist, Open URL and Reopen last are lighter (text buttons, never filled).
+  playlist and Open URL are lighter (text buttons, never filled).
 - M22.3 All existing keys stay on their buttons (`open-folder-empty-button`,
   `open-playlist-empty-button`, `open-url-empty-button`,
-  `reopen-last-empty-button`, `empty-state-tip-dismiss`) and each fires its
-  own callback.
-- M22.4 Reopen last is shown only when there is at least one recent file.
-- M22.5 The recent list shows at most 5 entries, in order, each row keyed
-  `empty-recent-<index>` with the file name as text and the full path as
-  tooltip; extra entries beyond 5 are not rendered.
-- M22.6 Tapping a recent row calls the open callback with that row's full
-  path and no other callback fires.
-- M22.7 With no recent files the list and its heading are absent.
+  `empty-state-tip-dismiss`) and each fires its own callback.
+- M22.4 to M22.7 Retired: the welcome card no longer lists recent files. See `RECENTS_MENU_FAILURE_MODES.md`
+  (R1.1, R2.2, R2.3, R2.5, R2.6).
 - M22.8 The tip is shown until dismissed, the dismiss button fires its
   callback, and a dismissed tip is gone.
 - M22.9 At 480x320 the primary action is on screen without scrolling.
 
-Wiring part (`test/e2e/audit9_wiring_e2e_test.dart`, real `PlayerScreen`).
-
-- M22.10 With no recent files the real empty state shows no Reopen last button
-  and no recent rows; with recent files it shows the button and a row per
-  entry (up to 5), from the live settings.
-- M22.11 Tapping a recent row opens that file through the recents origin: a UNC
-  recent (allowed only for explicit origins such as recents) reaches the player
-  and no invalid-path message appears; Reopen last opens the first recent.
+- M22.10 and M22.11 Retired: the welcome card no longer lists recent files. See `RECENTS_MENU_FAILURE_MODES.md`
+  (R1.1, R3.1). M37.11 covers opening a UNC recent.
 
 ## Finding 23: snackbar queueing
 

@@ -365,7 +365,8 @@ Tick items as you go before a stable cut. Fix failures as they surface rather th
 - [ ] Tray (minimize to tray on): Play/Pause, Next, Previous enable correctly; tooltip shows the title; Windows left-click restores the window, right-click opens the menu
 - [ ] Beta channel update: What's new dialog shows the release's changes; Release notes opens GitHub; Windows: Cancel during download closes quietly and leaves no partial MSI under `%LOCALAPPDATA%\Dacx\updates`
 - [ ] System media overlay (Windows and macOS): play a tagged track, then an untagged one; artist and album clear
-- [ ] Empty state at 480×320: no overflow; Reopen Last and recent list hidden on a fresh profile, shown after opening a file
+- [ ] Empty state at 480×320: no overflow; looks the same before and after opening files, with no file names on it
+- [ ] History button in the dock: disabled on a fresh profile; after opening a file its menu lists Reopen last file, the recent files and Clear recent files. Windows: Clear also empties the Jump List
 - [ ] Audio view in a 480×320 window and the mini-player: no overflow; album name shown when tagged
 - [ ] Playlist titles: open an `.m3u` with `#EXTINF` lines and a `.pls` with `TitleN` entries; the play queue shows those titles. Save the queue as a playlist, reopen it, and the titles are still there
 - [ ] Windows taskbar paused state: play a file, pause; the taskbar progress bar stays visible at the current position in the paused (yellow) state. Stop, or let the file end, and the bar clears

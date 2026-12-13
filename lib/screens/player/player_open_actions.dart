@@ -30,6 +30,8 @@ class PlayerOpenActions {
     required this.showMessage,
     required this.promptForUrl,
     required this.confirmClearQueue,
+    required this.clearJumpList,
+    required this.clearStoredErrors,
   });
 
   final SettingsService settings;
@@ -44,6 +46,8 @@ class PlayerOpenActions {
   final void Function(String message) showMessage;
   final Future<String?> Function() promptForUrl;
   final Future<bool?> Function() confirmClearQueue;
+  final void Function() clearJumpList;
+  final void Function() clearStoredErrors;
 
   Future<void> openFile() async {
     log('file_picker_open_requested');
@@ -323,6 +327,15 @@ class PlayerOpenActions {
         ),
       );
     }
+  }
+
+  /// Clears the list everywhere it is kept. Stored errors can hold file paths,
+  /// so they go too, as they do when clearing from Settings.
+  void clearRecentFiles() {
+    log('recent_files_cleared');
+    settings.clearRecentFiles();
+    clearJumpList();
+    clearStoredErrors();
   }
 
   Future<void> reopenLastFile() async {

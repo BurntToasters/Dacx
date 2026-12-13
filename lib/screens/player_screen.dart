@@ -245,10 +245,11 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
     showMessage: (message) => showAppSnackBar(context, message),
     promptForUrl: () => _pickers.promptForUrl(context),
     confirmClearQueue: () => showClearQueueConfirmation(context),
+    clearJumpList: _media.clearJumpList,
+    clearStoredErrors: widget.debugLog.clearStoredErrors,
   );
   late final PlayerMenuBridge _menuBridge = PlayerMenuBridge(
     settings: _settings,
-    media: _media,
     open: _open,
     isActive: () => mounted && !_isDisposed,
     onCheckForUpdates: () => _updateNotice.runManualCheck(context),
@@ -885,8 +886,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
       mediaDisplayTitle: _media.displayTitle,
       mediaDisplayArtist: _media.displayArtist,
       mediaDisplayAlbum: _media.displayAlbum,
-      recentFiles: _settings.recentFiles,
-      onOpenRecent: _open.loadRecentFile,
       compactMode: _window.compactMode,
       isFullscreen: _window.isFullscreen,
       fullscreenChromeVisible: _window.fullscreenChromeVisible,
@@ -933,7 +932,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
       onOpenFolder: () => unawaited(_open.openFolder()),
       onOpenPlaylist: () => unawaited(_open.openPlaylistPicker()),
       onOpenUrl: () => unawaited(_open.openUrl()),
-      onReopenLast: _open.reopenLastFile,
     );
   }
 

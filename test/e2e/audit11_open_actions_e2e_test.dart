@@ -22,12 +22,12 @@ const _url = 'https://cdn.example.com/live/stream.mp3';
 const _fileKey = Key('open-file-transport-button');
 const _folderKey = Key('open-folder-transport-button');
 const _urlKey = Key('open-url-transport-button');
-const _reopenKey = Key('reopen-last-transport-button');
+const _historyKey = Key('recents-transport-button');
 const _compactKey = Key('transport-compact-overflow');
 const _emptyFileKey = Key('open-file-empty-button');
 const _emptyFolderKey = Key('open-folder-empty-button');
 
-Finder get _caret => find.byTooltip('Recent files');
+Finder get _history => find.byKey(_historyKey);
 
 ColorScheme get _scheme => ColorScheme.fromSeed(seedColor: Colors.teal);
 
@@ -80,7 +80,6 @@ PlayerEmptyState _empty() => PlayerEmptyState(
   onOpenFolder: () {},
   onOpenPlaylist: () {},
   onOpenUrl: () {},
-  onReopenLast: () {},
 );
 
 Future<void> _pump(WidgetTester tester, double width, Widget body) async {
@@ -113,7 +112,7 @@ Future<void> _pumpBottom(
 }
 
 Future<void> _openMenu(WidgetTester tester) async {
-  await tester.tap(_caret);
+  await tester.tap(_history);
   await tester.pumpAndSettle();
 }
 
@@ -204,7 +203,7 @@ void main() {
   ) async {
     await _pump(tester, 1000, _bar(recents: const [_audio]));
     final icons = <IconData>[];
-    for (final key in const [_fileKey, _folderKey, _urlKey, _reopenKey]) {
+    for (final key in const [_fileKey, _folderKey, _urlKey, _historyKey]) {
       final icon = tester.widget<Icon>(
         find.descendant(of: find.byKey(key), matching: find.byType(Icon)),
       );
@@ -214,19 +213,19 @@ void main() {
     report.pass('M4.4');
   });
 
-  testWidgets('M5.1 menu items end at or above the caret top', (tester) async {
+  testWidgets('M5.1 menu items end at or above the button top', (tester) async {
     for (final count in const [1, 4, 10]) {
       final recents = [
         for (var i = 0; i < count; i++) '/music/album/track$i.mp3',
       ];
       await _pumpBottom(tester, const Size(1000, 800), recents);
       await _openMenu(tester);
-      final caretTop = tester.getRect(_caret).top;
+      final buttonTop = tester.getRect(_history).top;
       for (final path in recents) {
         final item = tester.getRect(find.byKey(ValueKey<String>(path)));
         expect(
           item.bottom,
-          lessThanOrEqualTo(caretTop + 0.5),
+          lessThanOrEqualTo(buttonTop + 0.5),
           reason: '$count recents, $path',
         );
       }
@@ -234,12 +233,12 @@ void main() {
     report.pass('M5.1');
   });
 
-  testWidgets('M5.2 menu left edge lines up with the caret', (tester) async {
+  testWidgets('M5.2 menu left edge lines up with the button', (tester) async {
     await _pumpBottom(tester, const Size(1000, 800), const [_audio, _url]);
     await _openMenu(tester);
-    final caret = tester.getRect(_caret);
+    final button = tester.getRect(_history);
     final item = tester.getRect(find.byKey(const ValueKey<String>(_audio)));
-    expect((item.left - caret.left).abs(), lessThanOrEqualTo(8));
+    expect((item.left - button.left).abs(), lessThanOrEqualTo(8));
     report.pass('M5.2');
   });
 

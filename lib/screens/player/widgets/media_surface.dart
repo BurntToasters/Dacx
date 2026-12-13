@@ -23,8 +23,6 @@ class MediaSurface extends StatelessWidget {
     required this.mediaDisplayTitle,
     required this.mediaDisplayArtist,
     required this.mediaDisplayAlbum,
-    required this.recentFiles,
-    required this.onOpenRecent,
     required this.compactMode,
     required this.isFullscreen,
     required this.fullscreenChromeVisible,
@@ -37,7 +35,6 @@ class MediaSurface extends StatelessWidget {
     required this.onOpenFolder,
     required this.onOpenPlaylist,
     required this.onOpenUrl,
-    required this.onReopenLast,
   });
 
   final PlayerController player;
@@ -47,8 +44,6 @@ class MediaSurface extends StatelessWidget {
   final String? mediaDisplayTitle;
   final String? mediaDisplayArtist;
   final String? mediaDisplayAlbum;
-  final List<String> recentFiles;
-  final ValueChanged<String> onOpenRecent;
   final bool compactMode;
   final bool isFullscreen;
   final bool fullscreenChromeVisible;
@@ -61,7 +56,6 @@ class MediaSurface extends StatelessWidget {
   final VoidCallback onOpenFolder;
   final VoidCallback onOpenPlaylist;
   final VoidCallback onOpenUrl;
-  final VoidCallback onReopenLast;
 
   Widget _buildContent() {
     if (!hasMedia) {
@@ -74,9 +68,6 @@ class MediaSurface extends StatelessWidget {
           onOpenFolder: onOpenFolder,
           onOpenPlaylist: onOpenPlaylist,
           onOpenUrl: onOpenUrl,
-          onReopenLast: onReopenLast,
-          recentFiles: recentFiles,
-          onOpenRecent: onOpenRecent,
           reopenLastShortcut: PlayerShortcutsService.displayHint(
             settings,
             PlayerShortcutAction.reopenLast,

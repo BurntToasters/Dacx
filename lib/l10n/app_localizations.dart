@@ -985,12 +985,6 @@ abstract class AppLocalizations {
   /// **'Got it'**
   String get actionDismissTip;
 
-  /// No description provided for @emptyStateRecentTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Recent'**
-  String get emptyStateRecentTitle;
-
   /// No description provided for @dropOverlayHint.
   ///
   /// In en, this message translates to:
@@ -1110,12 +1104,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Linux self-update is not built in; use your package type’s update path.'**
   String get settingsLinuxUpdateHint;
-
-  /// No description provided for @buttonReopenLast.
-  ///
-  /// In en, this message translates to:
-  /// **'Reopen Last'**
-  String get buttonReopenLast;
 
   /// No description provided for @dialogAudioTrackTitle.
   ///
@@ -1740,6 +1728,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Recent files'**
   String get tooltipRecentFiles;
+
+  /// No description provided for @menuClearRecentFiles.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear recent files'**
+  String get menuClearRecentFiles;
 
   /// No description provided for @tooltipMediaInfo.
   ///

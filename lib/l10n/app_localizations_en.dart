@@ -550,9 +550,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get actionDismissTip => 'Got it';
 
   @override
-  String get emptyStateRecentTitle => 'Recent';
-
-  @override
   String get dropOverlayHint => 'Drop media files to play or enqueue';
 
   @override
@@ -626,9 +623,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsLinuxUpdateHint =>
       'Linux self-update is not built in; use your package type’s update path.';
-
-  @override
-  String get buttonReopenLast => 'Reopen Last';
 
   @override
   String get dialogAudioTrackTitle => 'Audio track';
@@ -969,6 +963,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get tooltipRecentFiles => 'Recent files';
+
+  @override
+  String get menuClearRecentFiles => 'Clear recent files';
 
   @override
   String get tooltipMediaInfo => 'Media info';
