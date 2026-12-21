@@ -33,7 +33,7 @@ dependencies:
   nativeapi_flutter: ^0.6.0
   package_info_plus: ^10.2.0
   path: ^1.9.1
-  path_provider_linux: ^2.2.2
+  path_provider_linux: ^2.2.3
   path_provider_windows: ^2.3.0
   screen_retriever: ^0.2.2
   shared_preferences: ^2.5.3
