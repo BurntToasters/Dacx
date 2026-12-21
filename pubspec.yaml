@@ -34,7 +34,7 @@ dependencies:
   package_info_plus: ^10.2.0
   path: ^1.9.1
   path_provider_linux: ^2.2.2
-  path_provider_windows: ^2.3.0
+  path_provider_windows: ^2.3.1
   screen_retriever: ^0.2.2
   shared_preferences: ^2.5.3
   shared_preferences_platform_interface: ^2.4.2
