@@ -10,16 +10,6 @@ void main() {
       expect(entry, isNotEmpty);
     });
 
-    test('parseUint32ReplyForTest reads cookie', () {
-      expect(
-        IdleInhibitService.parseUint32ReplyForTest(
-          'method return time=1 sender=:1.0 -> dest=:1.1\n   uint32 42\n',
-        ),
-        42,
-      );
-      expect(IdleInhibitService.parseUint32ReplyForTest('nope'), isNull);
-    });
-
     test('setIdleInhibitMethod constant is frozen', () {
       expect(IdleInhibitService.setIdleInhibitMethod, 'setIdleInhibit');
     });

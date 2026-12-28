@@ -10,9 +10,14 @@ abstract final class CliArgsPolicy {
   /// Returns every textually valid argument in the order given, capped at
   /// [maxItems], without touching the filesystem.
   ///
-  /// Uses the same rules as [parse] but leaves existence checks to the
-  /// asynchronous source-load pipeline, which probes off the UI isolate.
-  /// Startup can therefore show its shell before a stale mount answers a stat.
+  /// Blank arguments, options (leading `-`) and [newInstanceFlag] are skipped.
+  /// Matching surrounding quotes are stripped and `file:` URIs become paths.
+  /// Supported http(s) URLs pass as-is. Other `scheme://` values are rejected.
+  /// Colon values are rejected on Windows unless they start with a drive letter.
+  ///
+  /// Existence checks are left to the asynchronous source-load pipeline, which
+  /// probes off the UI isolate. Startup can therefore show its shell before a
+  /// stale mount answers a stat.
   static List<String> sanitize(
     List<String> args, {
     required bool isWindows,
@@ -28,35 +33,6 @@ abstract final class CliArgsPolicy {
         newInstanceFlag: newInstanceFlag,
       );
       if (value != null) result.add(value);
-    }
-    return result;
-  }
-
-  /// Returns every valid argument in the order given, capped at [maxItems].
-  ///
-  /// Blank arguments, options (leading `-`) and [newInstanceFlag] are skipped.
-  /// Matching surrounding quotes are stripped and `file:` URIs become paths.
-  /// Supported http(s) URLs pass as-is. Other `scheme://` values are rejected.
-  /// Colon values are rejected on Windows unless they start with a drive letter.
-  static List<String> parse(
-    List<String> args, {
-    required bool isWindows,
-    required bool Function(String path) fileExists,
-    required String newInstanceFlag,
-    int? maxItems,
-  }) {
-    final result = <String>[];
-    for (final raw in args) {
-      if (maxItems != null && result.length >= maxItems) break;
-      final value = _sanitizeArgument(
-        raw,
-        isWindows: isWindows,
-        newInstanceFlag: newInstanceFlag,
-      );
-      if (value == null) continue;
-      if (PlayableSource.isSupportedUrl(value) || fileExists(value)) {
-        result.add(value);
-      }
     }
     return result;
   }

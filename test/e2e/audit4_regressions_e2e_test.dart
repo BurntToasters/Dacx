@@ -215,14 +215,6 @@ void main() {
       }
     });
 
-    test('play next while shuffled plays the inserted item next', () {
-      for (var run = 0; run < 50; run++) {
-        final s = shuffled(6);
-        s.playNext('/m/next.mp3');
-        expect(s.advance(1), PlayableSource.file('/m/next.mp3'));
-      }
-    });
-
     test('reorder keeps current and Previous', () {
       for (var run = 0; run < 50; run++) {
         final s = shuffled(6);

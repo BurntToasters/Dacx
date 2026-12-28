@@ -9,9 +9,6 @@ import 'package:http/io_client.dart';
 
 import 'windows_system_paths.dart';
 
-/// AppUserModelID for Windows shell integration (Start search, taskbar).
-const String dacxAppUserModelId = 'run.rosie.dacx';
-
 typedef HttpGet = Future<http.Response> Function(
   Uri uri, {
   Map<String, String>? headers,

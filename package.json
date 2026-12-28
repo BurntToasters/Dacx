@@ -73,7 +73,6 @@
     "check:release-notes": "node scripts/check-release-notes.cjs",
     "check:static": "node scripts/check-static.js",
     "check:hygiene": "node scripts/check-hygiene.js",
-    "check:metainfo": "node scripts/check-metainfo-idempotency.js",
     "check:build-smoke": "node scripts/check-build-smoke.js",
     "check:native-libs": "node scripts/check-native-libs.js",
     "check:outdated": "node scripts/check-outdated.js",

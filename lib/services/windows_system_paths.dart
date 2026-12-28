@@ -21,7 +21,4 @@ abstract final class WindowsSystemPaths {
         'v1.0',
         'powershell.exe',
       );
-
-  static String msiexec({Map<String, String>? environment}) => _windowsPath
-      .join(systemRoot(environment: environment), 'System32', 'msiexec.exe');
 }

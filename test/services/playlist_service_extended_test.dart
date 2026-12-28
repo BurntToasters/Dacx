@@ -16,7 +16,6 @@ void main() {
 
     test('initial state is empty', () {
       expect(service.isEmpty, isTrue);
-      expect(service.isNotEmpty, isFalse);
       expect(service.length, 0);
       expect(service.index, -1);
       expect(service.current, isNull);
@@ -72,19 +71,6 @@ void main() {
       final dropped = service.addAll(['/x.mp3', '/y.mp3']);
       expect(dropped, 1);
       expect(service.length, PlaylistService.maxQueueItems);
-    });
-
-    test('playNext inserts after current', () {
-      service.replace(['/a.mp3', '/c.mp3']);
-      service.playNext('/b.mp3');
-      expect(service.items[1].value, '/b.mp3');
-      expect(service.items[2].value, '/c.mp3');
-    });
-
-    test('playNext on empty creates queue', () {
-      service.playNext('/a.mp3');
-      expect(service.length, 1);
-      expect(service.index, 0);
     });
 
     test('removeAt removes item and adjusts index', () {
@@ -240,12 +226,6 @@ void main() {
       expect(service.length, 2);
       expect(service.items[0].isFile, isTrue);
       expect(service.items[1].isFile, isFalse);
-    });
-
-    test('playNextSource works', () {
-      service.replace(['/a.mp3']);
-      service.playNextSource(PlayableSource.url('https://x.com/b.mp3'));
-      expect(service.items[1].value, 'https://x.com/b.mp3');
     });
 
     test('addAllSources works', () {

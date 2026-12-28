@@ -16,7 +16,6 @@ class PlayerSettingsSyncState {
     this.lastEqBands,
     this.lastHwDec,
     this.lastSeekPreviewEnabled,
-    this.lastOsdEnabled,
   });
 
   final double? lastSpeed;
@@ -29,7 +28,6 @@ class PlayerSettingsSyncState {
   final List<double>? lastEqBands;
   final String? lastHwDec;
   final bool? lastSeekPreviewEnabled;
-  final bool? lastOsdEnabled;
 
   PlayerSettingsSyncState copyWith({
     double? lastSpeed,
@@ -42,7 +40,6 @@ class PlayerSettingsSyncState {
     List<double>? lastEqBands,
     String? lastHwDec,
     bool? lastSeekPreviewEnabled,
-    bool? lastOsdEnabled,
   }) {
     return PlayerSettingsSyncState(
       lastSpeed: lastSpeed ?? this.lastSpeed,
@@ -57,7 +54,6 @@ class PlayerSettingsSyncState {
       lastHwDec: lastHwDec ?? this.lastHwDec,
       lastSeekPreviewEnabled:
           lastSeekPreviewEnabled ?? this.lastSeekPreviewEnabled,
-      lastOsdEnabled: lastOsdEnabled ?? this.lastOsdEnabled,
     );
   }
 }
@@ -75,8 +71,6 @@ class PlayerSettingsSyncDelta {
     this.alwaysOnTop,
     this.hwDec,
     this.seekPreviewEnabled,
-    this.osdEnabled,
-    this.rebuildUi = false,
   });
 
   final double? speed;
@@ -88,21 +82,6 @@ class PlayerSettingsSyncDelta {
   final bool? alwaysOnTop;
   final String? hwDec;
   final bool? seekPreviewEnabled;
-  final bool? osdEnabled;
-  final bool rebuildUi;
-
-  bool get isEmpty =>
-      speed == null &&
-      loopMode == null &&
-      !audioFilters &&
-      !multiAudioMix &&
-      mediaSessionEnabled == null &&
-      playlistShuffle == null &&
-      alwaysOnTop == null &&
-      hwDec == null &&
-      seekPreviewEnabled == null &&
-      osdEnabled == null &&
-      !rebuildUi;
 }
 
 abstract final class PlayerSettingsSync {
@@ -121,7 +100,6 @@ abstract final class PlayerSettingsSync {
     bool? alwaysOnTop;
     String? hwDec;
     bool? seekPreviewEnabled;
-    bool? osdEnabled;
 
     if (state.lastSpeed != settings.speed) {
       speed = settings.speed;
@@ -176,11 +154,6 @@ abstract final class PlayerSettingsSync {
       next = next.copyWith(lastSeekPreviewEnabled: settings.seekPreviewEnabled);
     }
 
-    if (state.lastOsdEnabled != settings.osdEnabled) {
-      osdEnabled = settings.osdEnabled;
-      next = next.copyWith(lastOsdEnabled: settings.osdEnabled);
-    }
-
     final delta = PlayerSettingsSyncDelta(
       speed: speed,
       loopMode: loopMode,
@@ -191,18 +164,6 @@ abstract final class PlayerSettingsSync {
       alwaysOnTop: alwaysOnTop,
       hwDec: hwDec,
       seekPreviewEnabled: seekPreviewEnabled,
-      osdEnabled: osdEnabled,
-      rebuildUi:
-          speed != null ||
-          loopMode != null ||
-          audioFilters ||
-          multiAudioMix ||
-          mediaSessionEnabled != null ||
-          playlistShuffle != null ||
-          alwaysOnTop != null ||
-          hwDec != null ||
-          seekPreviewEnabled != null ||
-          osdEnabled != null,
     );
 
     return (delta, next);

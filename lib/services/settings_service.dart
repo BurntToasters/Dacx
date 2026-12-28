@@ -46,17 +46,7 @@ enum AccentColor {
   const AccentColor(this.color);
 }
 
-enum LoopMode {
-  none,
-  single,
-  loop;
-
-  String get label => switch (this) {
-    LoopMode.none => 'Off',
-    LoopMode.single => 'Single',
-    LoopMode.loop => 'Loop',
-  };
-}
+enum LoopMode { none, single, loop }
 
 class SettingsService extends _SettingsHost
     with

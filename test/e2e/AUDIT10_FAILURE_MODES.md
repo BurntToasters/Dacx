@@ -40,9 +40,9 @@ the headless E2E suite. They write `audit10-engine-real-report.json`.
 
 ## Finding 3: multiple CLI files (area `launch`)
 
-- M3.1 `CliArgsPolicy.parse` returns only the first valid argument, or changes the order.
+- M3.1 `CliArgsPolicy.sanitize` returns only the first valid argument, or changes the order.
 - M3.2 Options, the new-instance flag or blank arguments are returned as paths.
-- M3.3 A missing file is returned, or a supported http or https URL is dropped.
+- M3.3 A supported http or https URL is dropped.
 - M3.4 More than `PlaylistService.maxQueueItems` entries are returned.
 - M3.5 With a first file and extras, the first is not opened first or the extras are not queued after it in order.
 - M3.6 Extra relative paths are not resolved against the working directory, or URLs are rewritten.

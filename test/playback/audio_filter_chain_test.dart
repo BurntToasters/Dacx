@@ -3,23 +3,23 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:dacx/playback/audio_filter_chain.dart';
 
 void main() {
-  group('AudioFilterChain.buildMergedChain', () {
+  group('AudioFilterChain.buildSegments', () {
     test('returns empty when EQ off', () {
       expect(
-        AudioFilterChain.buildMergedChain(
+        AudioFilterChain.buildSegments(
           eqEnabled: false,
           eqBands: List<double>.filled(10, 0),
         ),
-        '',
+        isEmpty,
       );
     });
 
     test('includes EQ segment when enabled with non-flat bands', () {
-      final chain = AudioFilterChain.buildMergedChain(
+      final segments = AudioFilterChain.buildSegments(
         eqEnabled: true,
         eqBands: const [6, 0, 0, 0, 0, 0, 0, 0, 0, 0],
       );
-      expect(chain, contains('equalizer'));
+      expect(segments.single, contains('equalizer'));
     });
   });
 

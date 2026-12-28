@@ -22,23 +22,14 @@ class AlbumArtTrackChange {
   final bool uiChanged;
 }
 
-/// Snapshot produced when a new source load begins.
-class SourceLoadBeginState {
-  const SourceLoadBeginState({required this.isAudioByExtension});
-
-  final bool isAudioByExtension;
-}
-
 /// Result of caching tracks after a successful open.
 class TracksCacheResult {
   const TracksCacheResult({
-    this.inferredAudioOnly,
     this.audioOnlyChanged = false,
     this.shouldRefreshMix = false,
     this.refreshChapters = false,
   });
 
-  final bool? inferredAudioOnly;
   final bool audioOnlyChanged;
   final bool shouldRefreshMix;
   final bool refreshChapters;
@@ -126,7 +117,7 @@ class PlayerController {
     );
   }
 
-  SourceLoadBeginState beginSourceLoad(PlayableSource source, String ext) {
+  void beginSourceLoad(PlayableSource source, String ext) {
     lastAppliedAfChain = null;
     resumePathInProgress = null;
     currentSource = source;
@@ -140,7 +131,6 @@ class PlayerController {
     position = Duration.zero;
     duration = Duration.zero;
     isBuffering = false;
-    return SourceLoadBeginState(isAudioByExtension: isAudioFile);
   }
 
   void clearSourceOnLoadFailure() {
@@ -199,7 +189,6 @@ class PlayerController {
         !mixActive &&
         !fileOpenInProgress;
     return TracksCacheResult(
-      inferredAudioOnly: inferred,
       audioOnlyChanged: audioOnlyChanged,
       shouldRefreshMix: shouldRefreshMix,
       refreshChapters: refreshChapters,

@@ -73,13 +73,13 @@ void main() {
       await tester.pumpWidget(_wrap(svc.settings, svc.debugLog));
       await tester.pumpAndSettle();
 
-      await _scrollTo(tester, find.text(LoopMode.single.label));
-      await tester.tap(find.text(LoopMode.single.label));
+      await _scrollTo(tester, find.text('Single'));
+      await tester.tap(find.text('Single'));
       await tester.pumpAndSettle();
 
       expect(svc.settings.loopMode, LoopMode.single);
 
-      await tester.tap(find.text(LoopMode.loop.label));
+      await tester.tap(find.text('Loop'));
       await tester.pumpAndSettle();
       expect(svc.settings.loopMode, LoopMode.loop);
     });

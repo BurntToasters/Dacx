@@ -179,27 +179,6 @@ abstract final class NativeRuntimeProbe {
     return null;
   }
 
-  /// Whether libmpv can be opened. On portable Windows/macOS, initialization
-  /// is attempted later against the absolute app-local provider path.
-  static bool libmpvAvailable({
-    bool? isLinux,
-    String? executablePath,
-    String? envLibraryPath,
-    bool Function(String path)? fileExists,
-    bool Function(String name)? tryOpen,
-  }) {
-    final linux = isLinux ?? Platform.isLinux;
-    if (!linux) return true;
-    return resolveLibmpvPath(
-          isLinux: true,
-          executablePath: executablePath,
-          envLibraryPath: envLibraryPath,
-          fileExists: fileExists,
-          tryOpen: tryOpen,
-        ) !=
-        null;
-  }
-
   static bool _defaultTryOpen(String name) {
     try {
       DynamicLibrary.open(name);

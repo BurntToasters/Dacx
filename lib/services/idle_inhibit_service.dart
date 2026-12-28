@@ -171,12 +171,4 @@ class IdleInhibitService {
       await _setNativeInhibit(false);
     }
   }
-
-  /// Parses `uint32 N` from dbus-send `--print-reply` stdout (legacy helper).
-  @visibleForTesting
-  static int? parseUint32ReplyForTest(String stdout) {
-    final match = RegExp(r'uint32\s+(\d+)').firstMatch(stdout);
-    if (match == null) return null;
-    return int.tryParse(match.group(1)!);
-  }
 }

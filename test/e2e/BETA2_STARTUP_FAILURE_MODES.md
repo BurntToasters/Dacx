@@ -13,9 +13,6 @@ and queue behavior.
   colon names, and `maxQueueItems` without touching the filesystem.
 - Existence filtering stays in the existing asynchronous source-load path, which
   uses `PathProbe` and exact queue order.
-- The existing synchronous `CliArgsPolicy.parse` API keeps filtering missing
-  files for current callers/tests, and still rejects unsafe arguments before any
-  `fileExists` call.
 - A failed or pending source probe/load must not crash the shell or leak an
   exception during dispose.
 
@@ -29,8 +26,8 @@ and queue behavior.
 2. **F2 unsafe argument reaches the filesystem**
    - Windows UNC/device/protocol/colon and NUL arguments must be rejected before
      any existence probe.
-   - Check: `B2S.2` uses a recording/throwing probe. It must never be called for
-     the rejected list, and `sanitize` must return no entries.
+   - Check: `B2S.2` asserts that `sanitize`, which takes no probe, returns no
+     entries for the rejected list.
 3. **F3 order, colon names, URLs, and queue cap regress**
    - Check: `B2S.1`/`B2S.3` assert input order, POSIX colon names, http(s) URL
      acceptance, `--new-instance`/option/blank skipping, and `maxItems` capping.
@@ -51,9 +48,6 @@ and queue behavior.
 8. **F8 dispose while a probe/load is pending leaks an error**
    - Check: `B2S.7` disposes the shell while `open()` is blocked, then releases it
      with a failure and asserts no exception is reported.
-9. **F9 synchronous parse API behavior changes**
-   - Check: `B2S.4` keeps missing-file filtering, URL pass-through without a
-     probe, unsafe pre-probe rejection, and post-filter `maxItems` capping.
 
 ## Evidence artifact
 

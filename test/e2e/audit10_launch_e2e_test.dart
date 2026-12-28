@@ -54,13 +54,11 @@ String _touch(String name) {
 List<String> _parse(
   List<String> args, {
   bool isWindows = false,
-  bool Function(String)? fileExists,
   int? maxItems = PlaylistService.maxQueueItems,
 }) {
-  return CliArgsPolicy.parse(
+  return CliArgsPolicy.sanitize(
     args,
     isWindows: isWindows,
-    fileExists: fileExists ?? (path) => File(path).existsSync(),
     newInstanceFlag: InstanceModeService.newInstanceFlag,
     maxItems: maxItems,
   );
@@ -196,29 +194,20 @@ void main() {
     testWidgets('M4.6 unsafe CLI paths never reach the filesystem or player', (
       tester,
     ) async {
-      final probes = <String>[];
-      final rejected = _parse(
-        [
-          r'\\server\share\song.mp3',
-          r'"\\server\share\song.mp3"',
-          '//server/share/song.mp3',
-          'file://server/share/song.mp3',
-          r'\\?\UNC\server\share\song.mp3',
-          r'\\?\C:\song.mp3',
-          r'\\.\pipe\dacx',
-          '//./UNC/server/share/song.mp3',
-          '//?/UNC/server/share/song.mp3',
-          r'/\server/share/song.mp3',
-          r'\/server\share\song.mp3',
-          'bad\x00name.mp3',
-        ],
-        isWindows: true,
-        fileExists: (path) {
-          probes.add(path);
-          return true;
-        },
-      );
-      expect(probes, isEmpty, reason: 'rejection must precede even a stat');
+      final rejected = _parse([
+        r'\\server\share\song.mp3',
+        r'"\\server\share\song.mp3"',
+        '//server/share/song.mp3',
+        'file://server/share/song.mp3',
+        r'\\?\UNC\server\share\song.mp3',
+        r'\\?\C:\song.mp3',
+        r'\\.\pipe\dacx',
+        '//./UNC/server/share/song.mp3',
+        '//?/UNC/server/share/song.mp3',
+        r'/\server/share/song.mp3',
+        r'\/server\share\song.mp3',
+        'bad\x00name.mp3',
+      ], isWindows: true);
       expect(rejected, isEmpty);
       final env = await _pumpScreen(tester);
       expect(env.player.openCalls, isEmpty);
@@ -230,7 +219,6 @@ void main() {
       final b = _touch('b.mp3');
       final c = _touch('c.mp3');
       expect(_parse([b, a, c]), [b, a, c]);
-      expect(_parse([a, p.join(_tempDir.path, 'gone.mp3'), c]), [a, c]);
       report.pass('M3.1');
     });
 
@@ -250,25 +238,21 @@ void main() {
       report.pass('M3.2');
     });
 
-    test(
-      'M3.3 drops missing files and keeps supported http and https URLs',
-      () {
-        final a = _touch('a.mp3');
-        final missing = p.join(_tempDir.path, 'missing.mp3');
-        expect(_parse([missing, _liveUrl, a]), [_liveUrl, a]);
-        expect(_parse(['http://example.com/x.mp3']), [
-          'http://example.com/x.mp3',
-        ]);
-        report.pass('M3.3');
-      },
-    );
+    test('M3.3 keeps supported http and https URLs', () {
+      final a = _touch('a.mp3');
+      expect(_parse([_liveUrl, a]), [_liveUrl, a]);
+      expect(_parse(['http://example.com/x.mp3']), [
+        'http://example.com/x.mp3',
+      ]);
+      report.pass('M3.3');
+    });
 
     test('M3.4 caps the result at the queue limit', () {
       final many = [
         for (var i = 0; i < PlaylistService.maxQueueItems + 5; i++)
           '/media/track$i.mp3',
       ];
-      final parsed = _parse(many, fileExists: (_) => true);
+      final parsed = _parse(many);
       expect(parsed.length, PlaylistService.maxQueueItems);
       expect(parsed.first, many.first);
       expect(parsed.last, many[PlaylistService.maxQueueItems - 1]);
@@ -289,7 +273,7 @@ void main() {
       for (final raw in rejected) {
         for (final windows in [false, true]) {
           expect(
-            _parse([raw], isWindows: windows, fileExists: (_) => true),
+            _parse([raw], isWindows: windows),
             isEmpty,
             reason: '$raw windows=$windows',
           );
@@ -301,14 +285,10 @@ void main() {
     test(
       'M4.3 on Windows accepts drive-letter paths only among colon values',
       () {
-        expect(
-          _parse(['foo:bar.mp3'], isWindows: true, fileExists: (_) => true),
-          isEmpty,
-        );
-        expect(
-          _parse([r'C:\music\a.mp3'], isWindows: true, fileExists: (_) => true),
-          [r'C:\music\a.mp3'],
-        );
+        expect(_parse(['foo:bar.mp3'], isWindows: true), isEmpty);
+        expect(_parse([r'C:\music\a.mp3'], isWindows: true), [
+          r'C:\music\a.mp3',
+        ]);
         report.pass('M4.3');
       },
     );

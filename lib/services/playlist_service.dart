@@ -49,7 +49,6 @@ class PlaylistService extends ChangeNotifier {
   int get index => _index;
   int get length => _items.length;
   bool get isEmpty => _items.isEmpty;
-  bool get isNotEmpty => _items.isNotEmpty;
   PlayableSource? get current =>
       (_index >= 0 && _index < _items.length) ? _items[_index] : null;
   bool get shuffle => _shuffle;
@@ -177,38 +176,6 @@ class PlaylistService extends ChangeNotifier {
     }
     notifyListeners();
     return dropped;
-  }
-
-  /// Inserts [path] right after the current item.
-  void playNext(String path) => playNextSource(PlayableSource.file(path));
-
-  void playNextSource(PlayableSource source) {
-    if (source.value.trim().isEmpty) return;
-    if (_items.isEmpty) {
-      _items.add(source);
-      _index = 0;
-      if (_shuffle) _rebuildShuffleOrder(preserveCurrent: true);
-      notifyListeners();
-      return;
-    }
-    int? evictedIndex;
-    if (_items.length >= maxQueueItems) {
-      // Evict the tail unless it is current. When current is already last,
-      // evict the head and shift the current index before inserting after it.
-      evictedIndex = _index + 1 >= _items.length ? 0 : _items.length - 1;
-      _items.removeAt(evictedIndex);
-      if (evictedIndex < _index) _index--;
-    }
-    final insertAt = _index + 1;
-    _items.insert(insertAt, source);
-    if (_shuffle) {
-      _remapShuffleOrder((i) {
-        if (i == evictedIndex) return null;
-        final shifted = evictedIndex != null && i > evictedIndex ? i - 1 : i;
-        return shifted >= insertAt ? shifted + 1 : shifted;
-      }, playNext: insertAt);
-    }
-    notifyListeners();
   }
 
   /// Makes [source] the current queue item.
@@ -409,7 +376,7 @@ class PlaylistService extends ChangeNotifier {
     _shufflePos = preserveCurrent ? 0 : -1;
   }
 
-  void _remapShuffleOrder(int? Function(int) remap, {int? playNext}) {
+  void _remapShuffleOrder(int? Function(int) remap) {
     if (!_shuffle || _items.isEmpty || _index < 0) {
       _rebuildShuffleOrder(preserveCurrent: true);
       return;
@@ -420,15 +387,14 @@ class PlaylistService extends ChangeNotifier {
     for (var k = 0; k < _shuffleOrder.length; k++) {
       final mapped = remap(_shuffleOrder[k]);
       if (mapped == null || mapped < 0 || mapped >= _items.length) continue;
-      if (mapped == playNext || !placed.add(mapped)) continue;
+      if (!placed.add(mapped)) continue;
       (k < _shufflePos ? played : upcoming).add(mapped);
     }
     final random = Random();
     for (var i = 0; i < _items.length; i++) {
-      if (i == playNext || !placed.add(i)) continue;
+      if (!placed.add(i)) continue;
       upcoming.insert(random.nextInt(upcoming.length + 1), i);
     }
-    if (playNext != null && playNext != _index) upcoming.insert(0, playNext);
     _shuffleOrder
       ..clear()
       ..addAll(played)

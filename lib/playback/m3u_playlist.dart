@@ -110,14 +110,6 @@ abstract final class M3uPlaylist {
     return true;
   }
 
-  static Future<void> writeFile(
-    String playlistPath,
-    List<PlayableSource> sources,
-  ) async {
-    final file = File(playlistPath);
-    await file.writeAsString(encode(sources), flush: true);
-  }
-
   static final _extInfRe = RegExp(r'^#EXTINF:', caseSensitive: false);
 
   static List<PlayableSource> _parseM3u(String content, {String? baseDir}) {

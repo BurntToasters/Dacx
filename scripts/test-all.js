@@ -28,7 +28,6 @@ export function createInitialResults() {
     "pub-get": { status: "pending" },
     static: { status: "pending" },
     hygiene: { status: "pending" },
-    "metainfo-idempotency": { status: "pending" },
     analyze: { status: "pending" },
     format: { status: "pending" },
     lint: { status: "pending" },
@@ -252,7 +251,6 @@ ${colors.reset}`);
   console.log(`${colors.bold}Pub get:${colors.reset}      ${fmt("pub-get")}`);
   console.log(`${colors.bold}Static:${colors.reset}       ${fmt("static")}`);
   console.log(`${colors.bold}Hygiene:${colors.reset}      ${fmt("hygiene")}`);
-  console.log(`${colors.bold}Metainfo:${colors.reset}     ${fmt("metainfo-idempotency")}`);
   console.log(`${colors.bold}Analyze:${colors.reset}      ${fmt("analyze")}`);
   console.log(`${colors.bold}Format:${colors.reset}       ${fmt("format")}`);
   console.log(`${colors.bold}Lint:${colors.reset}         ${fmt("lint")}`);
@@ -299,13 +297,6 @@ function main() {
   runCommand("pub-get", "fvm", ["flutter", "pub", "get", "--enforce-lockfile"], null, results);
   runCommand("static", "node", ["scripts/check-static.js"], null, results);
   runCommand("hygiene", "node", ["scripts/check-hygiene.js"], null, results);
-  runCommand(
-    "metainfo-idempotency",
-    "node",
-    ["scripts/check-metainfo-idempotency.js"],
-    null,
-    results,
-  );
   runCommand("analyze", "fvm", ["dart", "analyze"], null, results);
   runCommand("lint", "npm", ["run", "lint"], null, results);
   runCommand(

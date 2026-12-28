@@ -64,10 +64,6 @@ void main() {
   });
 
   group('trusted_http constants', () {
-    test('dacxAppUserModelId is set', () {
-      expect(dacxAppUserModelId, 'run.rosie.dacx');
-    });
-
     test('windowsCertificateStoreHydrationTimeout is reasonable', () {
       expect(
         windowsCertificateStoreHydrationTimeout.inSeconds,

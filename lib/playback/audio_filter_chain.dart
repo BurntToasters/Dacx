@@ -32,13 +32,6 @@ abstract final class AudioFilterChain {
     return segments;
   }
 
-  static String buildMergedChain({
-    required bool eqEnabled,
-    required List<double> eqBands,
-  }) {
-    return buildSegments(eqEnabled: eqEnabled, eqBands: eqBands).join(',');
-  }
-
   /// Applies [eqEnabled]/[eqBands] to mpv via [setAudioFilter].
   static Future<AudioFilterApplyResult> apply({
     required String? lastAppliedChain,

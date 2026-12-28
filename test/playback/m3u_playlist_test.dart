@@ -117,13 +117,13 @@ https://cdn.example/a.mp3?sig=xyz
       expect(sources.single.value, 'https://cdn.example/a.mp3?sig=xyz');
     });
 
-    test('writeFile round-trips encode', () async {
+    test('encode round-trips through a file', () async {
       final dir = await Directory.systemTemp.createTemp('dacx-m3u-out-');
       addTearDown(() => dir.deleteSync(recursive: true));
       final out = p.join(dir.path, 'out.m3u');
-      await M3uPlaylist.writeFile(out, [
-        PlayableSource.file('/safe/track.mp3'),
-      ]);
+      await File(out).writeAsString(
+        M3uPlaylist.encode([PlayableSource.file('/safe/track.mp3')]),
+      );
       final sources = await M3uPlaylist.parseFile(out);
       expect(sources.single.value, '/safe/track.mp3');
     });
