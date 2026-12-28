@@ -64,12 +64,17 @@ class SelfUpdateService {
       'An update is already in progress.';
 
   /// Marker inside a private attempt directory indicating that the helper
-  /// handoff was started. Cache cleanup never deletes a marked directory,
-  /// because the helper may still own its MSI and staged helper copy.
+  /// handoff was started. The helper may still own the MSI and its own staged
+  /// copy, so only [removeInstalledUpdates] deletes a marked directory.
   static const String windowsUpdateHandoffMarkerName = 'update_handoff.json';
 
   bool _installInFlight = false;
   SelfUpdateCancelToken? _activeCancel;
+
+  /// Removes the installers of updates that [installedVersion] already
+  /// contains. Their helper has finished its work, whatever their age.
+  Future<void> removeInstalledUpdates(String installedVersion) =>
+      _removeInstalledUpdates(installedVersion);
 
   static bool get supportsCancel => Platform.isWindows;
 

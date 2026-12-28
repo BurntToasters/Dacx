@@ -105,6 +105,10 @@ deletes only this attempt; an unknown spawn outcome retains it.
 marker, even if its epoch name is older than the sweep threshold. Only
 directories that never reached handoff can be reclaimed.
 
+Since 1.1.1, the start of Dacx also removes a marked directory when the running
+version is that update's version or a later one. See
+`audit13_update_leftovers.failures.md`.
+
 The failure cleanup path uses the same rule: a marked directory is never
 deleted. A definitive spawn failure (`launched == false` or a non-zero
 bootstrap exit) proves no helper was created, so the service clears the marker

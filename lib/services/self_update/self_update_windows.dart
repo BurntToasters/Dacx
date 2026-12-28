@@ -111,6 +111,86 @@ extension _SelfUpdateWindows on SelfUpdateService {
     }
   }
 
+  static final _releaseVersion = RegExp(r'^\d+\.\d+\.\d+(?:[-+].*)?$');
+
+  Future<void> _removeInstalledUpdates(String installedVersion) async {
+    if (!Platform.isWindows &&
+        SelfUpdateService.updateCacheDirOverride == null) {
+      return;
+    }
+    if (!_releaseVersion.hasMatch(installedVersion)) return;
+    final cacheDir = SelfUpdateService.updateCacheDir();
+    try {
+      if (!await cacheDir.exists()) return;
+      final finished = <Directory>[
+        await for (final entry in cacheDir.list(followLinks: false))
+          if (entry is Directory &&
+              p.basename(entry.path).startsWith('attempt-') &&
+              await _isInstalled(entry, installedVersion))
+            entry,
+      ];
+      if (finished.isEmpty) return;
+      final lease = await WindowsUpdateLease.tryAcquire(directory: cacheDir);
+      if (lease == null) return;
+      try {
+        for (final attempt in finished) {
+          await _deleteInstalledUpdate(attempt);
+        }
+      } finally {
+        await lease.release();
+      }
+    } catch (e) {
+      _log(
+        'self_update_installed_cleanup_failed',
+        message: e.toString(),
+        severity: DebugSeverity.warn,
+      );
+    }
+  }
+
+  Future<bool> _isInstalled(Directory attempt, String installedVersion) async {
+    try {
+      final marker = jsonDecode(
+        await File(
+          p.join(
+            attempt.path,
+            SelfUpdateService.windowsUpdateHandoffMarkerName,
+          ),
+        ).readAsString(),
+      );
+      final target = marker is Map ? marker['target_version'] : null;
+      return target is String &&
+          _releaseVersion.hasMatch(target) &&
+          UpdateService.compareVersions(target, installedVersion) <= 0;
+    } on FileSystemException {
+      return false;
+    } on FormatException {
+      return false;
+    }
+  }
+
+  /// Deletes the marker last: when the helper still runs, the next start tries
+  /// again.
+  Future<void> _deleteInstalledUpdate(Directory attempt) async {
+    var failed = false;
+    for (final entry in await attempt.list(followLinks: false).toList()) {
+      if (p.basename(entry.path) ==
+          SelfUpdateService.windowsUpdateHandoffMarkerName) {
+        continue;
+      }
+      try {
+        await entry.delete(recursive: true);
+      } on FileSystemException {
+        failed = true;
+      }
+    }
+    if (!failed) await attempt.delete(recursive: true);
+    _log(
+      'self_update_installed_cleanup',
+      detailsBuilder: () => {'path': attempt.path, 'complete': !failed},
+    );
+  }
+
   Future<Directory?> _createUpdateAttemptDir(Directory cacheDir) async {
     try {
       final startedAtMs = DateTime.now().millisecondsSinceEpoch;
