@@ -11,6 +11,11 @@ abstract final class PathProbe {
   @visibleForTesting
   static bool runInline = false;
 
+  /// Keeps existence checks from finishing until this completes, like a
+  /// network share that does not answer.
+  @visibleForTesting
+  static Future<void>? holdForTesting;
+
   /// Returns the subset of [paths] that exist as files.
   static Future<Set<String>> existingFiles(List<String> paths) async =>
       (await _run(paths, directories: false)).toSet();
@@ -39,6 +44,7 @@ abstract final class PathProbe {
     required bool directories,
   }) async {
     if (paths.isEmpty) return const [];
+    if (holdForTesting case final hold?) await hold;
     final copy = List<String>.of(paths, growable: false);
     if (runInline) return _existing(copy, directories: directories);
     return Isolate.run(() => _existing(copy, directories: directories));
