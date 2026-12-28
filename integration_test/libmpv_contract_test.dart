@@ -120,6 +120,8 @@ void main() {
       reason: 'Pinned native versions required; received $ffmpeg/$mpv',
     );
 
+    // Without a VideoController media_kit leaves vid=no, so nothing decodes.
+    await tester.runAsync(() => service.setProperty('vid', 'auto'));
     await tester.runAsync(() => service.open(video, play: true));
     for (var i = 0; i < 50; i++) {
       final width = await tester.runAsync(
@@ -190,7 +192,9 @@ void main() {
       );
       final slices = (lipo.stdout as String).trim().split(RegExp(r'\s+'))
         ..sort();
-      expect(slices, ['arm64', 'x86_64']);
+      // Debug builds keep only the active architecture. The build phase
+      // checks that Release builds stay universal.
+      expect(slices, kDebugMode ? isNotEmpty : ['arm64', 'x86_64']);
     }
   });
 
