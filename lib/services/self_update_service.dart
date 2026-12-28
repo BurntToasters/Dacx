@@ -311,11 +311,8 @@ class SelfUpdateService {
   /// Test hook for the macOS self-update pipeline without relying on
   /// [Platform.isMacOS] or the native XPC helper.
   @visibleForTesting
-  Future<SelfUpdateResult> applyMacosUpdate(
-    UpdateInfo info, {
-    void Function(SelfUpdateProgress)? onProgress,
-  }) {
-    return _applyMacos(info, onProgress: onProgress);
+  Future<SelfUpdateResult> applyMacosUpdate(UpdateInfo info) {
+    return _applyMacos(info);
   }
 
   /// Maps an XPC helper rejection message to a [SelfUpdateOutcome].
@@ -421,7 +418,7 @@ class SelfUpdateService {
       if (Platform.isWindows) {
         result = await _applyWindows(info, onProgress: onProgress);
       } else if (Platform.isMacOS) {
-        result = await _applyMacos(info, onProgress: onProgress);
+        result = await _applyMacos(info);
       } else {
         result = const SelfUpdateResult(SelfUpdateOutcome.unsupportedPlatform);
       }
@@ -554,15 +551,10 @@ class SelfUpdateService {
   static String? stageWindowsUpdateHelper({
     required String installedHelperPath,
     String? updatesDirectory,
-    Map<String, String>? environment,
   }) {
     final destDir =
         updatesDirectory ??
-        p.join(
-          (environment ?? Platform.environment)['LOCALAPPDATA'] ?? '',
-          'Dacx',
-          'updates',
-        );
+        p.join(Platform.environment['LOCALAPPDATA'] ?? '', 'Dacx', 'updates');
     if (destDir.isEmpty) return null;
     final dest = stagedWindowsUpdateHelperPath(updatesDirectory: destDir);
     try {

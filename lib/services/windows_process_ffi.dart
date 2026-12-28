@@ -63,7 +63,7 @@ class WindowsSpawnResult {
 class WindowsProcessFfi {
   static const int _createNoWindow = 0x08000000;
   static const int _waitObject0 = 0x00000000;
-  static const int _defaultWaitMs = 30000;
+  static const int _waitMs = 30000;
 
   static final DynamicLibrary _kernel32 = DynamicLibrary.open('kernel32.dll');
 
@@ -87,8 +87,6 @@ class WindowsProcessFfi {
   static Future<WindowsSpawnResult> runAsync(
     String commandLine, {
     String? applicationName,
-    bool wait = true,
-    int waitMs = _defaultWaitMs,
   }) {
     if (!Platform.isWindows) {
       return Future.value(
@@ -99,21 +97,11 @@ class WindowsProcessFfi {
       );
     }
     return Isolate.run(
-      () => run(
-        commandLine,
-        applicationName: applicationName,
-        wait: wait,
-        waitMs: waitMs,
-      ),
+      () => run(commandLine, applicationName: applicationName),
     );
   }
 
-  static WindowsSpawnResult run(
-    String commandLine, {
-    String? applicationName,
-    bool wait = true,
-    int waitMs = _defaultWaitMs,
-  }) {
+  static WindowsSpawnResult run(String commandLine, {String? applicationName}) {
     if (!Platform.isWindows) {
       return const WindowsSpawnResult(
         launched: false,
@@ -150,13 +138,7 @@ class WindowsProcessFfi {
       final hProcess = processInfo.cast<IntPtr>().value;
       final hThread = (processInfo + 8).cast<IntPtr>().value;
 
-      if (!wait) {
-        _closeHandle(hThread);
-        _closeHandle(hProcess);
-        return const WindowsSpawnResult(launched: true);
-      }
-
-      final waitStatus = _waitForSingleObject(hProcess, waitMs);
+      final waitStatus = _waitForSingleObject(hProcess, _waitMs);
       int? exitCode;
       if (waitStatus == _waitObject0) {
         final exitCodePtr = calloc<Uint32>();

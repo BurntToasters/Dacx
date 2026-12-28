@@ -281,7 +281,7 @@ class AlbumArtSurface extends StatelessWidget {
       child: ClipRRect(
         borderRadius: BorderRadius.circular(20),
         child: ColoredBox(
-          color: visuals.contentColor,
+          color: visuals.panelTopColor,
           child: VideoSurface(
             controller: videoController,
             fit: BoxFit.cover,

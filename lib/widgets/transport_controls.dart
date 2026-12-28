@@ -116,7 +116,7 @@ class TransportControls extends StatelessWidget {
         builder: (context, constraints) =>
             constraints.maxWidth >= fullLayoutMinWidth
             ? _buildFullBar(context, l10n, showVolumeSlider)
-            : _buildCompactBar(context, l10n),
+            : _buildCompactBar(l10n),
       ),
     );
   }
@@ -199,7 +199,7 @@ class TransportControls extends StatelessWidget {
     );
   }
 
-  Widget _buildCompactBar(BuildContext context, AppLocalizations l10n) {
+  Widget _buildCompactBar(AppLocalizations l10n) {
     return Row(
       children: [
         IconButton(

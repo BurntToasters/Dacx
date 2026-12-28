@@ -1,13 +1,7 @@
 final class ScrollVolumeAccumulator {
-  ScrollVolumeAccumulator({
-    this.notchPixels = 50.0,
-    this.idleReset = const Duration(milliseconds: 200),
-    this.step = 5.0,
-  });
-
-  final double notchPixels;
-  final Duration idleReset;
-  final double step;
+  static const double _notchPixels = 50.0;
+  static const Duration _idleReset = Duration(milliseconds: 200);
+  static const double _step = 5.0;
 
   double _accumulated = 0;
   Duration? _lastEvent;
@@ -15,7 +9,7 @@ final class ScrollVolumeAccumulator {
   double add(double scrollDeltaY, Duration timestamp) {
     if (scrollDeltaY == 0 || scrollDeltaY.isNaN) return 0;
     final last = _lastEvent;
-    if (last != null && timestamp - last >= idleReset) {
+    if (last != null && timestamp - last >= _idleReset) {
       _accumulated = 0;
     }
     if (_accumulated != 0 && (_accumulated < 0) != (scrollDeltaY < 0)) {
@@ -23,10 +17,10 @@ final class ScrollVolumeAccumulator {
     }
     _lastEvent = timestamp;
     _accumulated += scrollDeltaY;
-    if (_accumulated.abs() < notchPixels) return 0;
+    if (_accumulated.abs() < _notchPixels) return 0;
     final up = _accumulated < 0;
     _accumulated = 0;
-    return up ? step : -step;
+    return up ? _step : -_step;
   }
 }
 

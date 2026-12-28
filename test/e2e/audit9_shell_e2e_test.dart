@@ -267,7 +267,7 @@ ThemeData _legacyLight(_LegacyInputs inputs) {
     scaffoldBackgroundColor: inputs.blurEnabled
         ? Colors.transparent
         : lightVisuals.windowBottomColor,
-    canvasColor: lightVisuals.contentColor,
+    canvasColor: lightVisuals.panelTopColor,
     dividerColor: lightVisuals.dividerColor,
     popupMenuTheme: PopupMenuThemeData(
       color: lightVisuals.panelTopColor.withValues(alpha: inputs.popupAlpha),
@@ -313,7 +313,7 @@ ThemeData _legacyDark(_LegacyInputs inputs) {
     scaffoldBackgroundColor: inputs.blurEnabled
         ? Colors.transparent
         : darkVisuals.windowBottomColor,
-    canvasColor: darkVisuals.contentColor,
+    canvasColor: darkVisuals.panelTopColor,
     dividerColor: darkVisuals.dividerColor,
     popupMenuTheme: PopupMenuThemeData(
       color: darkVisuals.panelTopColor.withValues(alpha: inputs.popupAlpha),

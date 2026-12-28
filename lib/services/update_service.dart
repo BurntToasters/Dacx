@@ -62,8 +62,6 @@ class UpdateService {
   void _log(
     String event, {
     String? message,
-    Map<String, Object?> details = const {},
-    String? Function()? messageBuilder,
     Map<String, Object?> Function()? detailsBuilder,
     DebugSeverity severity = DebugSeverity.info,
   }) {
@@ -72,11 +70,10 @@ class UpdateService {
     debugLog.logLazy(
       category: DebugLogCategory.update,
       event: event,
-      messageBuilder:
-          messageBuilder ?? (message == null ? null : () => message),
+      messageBuilder: message == null ? null : () => message,
       detailsBuilder: () => {
         'source': _debugSource,
-        ...(detailsBuilder?.call() ?? details),
+        ...?detailsBuilder?.call(),
       },
       severity: severity,
     );
@@ -307,26 +304,30 @@ class UpdateService {
     }
   }
 
-  Future<_Release?> _fetchLatestStable() async {
-    final uri = Uri.parse(
-      'https://api.github.com/repos/$_owner/$_repo/releases/latest',
-    );
+  /// GETs [path] from the repository API. Logs and returns null when not 200.
+  Future<http.Response?> _getReleases(String path, {String? endpoint}) async {
     final response = await _httpGet(
-      uri,
+      Uri.parse('https://api.github.com/repos/$_owner/$_repo/$path'),
       headers: {'Accept': 'application/vnd.github.v3+json'},
     ).timeout(const Duration(seconds: 10));
-
-    if (response.statusCode != 200) {
-      if (response.statusCode == 403 || response.statusCode == 429) {
-        _lastCheckRateLimited = true;
-      }
-      _log(
-        'check_http_non_200',
-        severity: DebugSeverity.warn,
-        detailsBuilder: () => {'status_code': response.statusCode},
-      );
-      return null;
+    if (response.statusCode == 200) return response;
+    if (response.statusCode == 403 || response.statusCode == 429) {
+      _lastCheckRateLimited = true;
     }
+    _log(
+      'check_http_non_200',
+      severity: DebugSeverity.warn,
+      detailsBuilder: () => {
+        'status_code': response.statusCode,
+        'endpoint': ?endpoint,
+      },
+    );
+    return null;
+  }
+
+  Future<_Release?> _fetchLatestStable() async {
+    final response = await _getReleases('releases/latest');
+    if (response == null) return null;
     final data = jsonDecode(response.body);
     if (data is! Map<String, dynamic>) {
       _log('check_invalid_payload', severity: DebugSeverity.warn);
@@ -336,28 +337,8 @@ class UpdateService {
   }
 
   Future<_Release?> _fetchLatestPrerelease() async {
-    final uri = Uri.parse(
-      'https://api.github.com/repos/$_owner/$_repo/releases',
-    );
-    final response = await _httpGet(
-      uri,
-      headers: {'Accept': 'application/vnd.github.v3+json'},
-    ).timeout(const Duration(seconds: 10));
-
-    if (response.statusCode != 200) {
-      if (response.statusCode == 403 || response.statusCode == 429) {
-        _lastCheckRateLimited = true;
-      }
-      _log(
-        'check_http_non_200',
-        severity: DebugSeverity.warn,
-        detailsBuilder: () => {
-          'status_code': response.statusCode,
-          'endpoint': 'releases_list',
-        },
-      );
-      return null;
-    }
+    final response = await _getReleases('releases', endpoint: 'releases_list');
+    if (response == null) return null;
     final data = jsonDecode(response.body);
     if (data is! List) {
       _log('check_invalid_payload', severity: DebugSeverity.warn);

@@ -49,12 +49,12 @@ void _installFrameworkErrorLogging(DebugLogService debugLog) {
 
 /// First stack frames, joined on one line. Enough to locate a crash without
 /// filling the persistent error log; redaction still applies on export.
-String _topFrames(StackTrace stack, {int count = 12}) {
+String _topFrames(StackTrace stack) {
   return stack
       .toString()
       .split('\n')
       .where((line) => line.trim().isNotEmpty)
-      .take(count)
+      .take(12)
       .map((line) => line.trim())
       .join(' <- ');
 }

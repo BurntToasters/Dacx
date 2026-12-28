@@ -51,7 +51,6 @@ class PlayerScreenshotAction {
             settings.coveringBookmarkKey(configuredDirectory) != null;
         final available = await sourceLoad.directoryExistsWithScope(
           configuredDirectory,
-          preserveBookmarkOnFailure: true,
         );
         // A granted custom folder never silently falls back to Pictures. It
         // either resolves and saves there or reports a directory failure.

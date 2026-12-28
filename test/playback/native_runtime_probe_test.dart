@@ -6,7 +6,6 @@ void main() {
     test('Linux succeeds when a default SONAME opens', () {
       expect(
         NativeRuntimeProbe.resolveLibmpvPath(
-          isLinux: true,
           envLibraryPath: '',
           tryOpen: (name) => name == 'libmpv.so.2',
         ),
@@ -17,7 +16,6 @@ void main() {
     test('Linux succeeds when LIBMPV_LIBRARY_PATH opens', () {
       expect(
         NativeRuntimeProbe.resolveLibmpvPath(
-          isLinux: true,
           envLibraryPath: '/opt/lib/libmpv.so',
           tryOpen: (name) => name == '/opt/lib/libmpv.so',
         ),
@@ -30,7 +28,6 @@ void main() {
       () {
         expect(
           NativeRuntimeProbe.resolveLibmpvPath(
-            isLinux: true,
             envLibraryPath: '/missing/libmpv.so',
             tryOpen: (name) => name == 'libmpv.so.1',
           ),
@@ -42,7 +39,6 @@ void main() {
     test('Linux is missing when nothing opens', () {
       expect(
         NativeRuntimeProbe.resolveLibmpvPath(
-          isLinux: true,
           envLibraryPath: '/missing/libmpv.so',
           tryOpen: (_) => false,
         ),

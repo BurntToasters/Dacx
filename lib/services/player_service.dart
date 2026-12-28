@@ -48,9 +48,7 @@ abstract class IPlayerService {
 }
 
 class PlayerService implements IPlayerService {
-  PlayerService({Player? player}) : player = player ?? Player();
-
-  final Player player;
+  final Player player = Player();
   final StreamController<PlayerErrorEvent> _errorController =
       StreamController<PlayerErrorEvent>.broadcast();
 

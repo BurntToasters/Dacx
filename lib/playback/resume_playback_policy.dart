@@ -13,15 +13,10 @@ abstract final class ResumePlaybackPolicy {
   static ResumeApplyAction applyAction({
     required int? resumeMs,
     required int durationMs,
-    int tailIgnoreSeconds = SettingsService.resumeTailIgnoreSeconds,
   }) {
     if (resumeMs == null || resumeMs <= 0) return ResumeApplyAction.skip;
     if (durationMs <= 0) return ResumeApplyAction.waitForDuration;
-    if (shouldClearNearEndResume(
-      resumeMs: resumeMs,
-      durationMs: durationMs,
-      tailIgnoreSeconds: tailIgnoreSeconds,
-    )) {
+    if (shouldClearNearEndResume(resumeMs: resumeMs, durationMs: durationMs)) {
       return ResumeApplyAction.clearStored;
     }
     return ResumeApplyAction.seek;
@@ -30,10 +25,9 @@ abstract final class ResumePlaybackPolicy {
   static ResumePersistAction persistAction({
     required Duration position,
     required Duration duration,
-    int minElapsedSeconds = SettingsService.resumeMinElapsedSeconds,
     int tailIgnoreSeconds = SettingsService.resumeTailIgnoreSeconds,
   }) {
-    if (position.inSeconds < minElapsedSeconds) {
+    if (position.inSeconds < SettingsService.resumeMinElapsedSeconds) {
       return ResumePersistAction.skip;
     }
     if (duration.inSeconds > 0 &&

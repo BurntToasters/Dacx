@@ -79,8 +79,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     String event, {
     DebugLogCategory category = DebugLogCategory.settings,
     String? message,
-    Map<String, Object?> details = const {},
-    String? Function()? messageBuilder,
     Map<String, Object?> Function()? detailsBuilder,
     DebugSeverity severity = DebugSeverity.info,
   }) {
@@ -88,10 +86,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     widget.debugLog.logLazy(
       category: category,
       event: event,
-      messageBuilder:
-          messageBuilder ?? (message == null ? null : () => message),
-      detailsBuilder:
-          detailsBuilder ?? (details.isEmpty ? null : () => details),
+      messageBuilder: message == null ? null : () => message,
+      detailsBuilder: detailsBuilder,
       severity: severity,
     );
   }

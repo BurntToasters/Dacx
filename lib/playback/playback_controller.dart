@@ -5,18 +5,10 @@ import 'media_session_throttle.dart';
 /// Coordinates serialized loads, load-generation tokens, and hot-path throttles
 /// extracted from [PlayerScreen] for testability.
 class PlaybackController {
-  PlaybackController({
-    LoadQueue? loadQueue,
-    ChapterRefreshGate? chapterGate,
-    MediaSessionPositionThrottle? mediaSessionThrottle,
-  }) : loadQueue = loadQueue ?? LoadQueue(),
-       chapterGate = chapterGate ?? ChapterRefreshGate(),
-       mediaSessionThrottle =
-           mediaSessionThrottle ?? MediaSessionPositionThrottle();
-
-  final LoadQueue loadQueue;
-  final ChapterRefreshGate chapterGate;
-  final MediaSessionPositionThrottle mediaSessionThrottle;
+  final LoadQueue loadQueue = LoadQueue();
+  final ChapterRefreshGate chapterGate = ChapterRefreshGate();
+  final MediaSessionPositionThrottle mediaSessionThrottle =
+      MediaSessionPositionThrottle();
 
   int _loadGeneration = 0;
 

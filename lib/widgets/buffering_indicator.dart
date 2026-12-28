@@ -4,16 +4,11 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
 
-/// Centred spinner shown once a stream has buffered continuously for [delay].
+/// Centred spinner shown once a stream has buffered continuously for 400 ms.
 class BufferingIndicator extends StatefulWidget {
-  const BufferingIndicator({
-    super.key,
-    required this.buffering,
-    this.delay = const Duration(milliseconds: 400),
-  });
+  const BufferingIndicator({super.key, required this.buffering});
 
   final bool buffering;
-  final Duration delay;
 
   @override
   State<BufferingIndicator> createState() => _BufferingIndicatorState();
@@ -44,7 +39,7 @@ class _BufferingIndicatorState extends State<BufferingIndicator> {
 
   void _arm() {
     _timer?.cancel();
-    _timer = Timer(widget.delay, () {
+    _timer = Timer(const Duration(milliseconds: 400), () {
       _timer = null;
       if (mounted) setState(() => _visible = true);
     });

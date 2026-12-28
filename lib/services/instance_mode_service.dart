@@ -126,9 +126,7 @@ class InstanceModeService {
 
   /// Every desktop platform opens a new window as a separate process,
   /// whether or not multiple instances are allowed.
-  static Future<bool> openNewWindow() => spawnNewInstance();
-
-  static Future<bool> spawnNewInstance({String? filePath}) async {
+  static Future<bool> openNewWindow() async {
     try {
       final exe = Platform.resolvedExecutable;
       if (Platform.isMacOS) {
@@ -141,7 +139,6 @@ class InstanceModeService {
         }
         args.add('--args');
         args.add(newInstanceFlag);
-        if (filePath != null && filePath.isNotEmpty) args.add(filePath);
         await Process.start(
           '/usr/bin/open',
           args,
@@ -149,9 +146,9 @@ class InstanceModeService {
         );
         return true;
       }
-      final args = <String>[newInstanceFlag];
-      if (filePath != null && filePath.isNotEmpty) args.add(filePath);
-      await Process.start(exe, args, mode: ProcessStartMode.detached);
+      await Process.start(exe, const [
+        newInstanceFlag,
+      ], mode: ProcessStartMode.detached);
       return true;
     } catch (_) {
       return false;

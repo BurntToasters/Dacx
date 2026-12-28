@@ -910,7 +910,7 @@ class _DacxAppState extends State<DacxApp>
       scaffoldBackgroundColor: inputs.blurEnabled
           ? Colors.transparent
           : visuals.windowBottomColor,
-      canvasColor: visuals.contentColor,
+      canvasColor: visuals.panelTopColor,
       dividerColor: visuals.dividerColor,
       popupMenuTheme: PopupMenuThemeData(
         color: visuals.panelTopColor.withValues(alpha: inputs.popupAlpha),

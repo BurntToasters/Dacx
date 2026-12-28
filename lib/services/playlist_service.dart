@@ -111,7 +111,7 @@ class PlaylistService extends ChangeNotifier {
   void setShuffle(bool value) {
     if (_shuffle == value) return;
     _shuffle = value;
-    _rebuildShuffleOrder(preserveCurrent: true);
+    _rebuildShuffleOrder();
     notifyListeners();
   }
 
@@ -142,7 +142,7 @@ class PlaylistService extends ChangeNotifier {
     } else {
       _index = startIndex.clamp(0, _items.length - 1);
     }
-    if (_shuffle) _rebuildShuffleOrder(preserveCurrent: true);
+    if (_shuffle) _rebuildShuffleOrder();
     notifyListeners();
     return dropped;
   }
@@ -170,9 +170,7 @@ class PlaylistService extends ChangeNotifier {
     _items.addAll(toAdd);
     if (wasEmpty) _index = 0;
     if (_shuffle) {
-      wasEmpty
-          ? _rebuildShuffleOrder(preserveCurrent: true)
-          : _remapShuffleOrder((i) => i);
+      wasEmpty ? _rebuildShuffleOrder() : _remapShuffleOrder((i) => i);
     }
     notifyListeners();
     return dropped;
@@ -299,7 +297,7 @@ class PlaylistService extends ChangeNotifier {
     _index = i;
     if (_shuffle) {
       _shufflePos = _shuffleOrder.indexOf(i);
-      if (_shufflePos < 0) _rebuildShuffleOrder(preserveCurrent: true);
+      if (_shufflePos < 0) _rebuildShuffleOrder();
     }
     notifyListeners();
   }
@@ -353,7 +351,7 @@ class PlaylistService extends ChangeNotifier {
     return _items[ni];
   }
 
-  void _rebuildShuffleOrder({bool preserveCurrent = true}) {
+  void _rebuildShuffleOrder() {
     if (!_shuffle || _items.isEmpty) {
       _shuffleOrder.clear();
       _shufflePos = -1;
@@ -361,7 +359,7 @@ class PlaylistService extends ChangeNotifier {
     }
     final indices = List<int>.generate(_items.length, (i) => i);
     indices.shuffle(Random());
-    if (preserveCurrent && _index >= 0 && _index < _items.length) {
+    if (_index >= 0 && _index < _items.length) {
       // Find the current index in the shuffled list and swap it to slot 0,
       // avoiding the O(n) cost of List.remove + List.insert(0).
       final pos = indices.indexOf(_index);
@@ -373,12 +371,12 @@ class PlaylistService extends ChangeNotifier {
     _shuffleOrder
       ..clear()
       ..addAll(indices);
-    _shufflePos = preserveCurrent ? 0 : -1;
+    _shufflePos = 0;
   }
 
   void _remapShuffleOrder(int? Function(int) remap) {
     if (!_shuffle || _items.isEmpty || _index < 0) {
-      _rebuildShuffleOrder(preserveCurrent: true);
+      _rebuildShuffleOrder();
       return;
     }
     final placed = <int>{_index};

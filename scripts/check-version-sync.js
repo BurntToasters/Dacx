@@ -7,6 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { semverToDebianVersion } from "./semver-sort.js";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 
@@ -33,10 +34,6 @@ if (lockRoot !== pkgVersion) {
   failures.push(
     `version drift: package.json=${pkgVersion} package-lock.json packages[""]=${lockRoot}`,
   );
-}
-
-function semverToDebianVersion(semver) {
-  return semver.split("+")[0].replace("-", "~");
 }
 
 const pubspec = readText("pubspec.yaml");

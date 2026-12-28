@@ -1,19 +1,17 @@
 import 'package:flutter/material.dart';
 
 class SettingsRow extends StatelessWidget {
-  static const double defaultStackBelowWidth = 560.0;
+  static const double _stackBelowWidth = 560.0;
 
   final Widget title;
   final Widget? subtitle;
   final Widget control;
-  final double stackBelowWidth;
 
   const SettingsRow({
     super.key,
     required this.title,
     required this.control,
     this.subtitle,
-    this.stackBelowWidth = defaultStackBelowWidth,
   });
 
   @override
@@ -45,7 +43,7 @@ class SettingsRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final stacked = constraints.maxWidth + 32 < stackBelowWidth;
+            final stacked = constraints.maxWidth + 32 < _stackBelowWidth;
             if (stacked) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
