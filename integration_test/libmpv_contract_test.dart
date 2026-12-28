@@ -16,6 +16,7 @@ import 'package:dacx/services/equalizer_service.dart';
 import 'package:dacx/services/player_service.dart';
 
 import '../test/support/audit10_report.dart';
+import '../test/support/audit13_report.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -347,6 +348,13 @@ void main() {
     expect(MediaInfoFormat.frameRate(values['container-fps']), '25');
     report.pass('M16.6');
   });
+
+  /// Waits until [ready], for at most 5 s. The caller checks the result.
+  Future<void> until(Future<bool> Function() ready) async {
+    for (var i = 0; i < 100 && !await ready(); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+  }
 }
 
 /// Builds a minimal 25 fps AVI of grey 24-bit RGB frames (no index).
