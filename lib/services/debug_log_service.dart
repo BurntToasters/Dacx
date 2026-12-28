@@ -2,8 +2,8 @@ import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 
-import '../models/playable_source.dart';
 import 'error_log_store.dart';
+import 'log_redactor.dart';
 
 enum DebugLogCategory { playback, settings, update, hwaccel, ui, system, error }
 
@@ -188,45 +188,25 @@ class DebugLogService extends ChangeNotifier {
     final text = value?.toString();
     if (text == null) return null;
     if (_isSensitiveKey(key)) return '<redacted>';
-    final normalized = text.replaceAll('\n', r'\n');
-    if (PlayableSource.isSupportedUrl(normalized)) {
-      return PlayableSource.displaySafeUrl(normalized);
+    // The whole value is one path or address, spaces included.
+    final isAddress = LogRedactor.isAddress(text);
+    if (isAddress && (_isPathLikeKey(key) || _isAddressKey(key))) {
+      return LogRedactor.address(text).replaceAll('\n', r'\n');
     }
-    if (_isPathLikeKey(key)) {
-      return _redactPath(normalized);
+    if (_isPathLikeKey(key) || LogRedactor.isPath(text)) {
+      return LogRedactor.path(text).replaceAll('\n', r'\n');
     }
-    return _sanitizeText(normalized);
+    return _sanitizeText(text);
   }
 
-  static String? _sanitizeText(String? value) {
-    if (value == null) return null;
-    final trimmed = value.trim();
-    if (trimmed.isEmpty) return trimmed;
-    if (PlayableSource.isSupportedUrl(trimmed)) {
-      return PlayableSource.displaySafeUrl(trimmed);
-    }
-    if (_looksLikePath(trimmed)) {
-      return _redactPath(trimmed);
-    }
-    return value
-        // `file://` URIs (debug stack frames) redact as plain paths.
-        .replaceAll(_fileUriPrefix, '')
-        .replaceAllMapped(_urlPattern, (match) {
-          final candidate = match.group(0) ?? '';
-          return PlayableSource.displaySafeUrl(candidate);
-        })
-        // Quoted paths first: the quotes mark the full extent, spaces included.
-        .replaceAllMapped(_quotedPathPattern, (match) {
-          final quote = match.group(1) ?? '';
-          final candidate = match.group(2) ?? '';
-          return '$quote${_redactPath(candidate)}$quote';
-        })
-        .replaceAllMapped(_pathPattern, (match) {
-          final prefix = match.group(1) ?? '';
-          final candidate = match.group(2) ?? '';
-          return '$prefix${_redactPath(candidate)}';
-        })
-        .replaceAll('\n', r'\n');
+  static String? _sanitizeText(String? value) =>
+      value == null ? null : LogRedactor.text(value).replaceAll('\n', r'\n');
+
+  static bool _isAddressKey(String key) {
+    final normalized = key.toLowerCase();
+    return normalized.endsWith('url') ||
+        normalized.endsWith('uri') ||
+        normalized == 'source';
   }
 
   static bool _isPathLikeKey(String key) {
@@ -268,42 +248,4 @@ class DebugLogService extends ChangeNotifier {
     };
     return words.any((w) => sensitiveWords.contains(w));
   }
-
-  static bool _looksLikePath(String value) {
-    return value.startsWith('/') ||
-        value.startsWith(r'\\') ||
-        RegExp(r'^[A-Za-z]:[\\/]').hasMatch(value);
-  }
-
-  static String _redactPath(String value) {
-    final normalized = value.replaceAll('\\', '/');
-    final segments = normalized
-        .split('/')
-        .where((segment) => segment.isNotEmpty);
-    final basename = segments.isEmpty ? 'path' : segments.last;
-    return '<path:$basename>';
-  }
-
-  static final RegExp _fileUriPrefix = RegExp(
-    r'file://(?=/|[A-Za-z]:)',
-    caseSensitive: false,
-  );
-
-  static final RegExp _quotedPathPattern = RegExp(
-    r"""(['"])((?:[A-Za-z]:[\\/]|\\\\|/(?!/))[^'"\n]*)\1""",
-  );
-
-  /// Unquoted paths. A path may contain single spaces (`John Smith`), so a
-  /// match continues across a space unless the next word starts with `(` (an
-  /// OS error suffix). Over-redacting trailing words is safer than leaking a
-  /// user or folder name.
-  static final RegExp _pathPattern = RegExp(
-    r"""(^|[\s(="'])((?:[A-Za-z]:[\\/]|\\\\|/(?!/))[^\s,|;"'<>()]+(?: (?![(])[^\s,|;"'<>()]+)*)""",
-    multiLine: true,
-  );
-
-  static final RegExp _urlPattern = RegExp(
-    r"""https?://[^\s,|;"')<>\]]+""",
-    caseSensitive: false,
-  );
 }
