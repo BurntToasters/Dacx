@@ -249,8 +249,9 @@ static void dacx_window_destroy_cb(GtkWidget* widget, gpointer user_data) {
     g_hash_table_remove(self->registrations, widget);
   }
   if (GTK_WINDOW(widget) == self->window) {
-    self->window = nullptr;
-    self->view = nullptr;
+    // Reached after Dart's exit hooks. GTK destroys the FlView next, which
+    // stops the Dart VM while libmpv still runs and can call into it.
+    _exit(0);
   }
 }
 

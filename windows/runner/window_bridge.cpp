@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "flutter_window.h"
+#include "instance_bridge.h"
 #include "resource.h"
 
 namespace dacx {
@@ -381,6 +382,11 @@ void RegisterWindowMethodsChannel(flutter::BinaryMessenger* messenger,
         const std::string& method = call.method_name();
         if (method == "clearLayeredStyle") {
           ClearLayeredWindowStyle(window->GetHandle());
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
+        if (method == "beginExit") {
+          StopInstanceHandoff();
           result->Success(flutter::EncodableValue(true));
           return;
         }

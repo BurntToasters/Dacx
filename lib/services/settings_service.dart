@@ -226,6 +226,8 @@ class SettingsService extends _SettingsHost
         (_resumePersistenceError == null && _resumeHasPendingWork) ||
         (_schemaMigrationPending && _schemaMigrationError == null) ||
         _recentFilesWritesPending);
+    // Most setters write at once without a pending entry. Join those too.
+    await MergingPreferencesStore.active?.flush();
   }
 
   /// Re-reads preferences that another Dacx window may have written.

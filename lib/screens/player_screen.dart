@@ -594,6 +594,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
   Future<void> _saveStateBeforeExit() async {
     if (_isDisposed) return;
     _sourceLoad.persistResumePosition();
+    // The window is already hidden, so audio must not outlast it.
+    if (_player.isPlaying) unawaited(_playerService.pause());
     await _settings.flushResumePositions();
   }
 

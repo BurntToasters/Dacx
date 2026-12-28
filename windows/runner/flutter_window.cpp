@@ -10,7 +10,12 @@
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
 
-FlutterWindow::~FlutterWindow() {}
+FlutterWindow::~FlutterWindow() {
+  // Clears the pointer before deleting. Destroying the view makes Windows send
+  // WM_PARENTNOTIFY to this window, and MessageHandler must not forward it to
+  // a controller whose view is already gone (null read in flutter_windows.dll).
+  flutter_controller_ = nullptr;
+}
 
 bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
