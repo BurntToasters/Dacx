@@ -55,6 +55,7 @@
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "user32.lib")
 
 namespace {
 
@@ -634,6 +635,17 @@ int Run(int argc, wchar_t** argv) {
     // cancelled UAC prompt or failed install does not leave the user with no app.
     LogLine(L"update not installed rc=" + std::to_wstring(rc) +
             L"; relaunching current version");
+    if (!args.exe.empty() &&
+        GetFileAttributesW(exe.c_str()) == INVALID_FILE_ATTRIBUTES) {
+      // The installer could not put the old version back either.
+      LogLine(L"no installed version left: " + exe);
+      MessageBoxW(nullptr,
+                  L"The Dacx update failed, and Dacx is no longer installed.\n\n"
+                  L"Download the installer from:\n"
+                  L"https://github.com/BurntToasters/Dacx/releases/latest",
+                  L"Dacx", MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+      return rc;
+    }
   }
   if (args.relaunch) {
     RelaunchDacx(exe);

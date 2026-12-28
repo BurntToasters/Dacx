@@ -745,6 +745,9 @@ function writeWindowsWixV4Source(buildDir, wxsPath, audioIconFileName) {
   // WiX v4+ schema: <Package> replaces the v3 <Product>+<Package> pair.
   // Scope="perMachine" replaces InstallScope="perMachine"; Platform moved to CLI (-arch x64).
   // StandardDirectory replaces manual TARGETDIR/ProgramFiles64Folder definitions.
+  // The MajorUpgrade schedule puts the removal of the old version inside the
+  // install transaction, so a failed update brings it back. The default removes
+  // it first and leaves no Dacx at all.
   const wixSource = `<?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package
@@ -754,7 +757,7 @@ function writeWindowsWixV4Source(buildDir, wxsPath, audioIconFileName) {
     Manufacturer="run.rosie"
     UpgradeCode="{D8D4A9F8-084A-4A7C-9713-3BC4F78E2A93}"
     Scope="perMachine">
-    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
     <MediaTemplate EmbedCab="yes" />
 ${iconBlock}
     <Feature Id="ProductFeature" Title="Dacx" Level="1">
