@@ -73,16 +73,35 @@ class MediaSessionCoordinator {
 
   void init() {
     unawaited(
-      mediaSession.init(enabled: settings.mediaSessionEnabled).catchError((
-        Object e,
-      ) {
-        log(
-          'media_session_init_failed',
-          category: DebugLogCategory.system,
-          message: e.toString(),
-          severity: DebugSeverity.warn,
-        );
-      }),
+      mediaSession
+          .init(enabled: settings.mediaSessionEnabled)
+          .then((_) => _resync())
+          .catchError((Object e) {
+            log(
+              'media_session_init_failed',
+              category: DebugLogCategory.system,
+              message: e.toString(),
+              severity: DebugSeverity.warn,
+            );
+          }),
+    );
+  }
+
+  /// Sends the whole current state. The system forgets it while the controls
+  /// are off, and Linux drops updates until its start is complete.
+  Future<void> _resync() async {
+    if (isDisposed() || !settings.mediaSessionEnabled) return;
+    updateLoopMode(settings.loopMode);
+    updateShuffle(settings.playlistShuffle);
+    updateVolume(player.volume);
+    updateRate(settings.speed);
+    final source = player.currentSource;
+    if (source == null) return;
+    await refreshMetadata(source, exportArt: _lastArtUri == null);
+    if (isDisposed() || player.currentSource != source) return;
+    await mediaSession.updatePosition(
+      player.position,
+      playing: player.isPlaying,
     );
   }
 
@@ -170,7 +189,7 @@ class MediaSessionCoordinator {
   }
 
   void setEnabled(bool enabled) {
-    unawaited(mediaSession.setEnabled(enabled));
+    unawaited(mediaSession.setEnabled(enabled).then((_) => _resync()));
   }
 
   void clearSession() {
@@ -433,10 +452,13 @@ class MediaSessionCoordinator {
     );
     switch (dispatch.kind) {
       case MediaSessionDispatchKind.play:
+        // The engine reports "playing" even with nothing to play.
+        if (player.currentSource == null) return;
         unawaited(playerService.play());
       case MediaSessionDispatchKind.pause:
         unawaited(playerService.pause());
       case MediaSessionDispatchKind.toggle:
+        if (player.currentSource == null) return;
         unawaited(playerService.playPause());
       case MediaSessionDispatchKind.stop:
         unawaited(onStop());
