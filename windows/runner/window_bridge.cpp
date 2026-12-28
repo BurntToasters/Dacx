@@ -219,6 +219,18 @@ bool IsRemovedArgument(const std::vector<std::wstring>& removed_args,
   return false;
 }
 
+// Windows takes the visible name of an entry from its title property only.
+void SetLinkTitle(IShellLinkW* link, const std::wstring& title) {
+  IPropertyStore* store = nullptr;
+  if (FAILED(link->QueryInterface(IID_PPV_ARGS(&store)))) return;
+  PROPVARIANT value;
+  if (SUCCEEDED(::InitPropVariantFromString(title.c_str(), &value))) {
+    if (SUCCEEDED(store->SetValue(PKEY_Title, value))) store->Commit();
+    ::PropVariantClear(&value);
+  }
+  store->Release();
+}
+
 bool UpdateJumpList(const std::vector<std::string>& paths) {
   ICustomDestinationList* list = nullptr;
   HRESULT hr = ::CoCreateInstance(CLSID_DestinationList, nullptr,
@@ -249,6 +261,7 @@ bool UpdateJumpList(const std::vector<std::string>& paths) {
   wchar_t exe_path[MAX_PATH] = {};
   ::GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
 
+  size_t added = 0;
   const size_t limit =
       paths.size() < 12 ? paths.size() : static_cast<size_t>(12);
   for (size_t i = 0; i < limit; ++i) {
@@ -267,10 +280,20 @@ bool UpdateJumpList(const std::vector<std::string>& paths) {
     const std::wstring title = Basename(wide);
     if (!title.empty()) {
       link->SetDescription(title.c_str());
+      SetLinkTitle(link, title);
     }
 
-    collection->AddObject(link);
+    if (SUCCEEDED(collection->AddObject(link))) ++added;
     link->Release();
+  }
+
+  if (added == 0) {
+    // Windows refuses an empty category and would keep the old list.
+    collection->Release();
+    list->AbortList();
+    hr = list->DeleteList(kAppUserModelId);
+    list->Release();
+    return SUCCEEDED(hr);
   }
 
   IObjectArray* items = nullptr;
