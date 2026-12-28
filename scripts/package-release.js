@@ -146,11 +146,6 @@ function installLegalFilesInDir(destDir) {
   }
 }
 
-function semverToDebianVersion(semver) {
-  const stripped = semver.split("+")[0];
-  return stripped.replace("-", "~");
-}
-
 function run(cmd, opts = {}) {
   console.log(`  $ ${cmd}`);
   return execSync(cmd, { stdio: "inherit", cwd: root, ...opts });
@@ -907,8 +902,7 @@ async function packageLinux() {
   const iconFile = findIcon();
   installLegalFilesInDir(buildDir);
 
-  // 1.1.0 ships the portable Linux formats only. The retired builders below
-  // remain dormant for recovery of historical package installations.
+  // 1.1.0 and later ship the portable Linux formats only.
   const portableBundle = await stagePortableLinuxBundle(buildDir);
 
   const tarName = "Dacx-Linux-x86_64.tar.gz";
@@ -994,188 +988,6 @@ function installHicolorIcons(shareRoot, fallbackIconFile) {
   const destDir = path.join(shareRoot, "icons", "hicolor", "256x256", "apps");
   fs.mkdirSync(destDir, { recursive: true });
   fs.copyFileSync(fallbackIconFile, path.join(destDir, "dacx.png"));
-}
-
-// Dormant legacy builders: retained for maintainer recovery, never called by
-// the normal release path after the 1.1.0 DEB/RPM retirement.
-function buildDeb(buildDir, desktopFile, iconFile) {
-  if (!hasCommand("dpkg-deb")) {
-    console.warn("  ⚠ dpkg-deb not found; skipping .deb");
-    return;
-  }
-
-  const debRoot = path.join(root, "build", "deb-stage");
-  if (fs.existsSync(debRoot)) fs.rmSync(debRoot, { recursive: true });
-
-  // Create directory structure
-  const optDir = path.join(debRoot, "opt", "dacx");
-  const binDir = path.join(debRoot, "usr", "bin");
-  const appsDir = path.join(debRoot, "usr", "share", "applications");
-  const shareRoot = path.join(debRoot, "usr", "share");
-  const docDir = path.join(debRoot, "usr", "share", "doc", "dacx");
-  const debianDir = path.join(debRoot, "DEBIAN");
-
-  fs.mkdirSync(optDir, { recursive: true });
-  fs.mkdirSync(binDir, { recursive: true });
-  fs.mkdirSync(appsDir, { recursive: true });
-  fs.mkdirSync(docDir, { recursive: true });
-  fs.mkdirSync(debianDir, { recursive: true });
-
-  // Copy bundle to /opt/dacx
-  copyDirSync(buildDir, optDir);
-
-  // Create /usr/bin/dacx symlink script
-  fs.writeFileSync(
-    path.join(binDir, "dacx"),
-    '#!/bin/sh\nexec /opt/dacx/dacx "$@"\n',
-    { mode: 0o755 },
-  );
-
-  // Copy desktop file
-  if (fs.existsSync(desktopFile)) {
-    // Update Exec path for installed location
-    let desktop = fs.readFileSync(desktopFile, "utf-8");
-    desktop = desktop.replace(/^Exec=.*$/m, "Exec=/opt/dacx/dacx %U");
-    fs.writeFileSync(path.join(appsDir, "dacx.desktop"), desktop);
-  }
-
-  installHicolorIcons(shareRoot, iconFile);
-
-  installLegalFilesInDir(docDir);
-
-  // Generate control file from template
-  const controlTemplate = path.join(
-    root,
-    "linux",
-    "packaging",
-    "control.template",
-  );
-  if (fs.existsSync(controlTemplate)) {
-    let control = fs.readFileSync(controlTemplate, "utf-8");
-    control = control.replace(
-      /\{\{VERSION\}\}/g,
-      semverToDebianVersion(VERSION),
-    );
-    // Remove the shebang line if present (it's a template marker, not a real script)
-    control = control.replace(/^#!.*\n/, "");
-    // Calculate installed size in KB
-    const sizeKB = Math.ceil(getDirSizeBytes(optDir) / 1024);
-    control += `Installed-Size: ${sizeKB}\n`;
-    fs.writeFileSync(path.join(debianDir, "control"), control);
-  }
-
-  const debName = "Dacx-Linux-amd64.deb";
-  const debPath = path.join(releaseDir, debName);
-  removeIfExists(debPath);
-  run(`dpkg-deb --build --root-owner-group "${debRoot}" "${debPath}"`);
-
-  // Cleanup
-  fs.rmSync(debRoot, { recursive: true });
-  console.log(`  ✓ ${debName}`);
-}
-
-function semverToRpmVersionRelease(semver) {
-  // Strip semver build metadata (after '+'); RPM disallows '+' in Version.
-  const stripped = semver.split("+")[0];
-  const dashIdx = stripped.indexOf("-");
-  if (dashIdx < 0) {
-    return { version: stripped, release: "1" };
-  }
-  const ver = stripped.substring(0, dashIdx);
-  const pre = stripped.substring(dashIdx + 1).replace(/[^A-Za-z0-9.]/g, ".");
-  return { version: ver, release: `0.${pre}` };
-}
-
-function buildRpm(buildDir, desktopFile, iconFile) {
-  if (!hasCommand("rpmbuild")) {
-    console.warn("  ⚠ rpmbuild not found; skipping .rpm");
-    return;
-  }
-
-  const { version: rpmVersion, release: rpmRelease } =
-    semverToRpmVersionRelease(VERSION);
-
-  const rpmRoot = path.join(root, "build", "rpm-stage");
-  if (fs.existsSync(rpmRoot)) fs.rmSync(rpmRoot, { recursive: true });
-
-  // rpmbuild directory structure
-  const buildroot = path.join(
-    rpmRoot,
-    "BUILDROOT",
-    `dacx-${rpmVersion}-${rpmRelease}.x86_64`,
-  );
-  const specsDir = path.join(rpmRoot, "SPECS");
-  const rpmsDir = path.join(rpmRoot, "RPMS");
-
-  const optDir = path.join(buildroot, "opt", "dacx");
-  const binDir = path.join(buildroot, "usr", "bin");
-  const appsDir = path.join(buildroot, "usr", "share", "applications");
-  const shareRoot = path.join(buildroot, "usr", "share");
-  const docDir = path.join(buildroot, "usr", "share", "doc", "dacx");
-
-  fs.mkdirSync(optDir, { recursive: true });
-  fs.mkdirSync(binDir, { recursive: true });
-  fs.mkdirSync(appsDir, { recursive: true });
-  fs.mkdirSync(docDir, { recursive: true });
-  fs.mkdirSync(specsDir, { recursive: true });
-  fs.mkdirSync(rpmsDir, { recursive: true });
-
-  // Copy bundle
-  copyDirSync(buildDir, optDir);
-
-  // Launcher script
-  fs.writeFileSync(
-    path.join(binDir, "dacx"),
-    '#!/bin/sh\nexec /opt/dacx/dacx "$@"\n',
-    { mode: 0o755 },
-  );
-
-  // Desktop file
-  if (fs.existsSync(desktopFile)) {
-    let desktop = fs.readFileSync(desktopFile, "utf-8");
-    desktop = desktop.replace(/^Exec=.*$/m, "Exec=/opt/dacx/dacx %U");
-    fs.writeFileSync(path.join(appsDir, "dacx.desktop"), desktop);
-  }
-
-  installHicolorIcons(shareRoot, iconFile);
-
-  installLegalFilesInDir(docDir);
-
-  // Generate spec from template
-  const specTemplate = path.join(
-    root,
-    "linux",
-    "packaging",
-    "dacx.spec.template",
-  );
-  if (fs.existsSync(specTemplate)) {
-    let spec = fs.readFileSync(specTemplate, "utf-8");
-    spec = spec.replace(/\{\{VERSION\}\}/g, rpmVersion);
-    spec = spec.replace(/\{\{RELEASE\}\}/g, rpmRelease);
-    fs.writeFileSync(path.join(specsDir, "dacx.spec"), spec);
-  }
-
-  const rpmName = "Dacx-Linux-x86_64.rpm";
-  const rpmPath = path.join(releaseDir, rpmName);
-  removeIfExists(rpmPath);
-
-  run(
-    `rpmbuild --define "_topdir ${rpmRoot}" ` +
-      `--define "buildroot ${buildroot}" ` +
-      `--target x86_64 -bb "${path.join(specsDir, "dacx.spec")}"`,
-  );
-
-  // Find the built RPM and move it
-  const builtRpms = findFiles(rpmsDir, ".rpm");
-  if (builtRpms.length > 0) {
-    fs.copyFileSync(builtRpms[0], rpmPath);
-    console.log(`  ✓ ${rpmName}`);
-  } else {
-    console.warn("  ⚠ rpmbuild succeeded but no .rpm found in output");
-  }
-
-  // Cleanup
-  fs.rmSync(rpmRoot, { recursive: true });
 }
 
 function buildAppImage(buildDir, desktopFile, iconFile) {
@@ -1308,33 +1120,6 @@ function buildFlatpak(portableBundle) {
 }
 
 // ── Helpers ────────────────────────────────────────────────────
-
-function getDirSizeBytes(dirPath) {
-  let total = 0;
-  for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
-    const full = path.join(dirPath, entry.name);
-    if (entry.isDirectory()) {
-      total += getDirSizeBytes(full);
-    } else {
-      total += fs.statSync(full).size;
-    }
-  }
-  return total;
-}
-
-function findFiles(dirPath, ext) {
-  const results = [];
-  if (!fs.existsSync(dirPath)) return results;
-  for (const entry of fs.readdirSync(dirPath, { withFileTypes: true })) {
-    const full = path.join(dirPath, entry.name);
-    if (entry.isDirectory()) {
-      results.push(...findFiles(full, ext));
-    } else if (entry.name.endsWith(ext)) {
-      results.push(full);
-    }
-  }
-  return results;
-}
 
 // ── Main ───────────────────────────────────────────────────────
 

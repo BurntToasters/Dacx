@@ -22,7 +22,6 @@ const fixtureFiles = {
   "run.rosie.dacx.metainfo.xml":
     "<component>\n  <releases>\n    <release version=\"0.11.3\" date=\"2026-01-01\"/>\n  </releases>\n</component>\n",
   "flatpak/run.rosie.dacx.yaml": "# x-version: 0.11.3\napp-id: run.rosie.dacx\n",
-  "linux/packaging/control.template": "Package: dacx\nVersion: 0.11.3\n",
   "CHANGELOG.md": `<!-- > [!NOTE]\n> 🅱️ This is a Beta build. -->\n\n# ⬇️ Downloads\n\n| Windows | macOS | Linux |\n| :--- | :--- | :--- |\n| [old](https://github.com/BurntToasters/Dacx/releases/download/v0.11.3/Dacx-Windows-x64.msi) | [old](https://github.com/BurntToasters/Dacx/releases/download/v0.11.3/Dacx-macOS.dmg) | [old](https://github.com/BurntToasters/Dacx/releases/download/v0.11.3/Dacx-Linux-x86_64.AppImage) |\n\nHistorical link: https://github.com/BurntToasters/Dacx/releases/download/v0.11.3/old.zip\n\n## Changes in \`v0.11.3:\`\n- Existing note.\n`,
 };
 
