@@ -161,6 +161,7 @@ class PlayerBottomDock extends StatelessWidget {
                                 onSeekChange: onSeekChange,
                                 onSeekEnd: onSeekEnd,
                                 onSeekCancel: onSeekCancel,
+                                livePosition: player.seekBarPosition,
                               ),
                             ),
                             SeekDurationLabel(

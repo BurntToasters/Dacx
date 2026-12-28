@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:path/path.dart' as p;
 
@@ -44,7 +45,20 @@ class PlayerController {
   PlayableSource? currentSource;
   String? get currentFile => currentSource?.value;
 
-  Duration position = Duration.zero;
+  /// The position that the seek bar draws. It changes in steps too small to
+  /// see, so only the bar listens to it. Everything else shows whole seconds.
+  final ValueNotifier<Duration> seekBarPosition = ValueNotifier(Duration.zero);
+
+  /// The widest seek bar has about this many pixels.
+  static const int _seekBarSteps = 2000;
+
+  Duration _position = Duration.zero;
+  Duration get position => _position;
+  set position(Duration value) {
+    _position = value;
+    seekBarPosition.value = value;
+  }
+
   Duration duration = Duration.zero;
   bool isPlaying = false;
   double volume = 100.0;
@@ -79,7 +93,11 @@ class PlayerController {
     final shouldRender =
         dMs >= positionNotifyThresholdMs ||
         (pos.inSeconds != position.inSeconds);
-    position = pos;
+    _position = pos;
+    final moved = (pos - seekBarPosition.value).abs();
+    if (shouldRender || moved * _seekBarSteps >= duration) {
+      seekBarPosition.value = pos;
+    }
     return shouldRender ? PositionUiUpdate.notify : PositionUiUpdate.silent;
   }
 

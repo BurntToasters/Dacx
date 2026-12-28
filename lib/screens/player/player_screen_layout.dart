@@ -62,6 +62,7 @@ extension _PlayerScreenLayout on _PlayerScreenState {
             hasMedia: _currentFile != null,
             isPlaying: _player.isPlaying,
             position: _player.position,
+            livePosition: _player.seekBarPosition,
             duration: _player.duration,
             canGoPrevious: PlaylistAdvancePolicy.canGoPrevious(
               queueLength: _playlist.length,

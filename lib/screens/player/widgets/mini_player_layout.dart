@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../l10n/app_localizations.dart';
@@ -20,6 +21,7 @@ class MiniPlayerLayout extends StatefulWidget {
     required this.hasMedia,
     required this.isPlaying,
     required this.position,
+    this.livePosition,
     required this.duration,
     required this.canGoPrevious,
     required this.canGoNext,
@@ -42,6 +44,9 @@ class MiniPlayerLayout extends StatefulWidget {
   final bool hasMedia;
   final bool isPlaying;
   final Duration position;
+
+  /// See [SeekDragSlider.livePosition].
+  final ValueListenable<Duration>? livePosition;
   final Duration duration;
   final bool canGoPrevious;
   final bool canGoNext;
@@ -363,6 +368,7 @@ class _MiniPlayerLayoutState extends State<MiniPlayerLayout> {
                     onSeekChange: widget.onSeekChange,
                     onSeekEnd: widget.onSeekEnd,
                     onSeekCancel: widget.onSeekCancel,
+                    livePosition: widget.livePosition,
                   ),
                 ),
               ),

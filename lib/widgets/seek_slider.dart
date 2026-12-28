@@ -1,6 +1,6 @@
 import 'dart:math' as math;
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
@@ -88,6 +88,7 @@ class SeekDragSlider extends StatefulWidget {
     required this.onSeekChange,
     required this.onSeekEnd,
     this.onSeekCancel,
+    this.livePosition,
     this.enabled = true,
     this.sliderKey,
   });
@@ -98,6 +99,9 @@ class SeekDragSlider extends StatefulWidget {
   final ValueChanged<double> onSeekChange;
   final ValueChanged<double> onSeekEnd;
   final VoidCallback? onSeekCancel;
+
+  /// Moves the slider between builds of the parent. Used instead of [value].
+  final ValueListenable<Duration>? livePosition;
   final bool enabled;
   final Key? sliderKey;
 
@@ -126,9 +130,21 @@ class _SeekDragSliderState extends State<SeekDragSlider> {
 
   @override
   Widget build(BuildContext context) {
+    final live = widget.livePosition;
+    if (live == null || !widget.enabled) return _slider(widget.value);
+    return RepaintBoundary(
+      child: ValueListenableBuilder(
+        valueListenable: live,
+        builder: (_, position, _) =>
+            _slider(position.inMilliseconds.toDouble().clamp(0.0, widget.max)),
+      ),
+    );
+  }
+
+  Widget _slider(double value) {
     return Slider(
       key: widget.sliderKey,
-      value: widget.value,
+      value: value,
       max: widget.max,
       onChangeStart: widget.enabled ? _start : null,
       onChanged: widget.enabled ? widget.onSeekChange : null,
@@ -146,6 +162,7 @@ class SeekSliderWithHover extends StatefulWidget {
     required this.onSeekChange,
     required this.onSeekEnd,
     this.onSeekCancel,
+    this.livePosition,
     this.previewService,
     this.previewEnabled = false,
     this.markerPositions = const [],
@@ -160,6 +177,9 @@ class SeekSliderWithHover extends StatefulWidget {
   final ValueChanged<double> onSeekChange;
   final ValueChanged<double> onSeekEnd;
   final VoidCallback? onSeekCancel;
+
+  /// See [SeekDragSlider.livePosition].
+  final ValueListenable<Duration>? livePosition;
   final SeekPreviewService? previewService;
   final bool previewEnabled;
   final List<SeekMarker> markerPositions;
@@ -446,6 +466,7 @@ class _SeekSliderWithHoverState extends State<SeekSliderWithHover> {
                     onSeekChange: widget.onSeekChange,
                     onSeekEnd: widget.onSeekEnd,
                     onSeekCancel: widget.onSeekCancel,
+                    livePosition: widget.livePosition,
                   ),
                 ),
                 if (_hoverFraction != null && maxMs > 0)
