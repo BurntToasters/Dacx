@@ -429,7 +429,7 @@ test("portable Linux staging resolves a real 7z fixture and writes repeatable ev
   const { resolved: source, archiveSha256, archiver } =
     await resolveRealLinuxLibmpvFixture(tempRoot);
   const configureStage = path.join(tempRoot, "configure-stage");
-  const firstConfigureStage = await stageLinuxLibmpv(configureStage, source);
+  await stageLinuxLibmpv(configureStage, source);
   const mpvPcPath = path.join(configureStage, "lib", "pkgconfig", "mpv.pc");
   const mpvPc = fs.readFileSync(mpvPcPath, "utf8");
   assert.match(mpvPc, /^Version: 2\.6\.0$/m);

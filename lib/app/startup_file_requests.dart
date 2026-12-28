@@ -31,6 +31,4 @@ class StartupFileRequests {
 
   final String? initialFile;
   final List<String> queueFiles;
-
-  bool get isEmpty => initialFile == null && queueFiles.isEmpty;
 }

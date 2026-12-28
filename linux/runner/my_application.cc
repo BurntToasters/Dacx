@@ -14,17 +14,14 @@
 
 static const char kOpenFileMethodChannel[] = "run.rosie.dacx/open_file/methods";
 static const char kOpenFileEventChannel[] = "run.rosie.dacx/open_file/events";
-static const char kWindowMethodChannel[] = "run.rosie.dacx/window/methods";
 static const char kNewInstanceFlag[] = "--new-instance";
 
 // Per-window engine registration so each Flutter engine participates in
-// the open-file/window bridges.
+// the open-file bridge.
 typedef struct _DacxWindowReg {
   GtkWindow* window;          // not owned
-  FlView* view;               // not owned
   FlMethodChannel* open_file_method_channel;
   FlEventChannel* open_file_event_channel;
-  FlMethodChannel* window_method_channel;
   gboolean event_listener_active;
   struct _MyApplication* app;
 } DacxWindowReg;
@@ -33,7 +30,6 @@ struct _MyApplication {
   GtkApplication parent_instance;
   char** dart_entrypoint_arguments;
   GtkWindow* window;            // primary
-  FlView* view;                 // primary
   GHashTable* registrations;    // GtkWindow* -> DacxWindowReg*
   GPtrArray* pending_open_files;
 };
@@ -124,11 +120,6 @@ static void dacx_window_reg_free(gpointer data) {
                                          nullptr, nullptr, nullptr);
     g_object_unref(reg->open_file_event_channel);
   }
-  if (reg->window_method_channel != nullptr) {
-    fl_method_channel_set_method_call_handler(reg->window_method_channel,
-                                              nullptr, nullptr, nullptr);
-    g_object_unref(reg->window_method_channel);
-  }
   g_free(reg);
 }
 
@@ -193,31 +184,6 @@ static void dacx_handle_open_path(MyApplication* self, const gchar* path) {
   }
 }
 
-static void dacx_window_method_call_cb(FlMethodChannel* channel,
-                                       FlMethodCall* call,
-                                       gpointer user_data) {
-  DacxWindowReg* reg = (DacxWindowReg*)user_data;
-  const gchar* method = fl_method_call_get_name(call);
-  // Windows-only helper; acknowledge so Dart can call unconditionally.
-  if (g_strcmp0(method, "clearLayeredStyle") == 0) {
-    g_autoptr(FlMethodResponse) response =
-        FL_METHOD_RESPONSE(fl_method_success_response_new(fl_value_new_bool(TRUE)));
-    fl_method_call_respond(call, response, nullptr);
-    return;
-  }
-  if (g_strcmp0(method, "openNewWindow") == 0) {
-    // Multi-window spawn is handled elsewhere; keep channel stable.
-    (void)reg;
-    g_autoptr(FlMethodResponse) response = FL_METHOD_RESPONSE(
-        fl_method_success_response_new(fl_value_new_bool(FALSE)));
-    fl_method_call_respond(call, response, nullptr);
-    return;
-  }
-  g_autoptr(FlMethodResponse) not_implemented =
-      FL_METHOD_RESPONSE(fl_method_not_implemented_response_new());
-  fl_method_call_respond(call, not_implemented, nullptr);
-}
-
 static void dacx_method_call_cb(FlMethodChannel* channel, FlMethodCall* call,
                                 gpointer user_data) {
   DacxWindowReg* reg = (DacxWindowReg*)user_data;
@@ -249,8 +215,9 @@ static void dacx_window_destroy_cb(GtkWidget* widget, gpointer user_data) {
     g_hash_table_remove(self->registrations, widget);
   }
   if (GTK_WINDOW(widget) == self->window) {
-    self->window = nullptr;
-    self->view = nullptr;
+    // Reached after Dart's exit hooks. GTK destroys the FlView next, which
+    // stops the Dart VM while libmpv still runs and can call into it.
+    _exit(0);
   }
 }
 
@@ -279,7 +246,6 @@ static void dacx_register_window(MyApplication* self, GtkWindow* window,
 
   DacxWindowReg* reg = g_new0(DacxWindowReg, 1);
   reg->window = window;
-  reg->view = view;
   reg->app = self;
 
   FlEngine* engine = fl_view_get_engine(view);
@@ -299,12 +265,6 @@ static void dacx_register_window(MyApplication* self, GtkWindow* window,
   fl_event_channel_set_stream_handlers(reg->open_file_event_channel,
                                        dacx_event_listen_cb,
                                        dacx_event_cancel_cb, reg, nullptr);
-
-  g_autoptr(FlStandardMethodCodec) win_codec = fl_standard_method_codec_new();
-  reg->window_method_channel = fl_method_channel_new(
-      messenger, kWindowMethodChannel, FL_METHOD_CODEC(win_codec));
-  fl_method_channel_set_method_call_handler(
-      reg->window_method_channel, dacx_window_method_call_cb, reg, nullptr);
 
   g_hash_table_insert(self->registrations, window, reg);
   g_signal_connect(window, "destroy", G_CALLBACK(dacx_window_destroy_cb), self);
@@ -373,7 +333,6 @@ static GtkWindow* my_application_create_window(MyApplication* self,
   dacx_register_window(self, window, view);
   if (primary) {
     self->window = window;
-    self->view = view;
   }
   return window;
 }

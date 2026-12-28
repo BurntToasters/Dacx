@@ -137,11 +137,11 @@ class DebugLogService extends ChangeNotifier {
     super.dispose();
   }
 
-  String exportText({bool redactSensitive = true}) {
+  String exportText() {
     final previous = _errorStore?.previousSessions ?? '';
     final lines = <String>[];
     for (final entry in _entries) {
-      lines.add(formatEntry(entry, redactSensitive: redactSensitive));
+      lines.add(formatEntry(entry));
     }
     if (lines.isEmpty && previous.isEmpty) return 'No debug log entries.';
     if (previous.isEmpty) return lines.join('\n');

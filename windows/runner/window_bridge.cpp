@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "flutter_window.h"
+#include "instance_bridge.h"
 #include "resource.h"
 
 namespace dacx {
@@ -35,14 +36,12 @@ constexpr size_t kMaxArgumentChars = 32768;
 
 std::mutex g_mutex;
 FlutterWindow* g_primary_window = nullptr;
-bool g_primary_alive = false;
 
 std::mutex g_channel_mutex;
 std::unordered_map<flutter::BinaryMessenger*, std::unique_ptr<MethodChannel>>
     g_channels;
 
 ITaskbarList3* g_taskbar = nullptr;
-bool g_idle_inhibit_active = false;
 
 int g_idle_inhibit_count = 0;
 
@@ -52,13 +51,11 @@ void SetIdleInhibit(bool inhibit) {
     if (g_idle_inhibit_count == 1) {
       SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED |
                               ES_DISPLAY_REQUIRED);
-      g_idle_inhibit_active = true;
     }
   } else if (g_idle_inhibit_count > 0) {
     g_idle_inhibit_count--;
     if (g_idle_inhibit_count == 0) {
       SetThreadExecutionState(ES_CONTINUOUS);
-      g_idle_inhibit_active = false;
     }
   }
 }
@@ -183,7 +180,6 @@ void SetTaskbarProgress(HWND hwnd, double progress, bool paused) {
   }
   const ULONGLONG total = 1000;
   double clamped = progress;
-  if (clamped < 0.0) clamped = 0.0;
   if (clamped > 1.0) clamped = 1.0;
   const ULONGLONG completed = static_cast<ULONGLONG>(clamped * total);
   g_taskbar->SetProgressState(hwnd, paused ? TBPF_PAUSED : TBPF_NORMAL);
@@ -317,7 +313,6 @@ void RegisterPrimaryWindow(FlutterWindow* window) {
   {
     std::lock_guard<std::mutex> lock(g_mutex);
     g_primary_window = window;
-    g_primary_alive = (window != nullptr);
     if (window != nullptr) {
       hwnd = window->GetHandle();
     }
@@ -355,7 +350,6 @@ void NotifyWindowDestroyed(FlutterWindow* window) {
   {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (window == g_primary_window) {
-      g_primary_alive = false;
       should_quit = true;
       if (g_taskbar != nullptr && window != nullptr) {
         g_taskbar->SetProgressState(window->GetHandle(), TBPF_NOPROGRESS);
@@ -381,6 +375,11 @@ void RegisterWindowMethodsChannel(flutter::BinaryMessenger* messenger,
         const std::string& method = call.method_name();
         if (method == "clearLayeredStyle") {
           ClearLayeredWindowStyle(window->GetHandle());
+          result->Success(flutter::EncodableValue(true));
+          return;
+        }
+        if (method == "beginExit") {
+          StopInstanceHandoff();
           result->Success(flutter::EncodableValue(true));
           return;
         }
@@ -410,12 +409,6 @@ void RegisterWindowMethodsChannel(flutter::BinaryMessenger* messenger,
                 paused = *value;
               }
             }
-          } else if (const auto* value =
-                         std::get_if<double>(call.arguments())) {
-            progress = *value;
-          } else if (const auto* intValue =
-                         std::get_if<int32_t>(call.arguments())) {
-            progress = static_cast<double>(*intValue);
           }
           SetTaskbarProgress(window->GetHandle(), progress, paused);
           result->Success(flutter::EncodableValue(true));

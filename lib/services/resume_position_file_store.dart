@@ -10,6 +10,8 @@ class ResumeEntry {
 }
 
 abstract class ResumePositionStore {
+  /// Throws when saved entries exist but cannot be read. An empty result would
+  /// make the next save replace them all.
   Map<String, ResumeEntry> load();
 
   Future<Map<String, ResumeEntry>> save(
@@ -89,13 +91,12 @@ class FileResumePositionStore implements ResumePositionStore {
 
   @override
   Map<String, ResumeEntry> load() {
-    try {
-      final file = File(path);
-      if (!file.existsSync()) return <String, ResumeEntry>{};
-      return ResumePositionStore.decode(file.readAsStringSync());
-    } catch (_) {
-      return <String, ResumeEntry>{};
-    }
+    final file = File(path);
+    if (!file.existsSync()) return <String, ResumeEntry>{};
+    // Damaged text counts as empty, so it is decoded without throwing.
+    return ResumePositionStore.decode(
+      utf8.decode(file.readAsBytesSync(), allowMalformed: true),
+    );
   }
 
   @override
@@ -104,7 +105,8 @@ class FileResumePositionStore implements ResumePositionStore {
     Set<String> removed = const {},
   }) {
     return _withLock(() {
-      final merged = load()..removeWhere((key, _) => removed.contains(key));
+      final merged = _retry(load)
+        ..removeWhere((key, _) => removed.contains(key));
       entries.forEach((key, local) {
         final disk = merged[key];
         if (disk == null || local.lastAccessMs >= disk.lastAccessMs) {
@@ -120,7 +122,7 @@ class FileResumePositionStore implements ResumePositionStore {
   @override
   Future<Map<String, ResumeEntry>> touch(Map<String, ResumeEntry> entries) {
     return _withLock(() {
-      final merged = load();
+      final merged = _retry(load);
       var changed = false;
       entries.forEach((key, local) {
         final disk = merged[key];
@@ -141,18 +143,20 @@ class FileResumePositionStore implements ResumePositionStore {
   Future<void> clear() {
     return _withLock(() {
       final file = File(path);
-      if (!file.existsSync()) return;
-      // Windows can refuse a delete while another process reads the file.
-      for (var attempt = 0; ; attempt++) {
-        try {
-          file.deleteSync();
-          return;
-        } on FileSystemException {
-          if (attempt >= 5) rethrow;
-          sleep(const Duration(milliseconds: 20));
-        }
-      }
+      if (file.existsSync()) _retry(file.deleteSync);
     });
+  }
+
+  /// Windows can refuse access while another process uses the file.
+  T _retry<T>(T Function() access) {
+    for (var attempt = 0; ; attempt++) {
+      try {
+        return access();
+      } on FileSystemException {
+        if (attempt >= 5) rethrow;
+        sleep(const Duration(milliseconds: 20));
+      }
+    }
   }
 
   void _prune(Map<String, ResumeEntry> merged) {

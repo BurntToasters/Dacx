@@ -8,8 +8,6 @@ import '../playback/player_path_utils.dart';
 
 /// Playback API surface used by [PlayerScreen] and related services.
 abstract class IPlayerService {
-  bool get isDisposed;
-
   Stream<Duration> get positionStream;
   Stream<Duration> get durationStream;
   Stream<bool> get playingStream;
@@ -44,23 +42,22 @@ abstract class IPlayerService {
   Future<String?> getProperty(String name);
   Future<bool> setAudioFilter(String? chain);
   Future<bool> setChapter(int index);
-  Future<bool> stepChapter(int delta);
   Future<bool> addExternalAudio(String path, {bool allowUnc = false});
   Future<bool> addExternalSubtitle(String path, {bool allowUnc = false});
   Future<void> dispose();
 }
 
 class PlayerService implements IPlayerService {
-  PlayerService({Player? player}) : player = player ?? Player();
-
-  final Player player;
+  /// libass: the engine draws the subtitles itself. The text overlay that
+  /// media_kit uses without it ignores the subtitle settings and cannot show
+  /// image subtitles (PGS, VobSub).
+  final Player player = Player(
+    configuration: const PlayerConfiguration(libass: true),
+  );
   final StreamController<PlayerErrorEvent> _errorController =
       StreamController<PlayerErrorEvent>.broadcast();
 
   bool _disposed = false;
-
-  @override
-  bool get isDisposed => _disposed;
 
   @override
   Stream<Duration> get positionStream => player.stream.position;
@@ -72,10 +69,21 @@ class PlayerService implements IPlayerService {
   Stream<double> get volumeStream => player.stream.volume;
   @override
   Stream<bool> get completedStream => player.stream.completed;
+
+  /// At the end of a file media_kit resets both to their defaults, although the
+  /// file stays loaded and a replay does not list its tracks again. Stop and
+  /// open reset them too, but only after the playlist became empty.
+  bool get _resetAtEnd =>
+      player.state.playlist.medias.isNotEmpty &&
+      player.state.tracks == const Tracks();
+
   @override
-  Stream<Tracks> get tracksStream => player.stream.tracks;
+  Stream<Tracks> get tracksStream =>
+      player.stream.tracks.where((_) => !_resetAtEnd);
   @override
-  Stream<Track> get trackStream => player.stream.track;
+  Stream<Track> get trackStream => player.stream.track.where(
+    (track) => track != const Track() || !_resetAtEnd,
+  );
   @override
   Stream<int?> get videoWidthStream => player.stream.width;
   @override
@@ -144,7 +152,6 @@ class PlayerService implements IPlayerService {
       }
       rethrow;
     }
-    if (_disposed) return;
   }
 
   @override
@@ -256,14 +263,6 @@ class PlayerService implements IPlayerService {
   @override
   Future<bool> setChapter(int index) =>
       setProperty('chapter', index.toString());
-
-  @override
-  Future<bool> stepChapter(int delta) async {
-    final current = await getProperty('chapter');
-    final idx = int.tryParse(current ?? '');
-    if (idx == null) return false;
-    return setChapter(idx + delta);
-  }
 
   @override
   Future<bool> addExternalAudio(String path, {bool allowUnc = false}) =>

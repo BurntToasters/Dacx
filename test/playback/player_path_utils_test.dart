@@ -5,43 +5,46 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('PlayerPathUtils', () {
-    group('coerceOpenPath', () {
+    group('coerceOpenRequest path', () {
       test('string value returns trimmed path', () {
         expect(
-          PlayerPathUtils.coerceOpenPath('  /tmp/file.mp3  '),
+          PlayerPathUtils.coerceOpenRequest('  /tmp/file.mp3  ')?.path,
           '/tmp/file.mp3',
         );
       });
 
       test('empty string returns null', () {
-        expect(PlayerPathUtils.coerceOpenPath(''), isNull);
+        expect(PlayerPathUtils.coerceOpenRequest('')?.path, isNull);
       });
 
       test('whitespace-only string returns null', () {
-        expect(PlayerPathUtils.coerceOpenPath('   '), isNull);
+        expect(PlayerPathUtils.coerceOpenRequest('   ')?.path, isNull);
       });
 
       test('null returns null', () {
-        expect(PlayerPathUtils.coerceOpenPath(null), isNull);
+        expect(PlayerPathUtils.coerceOpenRequest(null)?.path, isNull);
       });
 
       test('non-string non-map returns null', () {
-        expect(PlayerPathUtils.coerceOpenPath(42), isNull);
+        expect(PlayerPathUtils.coerceOpenRequest(42)?.path, isNull);
       });
 
       test('map with path key returns path', () {
         expect(
-          PlayerPathUtils.coerceOpenPath({'path': '/music/song.flac'}),
+          PlayerPathUtils.coerceOpenRequest({'path': '/music/song.flac'})?.path,
           '/music/song.flac',
         );
       });
 
       test('map with empty path returns null', () {
-        expect(PlayerPathUtils.coerceOpenPath({'path': ''}), isNull);
+        expect(PlayerPathUtils.coerceOpenRequest({'path': ''})?.path, isNull);
       });
 
       test('map without path key returns null', () {
-        expect(PlayerPathUtils.coerceOpenPath({'file': '/a.mp3'}), isNull);
+        expect(
+          PlayerPathUtils.coerceOpenRequest({'file': '/a.mp3'})?.path,
+          isNull,
+        );
       });
     });
 

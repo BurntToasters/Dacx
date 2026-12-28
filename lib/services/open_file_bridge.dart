@@ -137,15 +137,12 @@ class OpenFileBridge {
 
   /// Handles one platform event payload. Exposed for unit tests.
   @visibleForTesting
-  Future<void> handlePlatformPayload(
-    Object? payload, {
-    bool forcePlay = true,
-  }) async {
+  Future<void> handlePlatformPayload(Object? payload) async {
     if (!isActive()) return;
     final request = PlayerPathUtils.coerceOpenRequest(payload);
     if (request == null) return;
     _log('open_file_event_received', details: {'path': request.path});
-    await onOpenRequest(request, forcePlay: forcePlay);
+    await onOpenRequest(request, forcePlay: true);
   }
 
   Future<bool> _drainPendingFiles({
@@ -187,7 +184,7 @@ class OpenFileBridge {
       for (final entry in entries) {
         if (!isActive()) return ready;
         try {
-          await handlePlatformPayload(entry, forcePlay: true);
+          await handlePlatformPayload(entry);
         } catch (e) {
           _logDeliveryFailure(e, retry: retry);
         }
@@ -226,7 +223,7 @@ class OpenFileBridge {
       (event) {
         if (!isActive()) return;
         if (onOpenBatch == null) {
-          unawaited(handlePlatformPayload(event, forcePlay: true));
+          unawaited(handlePlatformPayload(event));
           return;
         }
         final request = PlayerPathUtils.coerceOpenRequest(event);

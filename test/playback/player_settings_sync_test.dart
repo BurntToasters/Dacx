@@ -28,7 +28,6 @@ void main() {
         lastEqBands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         lastHwDec: 'auto',
         lastSeekPreviewEnabled: false,
-        lastOsdEnabled: true,
       );
 
       final (delta, next) = PlayerSettingsSync.diff(
@@ -36,8 +35,7 @@ void main() {
         settings: settings,
       );
 
-      expect(delta.isEmpty, isTrue);
-      expect(next, state);
+      expect(next, same(state));
     });
 
     test('detects speed and loop changes', () async {
@@ -57,7 +55,6 @@ void main() {
 
       expect(delta.speed, 1.5);
       expect(delta.loopMode, LoopMode.single);
-      expect(delta.rebuildUi, isTrue);
       expect(next.lastSpeed, 1.5);
       expect(next.lastLoopMode, LoopMode.single);
     });

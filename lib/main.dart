@@ -366,7 +366,7 @@ class _DacxAppState extends State<DacxApp>
   @override
   void initState() {
     super.initState();
-    _tray = TrayService(onQuit: _quitFromTray, remote: _playerRemote);
+    _tray = TrayService(onQuit: _quit, remote: _playerRemote);
     widget.debugLog.logLazy(
       category: DebugLogCategory.system,
       event: 'app_init',
@@ -491,7 +491,7 @@ class _DacxAppState extends State<DacxApp>
 
   /// Saves state that would otherwise die with the process: `destroy()` and
   /// Cmd+Q skip widget `dispose`.
-  Future<void> _runExitHooks() async {
+  Future<void> _runExitHooks({bool hideWindow = false}) async {
     final pendingGeometry = _geometrySaveDebounce?.isActive ?? false;
     _geometrySaveDebounce?.cancel();
     if (pendingGeometry) {
@@ -501,22 +501,54 @@ class _DacxAppState extends State<DacxApp>
         // Losing one geometry update must not block quitting.
       }
     }
+    if (hideWindow) {
+      try {
+        // After the geometry read, which needs a mapped window on Linux.
+        await windowManager.hide().timeout(AppExitHooks.defaultTimeout);
+      } catch (e) {
+        if (kDebugMode) {
+          debugPrint('Dacx: hide on quit failed: $e');
+        }
+      }
+    }
     await AppExitHooks.runAll();
   }
 
   @override
   Future<AppExitResponse> didRequestAppExit() async {
-    await _runExitHooks();
+    // Windows asks here first and then sends WM_CLOSE again, which reaches
+    // onWindowClose. Running the hooks here too would delay hiding the window.
+    // macOS also asks here after _quit() already ran them.
+    if (!Platform.isWindows && !_quitting) await _runExitHooks();
     return AppExitResponse.exit;
   }
 
-  Future<void> _quitFromTray() async {
-    await _runExitHooks();
+  bool _quitting = false;
+
+  /// Ends the app from window close, tray Quit, and media-session quit.
+  Future<void> _quit() async {
+    if (_quitting) return;
+    _quitting = true;
+    if (Platform.isWindows) {
+      try {
+        // From here a new launch must open its own window, not reach this one.
+        await _windowVisualsChannel
+            .invokeMethod<bool>('beginExit')
+            .timeout(AppExitHooks.defaultTimeout);
+      } catch (e) {
+        if (kDebugMode) {
+          debugPrint('Dacx: beginExit failed: $e');
+        }
+      }
+    }
+    // macOS keeps its own order: hiding a fullscreen window leaves a black
+    // space until the process ends.
+    await _runExitHooks(hideWindow: !Platform.isMacOS);
     try {
       await windowManager.setPreventClose(false);
     } catch (e) {
       if (kDebugMode) {
-        debugPrint('Dacx: setPreventClose on tray quit failed: $e');
+        debugPrint('Dacx: setPreventClose on quit failed: $e');
       }
     }
     await _tray.dispose();
@@ -524,7 +556,7 @@ class _DacxAppState extends State<DacxApp>
       await windowManager.destroy();
     } catch (e) {
       if (kDebugMode) {
-        debugPrint('Dacx: window destroy on tray quit failed: $e');
+        debugPrint('Dacx: window destroy on quit failed: $e');
       }
       exit(0);
     }
@@ -532,7 +564,8 @@ class _DacxAppState extends State<DacxApp>
 
   @override
   void onWindowClose() {
-    if (_windowCloseInProgress) return;
+    // On Linux destroy() reports another close; it must not hide to tray.
+    if (_windowCloseInProgress || _quitting) return;
     _windowCloseInProgress = true;
     unawaited(_handleWindowClose());
   }
@@ -548,23 +581,7 @@ class _DacxAppState extends State<DacxApp>
       }
       return;
     }
-    await _runExitHooks();
-    try {
-      await windowManager.setPreventClose(false);
-    } catch (e) {
-      if (kDebugMode) {
-        debugPrint('Dacx: setPreventClose on window close failed: $e');
-      }
-    }
-    await _tray.dispose();
-    try {
-      await windowManager.destroy();
-    } catch (e) {
-      _windowCloseInProgress = false;
-      if (kDebugMode) {
-        debugPrint('Dacx: window destroy on close failed: $e');
-      }
-    }
+    await _quit();
   }
 
   Future<void> _syncKeyboardState() async {
@@ -869,7 +886,7 @@ class _DacxAppState extends State<DacxApp>
               updateService: widget.updateService,
               initialFile: widget.initialFile,
               initialQueueFiles: widget.initialQueueFiles,
-              onQuitRequest: _quitFromTray,
+              onQuitRequest: _quit,
               onCompactModeChanged: _onCompactModeChanged,
               playerRemote: _playerRemote,
             ),
@@ -910,7 +927,7 @@ class _DacxAppState extends State<DacxApp>
       scaffoldBackgroundColor: inputs.blurEnabled
           ? Colors.transparent
           : visuals.windowBottomColor,
-      canvasColor: visuals.contentColor,
+      canvasColor: visuals.panelTopColor,
       dividerColor: visuals.dividerColor,
       popupMenuTheme: PopupMenuThemeData(
         color: visuals.panelTopColor.withValues(alpha: inputs.popupAlpha),

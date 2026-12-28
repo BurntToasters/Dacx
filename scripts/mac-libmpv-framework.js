@@ -355,6 +355,9 @@ function writeVersionedFramework(frameworkPath, arm64, x64, reportFile, metadata
   if (/\bcmd LC_CODE_SIGNATURE\b/.test(binaryLoadCommands)) {
     runChecked("/usr/bin/codesign", ["--remove-signature", binaryPath]);
   }
+  // Hash the binary signed, as every later check sees it: codesign does not
+  // promise that sign + remove gives back the bytes of an unsigned binary.
+  runChecked("/usr/bin/codesign", ["--force", "--sign", "-", "--timestamp=none", binaryPath]);
   const architectures = runChecked("/usr/bin/lipo", ["-archs", binaryPath]).trim().split(/\s+/).sort();
   if (architectures.join("\n") !== ["arm64", "x86_64"].join("\n")) {
     throw new Error(`Universal framework has wrong architectures: ${architectures.join(", ")}`);

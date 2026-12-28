@@ -44,12 +44,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libx11-dev libxi-dev libepoxy-dev libunwind-dev patchelf xvfb 7zip
 
-      - name: Repository checks (version, static, hygiene, metainfo)
+      - name: Repository checks (version, static, hygiene)
         run: |
           npm run check:version
           npm run check:static
           npm run check:hygiene
-          npm run check:metainfo
           npm run check:release-notes
           npm run test:scripts
 
@@ -73,6 +72,9 @@ jobs:
           echo "$PUB_BIN" >> "$GITHUB_PATH"
           export PATH="$PUB_BIN:$PATH"
           npm run setup:flutter
+
+      - name: Pub publish-age gate E2E
+        run: npm run test:pub-safe-update
 
       - name: Check formatting
         run: npm run format:check

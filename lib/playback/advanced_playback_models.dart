@@ -7,8 +7,6 @@ class PlaybackAdjustment {
 
   final int audioMs;
   final int subtitleMs;
-
-  bool get isDefault => audioMs == 0 && subtitleMs == 0;
 }
 
 class PlaybackMarker {
@@ -21,10 +19,4 @@ class PlaybackMarker {
   final String id;
   final int positionMs;
   final String label;
-
-  PlaybackMarker copyWith({String? label, int? positionMs}) => PlaybackMarker(
-    id: id,
-    positionMs: positionMs ?? this.positionMs,
-    label: label ?? this.label,
-  );
 }

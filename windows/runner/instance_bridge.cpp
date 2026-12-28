@@ -38,6 +38,9 @@ constexpr DWORD kClientReadTimeoutMs = 5000;
 constexpr DWORD kPipeWaitMs = 1000;
 constexpr uint32_t kMaxMessageBytes = 1024 * 1024;
 std::atomic_bool g_pipe_started{false};
+std::atomic_bool g_pipe_stopping{false};
+HANDLE g_pipe_stop = nullptr;  // Manual-reset; wakes the pipe thread to quit.
+HANDLE g_pipe_done = nullptr;  // Manual-reset; set when the thread has quit.
 
 HANDLE g_singleton_mutex = nullptr;
 
@@ -190,6 +193,10 @@ void HandlePipeClient(HANDLE pipe) {
   }
   std::string buffer(length, '\0');
   const bool complete = ReadWithDeadline(pipe, buffer.data(), length, deadline);
+  // Wait for the client to close. Disconnecting earlier can fail its flush, and
+  // it would then send the same files again.
+  char end = 0;
+  if (complete) ReadWithDeadline(pipe, &end, 1, deadline);
   DisconnectNamedPipe(pipe);
   CloseHandle(pipe);
   if (!complete) return;
@@ -269,7 +276,7 @@ void RestoreAndForeground(HWND hwnd) {
 
 void PipeServerLoop() {
   const std::wstring& name = PipeName();
-  for (;;) {
+  while (!g_pipe_stopping) {
     // Restrict named-pipe DACL to the current user; the default would let
     // other local users connect and inject paths into this process.
     SECURITY_ATTRIBUTES sa{};
@@ -332,7 +339,8 @@ void PipeServerLoop() {
       continue;
     }
     // Overlapped handle (for read timeouts), so connect is overlapped too.
-    // Waiting here without a timeout is fine: no client is attached yet.
+    // Waiting here without a timeout is fine: no client is attached yet, and
+    // StopInstanceHandoff() wakes it.
     BOOL connected = FALSE;
     OVERLAPPED connect_ov{};
     connect_ov.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -342,17 +350,23 @@ void PipeServerLoop() {
       if (immediate || err == ERROR_PIPE_CONNECTED) {
         connected = TRUE;
       } else if (err == ERROR_IO_PENDING) {
+        const HANDLE waits[] = {connect_ov.hEvent, g_pipe_stop};
+        WaitForMultipleObjects(2, waits, FALSE, INFINITE);
+        if (g_pipe_stopping) CancelIoEx(pipe, &connect_ov);
         DWORD unused = 0;
         connected = GetOverlappedResult(pipe, &connect_ov, &unused, TRUE);
       }
       CloseHandle(connect_ov.hEvent);
     }
-    if (!connected) {
+    // While quitting, drop a client unread: its flush fails, so it retries and
+    // starts normally instead of handing its files to this process.
+    if (!connected || g_pipe_stopping) {
       CloseHandle(pipe);
       continue;
     }
     HandlePipeClient(pipe);
   }
+  SetEvent(g_pipe_done);
 }
 
 }  // namespace
@@ -412,8 +426,10 @@ bool ForwardToRunningInstance(const std::vector<std::string>& file_paths) {
             written == sizeof(length) &&
             WriteFile(pipe, payload.data(),
                       static_cast<DWORD>(payload.size()), &written, nullptr) &&
-            written == payload.size();
-  FlushFileBuffers(pipe);
+            written == payload.size() &&
+            // Returns once the server has read everything. Fails when a closing
+            // server drops the pipe with the message still in its buffer.
+            FlushFileBuffers(pipe);
   CloseHandle(pipe);
   return ok;
 }
@@ -428,7 +444,7 @@ bool AcquireSingletonMutex() {
     CloseHandle(handle);
     return false;
   }
-  g_singleton_mutex = handle;  // Hold for process lifetime.
+  g_singleton_mutex = handle;  // Held until StopInstanceHandoff().
   return true;
 }
 
@@ -436,7 +452,23 @@ void StartOpenFilePipe() {
   bool expected = false;
   if (!g_pipe_started.compare_exchange_strong(expected, true)) return;
   EnsureDispatchWindow();
+  g_pipe_stop = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+  g_pipe_done = CreateEventW(nullptr, TRUE, FALSE, nullptr);
   std::thread(PipeServerLoop).detach();
+}
+
+void StopInstanceHandoff() {
+  // Pipe first: once the mutex is free, a new instance opens the same pipe name
+  // and a third launch must not reach this process.
+  if (g_pipe_started && !g_pipe_stopping.exchange(true)) {
+    SetEvent(g_pipe_stop);
+    // Normally immediate. Bounded because a slow client can hold the thread.
+    WaitForSingleObject(g_pipe_done, 200);
+  }
+  if (g_singleton_mutex != nullptr) {
+    CloseHandle(g_singleton_mutex);
+    g_singleton_mutex = nullptr;
+  }
 }
 
 void StartOpenFileServer(flutter::BinaryMessenger* messenger) {

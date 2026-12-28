@@ -156,37 +156,6 @@ void main() {
       });
     });
 
-    group('isFlat', () {
-      test('all zeros is flat', () {
-        expect(EqualizerService.isFlat([0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), isTrue);
-      });
-
-      test('values within epsilon of zero are flat', () {
-        expect(
-          EqualizerService.isFlat([0.04, -0.04, 0.01, 0, 0, 0, 0, 0, 0, 0]),
-          isTrue,
-        );
-      });
-
-      test('any value above epsilon is not flat', () {
-        expect(
-          EqualizerService.isFlat([0, 0, 0, 0, 0.1, 0, 0, 0, 0, 0]),
-          isFalse,
-        );
-      });
-
-      test('negative values above epsilon are not flat', () {
-        expect(
-          EqualizerService.isFlat([0, 0, 0, -1, 0, 0, 0, 0, 0, 0]),
-          isFalse,
-        );
-      });
-
-      test('empty list is flat', () {
-        expect(EqualizerService.isFlat([]), isTrue);
-      });
-    });
-
     group('kEqPresets', () {
       test('all presets have 10 bands', () {
         for (final preset in kEqPresets) {
@@ -198,29 +167,15 @@ void main() {
         }
       });
 
-      test('all presets have non-empty id and label', () {
+      test('all presets have non-empty id', () {
         for (final preset in kEqPresets) {
           expect(preset.id, isNotEmpty);
-          expect(preset.label, isNotEmpty);
         }
       });
 
       test('preset ids are unique', () {
         final ids = kEqPresets.map((p) => p.id).toSet();
         expect(ids.length, kEqPresets.length);
-      });
-    });
-
-    group('EqState', () {
-      test('stores fields correctly', () {
-        const state = EqState(
-          enabled: true,
-          preset: 'rock',
-          gains: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-        );
-        expect(state.enabled, isTrue);
-        expect(state.preset, 'rock');
-        expect(state.gains.length, 10);
       });
     });
   });

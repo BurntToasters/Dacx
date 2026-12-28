@@ -5,13 +5,15 @@ Thanks for helping improve Dacx.
 ## Development setup
 
 1. Install Node.js 26.13.0 LTS (or `^24.22.1`) and npm 12.2.1+, Dart (for FVM), and platform build deps per [README.md](README.md).
-2. `npm ci && npm run setup:flutter` — installs or repairs the global `fvm` CLI, pins and verifies the exact Flutter SDK from `.fvmrc`, then runs one explicit `flutter pub get` and regenerates l10n (`gen-l10n`). Re-run this if you see `Invalid kernel binary format version` from FVM.
+2. `npm ci && npm run setup:flutter` — installs or repairs the global `fvm` CLI, pins and verifies the exact Flutter SDK from `.fvmrc`, then runs one explicit `flutter pub get --enforce-lockfile` and regenerates l10n (`gen-l10n`). Re-run this if you see `Invalid kernel binary format version` from FVM.
 3. Run locally: `npm run dev` (or `dev:win` / `dev:mac` / `dev:linux`)
 
 Run every project Flutter or Dart command through FVM: `fvm flutter ...` or
 `fvm dart ...`. Never call the system `flutter` or `dart` directly.
 
 VS Code / Cursor uses `"dart.flutterSdkPath": ".fvm/flutter_sdk"` (see `.vscode/settings.json`). That symlink is recreated when you bump `.fvmrc` and run `npm run setup:flutter` or `fvm use`; you do not edit the version number in settings by hand.
+
+To add or upgrade Dart packages, edit `pubspec.yaml` and run `npm run update:pub`. It skips versions published less than 72 hours ago; `fvm flutter pub add` and `fvm flutter pub upgrade` do not. After you change `.fvmrc`, run `npm run setup:flutter`. If it reports that `pubspec.lock` does not match, run `npm run u`, then run setup again. `.fvmrc` turns off the automatic `pub get` in `fvm use` (`runPubGetOnSdkChanges`), because it can change `pubspec.lock` without the age check.
 
 ## Quality gates (run before opening a PR)
 

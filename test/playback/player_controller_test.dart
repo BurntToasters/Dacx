@@ -118,12 +118,9 @@ void main() {
         ..resumePathInProgress = '/old.mp4'
         ..lastAppliedAfChain = 'chain';
 
-      final begin = player.beginSourceLoad(
-        PlayableSource.file('/new.mp3'),
-        'mp3',
-      );
+      player.beginSourceLoad(PlayableSource.file('/new.mp3'), 'mp3');
 
-      expect(begin.isAudioByExtension, isTrue);
+      expect(player.isAudioFile, isTrue);
       expect(player.currentSource?.value, '/new.mp3');
       expect(player.position, Duration.zero);
       expect(player.duration, Duration.zero);
@@ -169,7 +166,7 @@ void main() {
       );
 
       expect(result.audioOnlyChanged, isFalse);
-      expect(result.inferredAudioOnly, isFalse);
+      expect(player.isAudioFile, isFalse);
       expect(result.shouldRefreshMix, isTrue);
       expect(mixState.canMix, isTrue);
     });

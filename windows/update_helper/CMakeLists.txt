@@ -15,6 +15,7 @@ target_link_libraries(dacx-update-helper PRIVATE
   shell32.lib
   advapi32.lib
   ole32.lib
+  user32.lib
   uuid.lib
 )
 

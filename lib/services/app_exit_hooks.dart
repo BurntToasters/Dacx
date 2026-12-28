@@ -14,16 +14,20 @@ abstract final class AppExitHooks {
 
   static void remove(Future<void> Function() hook) => _hooks.remove(hook);
 
-  /// Runs every hook. A hook that throws or exceeds [timeout] is skipped so
-  /// it can never stop the app from quitting.
-  static Future<void> runAll({Duration timeout = defaultTimeout}) async {
-    for (final hook in List.of(_hooks)) {
-      try {
-        await hook().timeout(timeout);
-      } catch (e) {
-        if (kDebugMode) {
-          debugPrint('Dacx: exit hook failed: $e');
-        }
+  /// Runs every hook at once. A hook that throws or exceeds [timeout] is
+  /// skipped so it can never stop the app from quitting.
+  static Future<void> runAll({Duration timeout = defaultTimeout}) =>
+      Future.wait([for (final hook in List.of(_hooks)) _run(hook, timeout)]);
+
+  static Future<void> _run(
+    Future<void> Function() hook,
+    Duration timeout,
+  ) async {
+    try {
+      await hook().timeout(timeout);
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('Dacx: exit hook failed: $e');
       }
     }
   }

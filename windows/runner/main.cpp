@@ -123,14 +123,20 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
         file_paths.emplace_back("__DACX_ACTIVATE__");
       }
       bool forwarded = false;
-      for (int attempt = 0; attempt < 30 && !forwarded; ++attempt) {
+      bool took_over = false;
+      for (int attempt = 0; attempt < 30 && !took_over; ++attempt) {
         forwarded = dacx::ForwardToRunningInstance(file_paths);
-        if (!forwarded) {
-          ::Sleep(150);
+        if (forwarded) {
+          break;
         }
+        ::Sleep(150);
+        // The other instance may have been closing: start normally then.
+        took_over = dacx::AcquireSingletonMutex();
       }
-      ::CoUninitialize();
-      return forwarded ? EXIT_SUCCESS : EXIT_FAILURE;
+      if (!took_over) {
+        ::CoUninitialize();
+        return forwarded ? EXIT_SUCCESS : EXIT_FAILURE;
+      }
     }
     dacx::StartOpenFilePipe();
   }
@@ -154,6 +160,16 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     ::DispatchMessage(&msg);
   }
 
-  ::CoUninitialize();
-  return EXIT_SUCCESS;
+  // Dart calls window_manager's destroy() only after its exit hooks saved
+  // everything, and destroy() only posts WM_QUIT: the window still exists.
+  // Do not unwind from here. Destroying the engine while libmpv still runs lets
+  // libmpv call into a Dart VM that is gone, which aborts the process. Windows
+  // releases the audio device and GPU when the process ends. The pipe and mutex
+  // go first: pending I/O on a dead share can keep a terminated process around.
+  dacx::StopInstanceHandoff();
+  if (HWND hwnd = window.GetHandle()) {
+    ::ShowWindow(hwnd, SW_HIDE);
+  }
+  ::TerminateProcess(::GetCurrentProcess(), static_cast<UINT>(msg.wParam));
+  return static_cast<int>(msg.wParam);
 }

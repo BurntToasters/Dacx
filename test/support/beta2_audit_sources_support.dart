@@ -151,7 +151,6 @@ Future<SourceAuditRig> createSourceAuditRig({bool headlessMedia = true}) async {
   );
   addTearDown(playlist.dispose);
   addTearDown(playback.dispose);
-  addTearDown(state.dispose);
   addTearDown(player.dispose);
   addTearDown(advanced.dispose);
   addTearDown(seek.dispose);

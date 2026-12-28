@@ -26,12 +26,6 @@ const GPG_KEY_ID = process.env.GPG_KEY_ID;
 const GPG_PASSPHRASE = process.env.GPG_PASSPHRASE;
 const REPO_OWNER = process.env.GH_REPO_OWNER || "BurntToasters";
 const REPO_NAME = process.env.GH_REPO_NAME || "Dacx";
-const TAG_DOWNLOAD_BASE_URL = `https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/${encodeURIComponent(TAG)}`;
-const RELEASE_DOWNLOAD_BASE_URL = (
-  process.env.RELEASE_DOWNLOAD_BASE_URL || TAG_DOWNLOAD_BASE_URL
-).replace(/\/+$/, "");
-const RELEASE_NOTES = process.env.RELEASE_NOTES || "";
-const RELEASE_PUB_DATE = process.env.RELEASE_PUB_DATE || new Date().toISOString();
 const ALLOW_ASSET_REPLACE = !/^(0|false|no|off)$/i.test(
   String(process.env.ALLOW_ASSET_REPLACE || "false").trim(),
 );

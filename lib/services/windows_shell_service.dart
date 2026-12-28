@@ -37,16 +37,6 @@ abstract final class WindowsShellService {
   static Future<void> updateJumpList(List<String> paths) async {
     if (!Platform.isWindows) return;
     final cleaned = filterJumpListPaths(paths);
-    if (cleaned.isEmpty) {
-      try {
-        await _channel.invokeMethod<bool>(updateJumpListMethod, const []);
-      } catch (e) {
-        if (kDebugMode) {
-          debugPrint('Dacx: updateJumpList failed: $e');
-        }
-      }
-      return;
-    }
     try {
       await _channel.invokeMethod<bool>(updateJumpListMethod, cleaned);
     } catch (e) {

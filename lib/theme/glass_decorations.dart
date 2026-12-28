@@ -105,17 +105,14 @@ class GlassPanel extends StatelessWidget {
     super.key,
     required this.child,
     this.padding,
-    this.borderRadius = const BorderRadius.all(Radius.circular(28)),
     this.maxWidth,
-    this.margin,
     this.blurSigma = 10,
   });
 
   final Widget child;
   final EdgeInsetsGeometry? padding;
-  final BorderRadius borderRadius;
+  static const _borderRadius = BorderRadius.all(Radius.circular(28));
   final double? maxWidth;
-  final EdgeInsetsGeometry? margin;
   final double blurSigma;
 
   @override
@@ -126,17 +123,16 @@ class GlassPanel extends StatelessWidget {
       constraints: maxWidth != null
           ? BoxConstraints(maxWidth: maxWidth!)
           : null,
-      margin: margin,
       clipBehavior: Clip.antiAlias,
       padding: padding,
-      decoration: visuals.panelDecoration(borderRadius: borderRadius),
+      decoration: visuals.panelDecoration(borderRadius: _borderRadius),
       child: child,
     );
 
     if (!visuals.isGlass || blurSigma <= 0) return panel;
 
     return ClipRRect(
-      borderRadius: borderRadius,
+      borderRadius: _borderRadius,
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
         child: panel,
@@ -225,12 +221,10 @@ class GlassDrawerBody extends StatelessWidget {
     super.key,
     required this.child,
     this.borderOnLeft = true,
-    this.blurSigma = 12,
   });
 
   final Widget child;
   final bool borderOnLeft;
-  final double blurSigma;
 
   @override
   Widget build(BuildContext context) {
@@ -258,11 +252,11 @@ class GlassDrawerBody extends StatelessWidget {
       child: child,
     );
 
-    if (!visuals.isGlass || blurSigma <= 0) return body;
+    if (!visuals.isGlass) return body;
 
     return ClipRect(
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
+        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
         child: body,
       ),
     );

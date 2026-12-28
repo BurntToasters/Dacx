@@ -4,8 +4,7 @@
  * Flutter Linux bundle's lib/ directory so AppImage / tar / Flatpak can
  * start without a host libmpv.so.2.
  *
- * Retired DEB/RPM builders are dormant; every supported Linux artifact uses
- * the verified portable bundle.
+ * Every supported Linux artifact uses the verified portable bundle.
  */
 import fs from "node:fs";
 import crypto from "node:crypto";

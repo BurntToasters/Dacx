@@ -79,7 +79,6 @@ class PlayerScreen extends StatefulWidget {
   final String? initialFile;
   final List<String> initialQueueFiles;
   final IPlayerService? playerService;
-  final VideoController? videoController;
   final bool headlessMediaSurface;
   final PlayableSource? initialLoadedSource;
   final List<PlayableSource>? initialPlaylistSources;
@@ -101,7 +100,6 @@ class PlayerScreen extends StatefulWidget {
     this.initialFile,
     this.initialQueueFiles = const [],
     @visibleForTesting this.playerService,
-    @visibleForTesting this.videoController,
     @visibleForTesting this.headlessMediaSurface = false,
     @visibleForTesting this.initialLoadedSource,
     @visibleForTesting this.initialPlaylistSources,
@@ -417,8 +415,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
   }
 
   bool get _headlessMedia =>
-      widget.headlessMediaSurface ||
-      (widget.playerService != null && widget.videoController == null);
+      widget.headlessMediaSurface || widget.playerService != null;
 
   @override
   void initState() {
@@ -459,8 +456,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
         'reason': hwReason,
       },
     );
-    _videoController = widget.videoController;
-    if (_videoController == null && !_headlessMedia) {
+    if (!_headlessMedia) {
       final native = _playerService;
       if (native is PlayerService) {
         _videoController = VideoController(
@@ -598,6 +594,8 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
   Future<void> _saveStateBeforeExit() async {
     if (_isDisposed) return;
     _sourceLoad.persistResumePosition();
+    // The window is already hidden, so audio must not outlast it.
+    if (_player.isPlaying) unawaited(_playerService.pause());
     await _settings.flushResumePositions();
   }
 
@@ -624,7 +622,6 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
     _sleepTimer.dispose();
     _advancedPlayback.dispose();
     _playback.dispose();
-    _player.dispose();
     _sourceLoad.releaseActiveBookmark();
     _sourceLoad.dispose();
     _media.dispose();

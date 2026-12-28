@@ -140,6 +140,9 @@ class MediaSessionCoordinator {
       _pushPausedTaskbarProgress(player.position);
     }
     if (settings.mediaSessionEnabled) {
+      // The limit is for position ticks. A pause that falls within it would
+      // leave the system controls at "Playing", because no tick follows.
+      playback.mediaSessionThrottle.reset();
       _maybeUpdatePosition(player.position);
     }
   }

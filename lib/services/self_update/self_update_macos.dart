@@ -3,10 +3,7 @@ part of '../self_update_service.dart';
 /// macOS self-update pipeline: checksum preflight and the unsandboxed XPC
 /// helper handoff.
 extension _SelfUpdateMacos on SelfUpdateService {
-  Future<SelfUpdateResult> _applyMacos(
-    UpdateInfo info, {
-    void Function(SelfUpdateProgress)? onProgress,
-  }) async {
+  Future<SelfUpdateResult> _applyMacos(UpdateInfo info) async {
     final teamId = _expectedTeamIdOverride ?? SelfUpdateService.expectedTeamId;
     if (teamId.isEmpty) {
       return const SelfUpdateResult(

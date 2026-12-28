@@ -372,6 +372,7 @@ void main() {
         tester.element(find.byType(SettingsScreen)),
       );
 
+      await _scrollTo(tester, l10n.settingsOpenSourceLicenses);
       await tester.tap(find.text(l10n.settingsOpenSourceLicenses));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));

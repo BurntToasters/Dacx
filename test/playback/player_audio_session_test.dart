@@ -10,9 +10,6 @@ class _FakePlayerService implements IPlayerService {
   bool afOk = true;
 
   @override
-  bool get isDisposed => false;
-
-  @override
   Future<bool> setAudioFilter(String? chain) async {
     lastAf = chain;
     return afOk;

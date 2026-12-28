@@ -5,17 +5,12 @@ import '../models/playable_source.dart';
 import 'dialog_sizing.dart';
 
 class OpenUrlDialog extends StatefulWidget {
-  const OpenUrlDialog({super.key, this.initialValue = ''});
+  const OpenUrlDialog({super.key});
 
-  final String initialValue;
-
-  static Future<String?> show(
-    BuildContext context, {
-    String initialValue = '',
-  }) {
+  static Future<String?> show(BuildContext context) {
     return showDialog<String>(
       context: context,
-      builder: (_) => OpenUrlDialog(initialValue: initialValue),
+      builder: (_) => const OpenUrlDialog(),
     );
   }
 
@@ -24,9 +19,7 @@ class OpenUrlDialog extends StatefulWidget {
 }
 
 class _OpenUrlDialogState extends State<OpenUrlDialog> {
-  late final TextEditingController _controller = TextEditingController(
-    text: widget.initialValue,
-  );
+  final TextEditingController _controller = TextEditingController();
   String? _errorText;
 
   @override

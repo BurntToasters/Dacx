@@ -4,12 +4,12 @@ mixin _RecentFilesSettings on _SettingsHost {
   List<String>? _recentFilesCache;
   Future<void> _recentFilesWrites = Future<void>.value();
   int _recentFilesWritesQueued = 0;
-  Object? _recentFilesPersistenceError;
   int _bookmarkRetentionSeq = 0;
   final Map<int, Set<String>> _retainedBookmarks = <int, Set<String>>{};
   bool _bookmarkRetentionDisposed = false;
 
-  Object? get recentFilesPersistenceError => _recentFilesPersistenceError;
+  /// One set per running existence check: the paths added since it started.
+  final List<Set<String>> _addedDuringChecks = [];
 
   bool get _recentFilesWritesPending => _recentFilesWritesQueued > 0;
 
@@ -40,6 +40,9 @@ mixin _RecentFilesSettings on _SettingsHost {
   void addRecentFile(String path) {
     final normalizedPath = path.trim();
     if (!_isSafeFilePath(normalizedPath)) return;
+    for (final added in _addedDuringChecks) {
+      added.add(normalizedPath);
+    }
     final mergingStore = MergingPreferencesStore.active;
     if (mergingStore != null) {
       _addRecentFileToMergingStore(mergingStore, normalizedPath);
@@ -103,7 +106,6 @@ mixin _RecentFilesSettings on _SettingsHost {
         _recentFilesCache = List<String>.unmodifiable(latest);
         _pruneBookmarksToList(latest);
       });
-      _recentFilesPersistenceError = null;
       if (!_bookmarkRetentionDisposed && !listEquals(latest, optimistic)) {
         notifyListeners();
       }
@@ -127,7 +129,6 @@ mixin _RecentFilesSettings on _SettingsHost {
         _recentFilesCache = const <String>[];
         prunedLate = _pruneBookmarksToList(const <String>[]);
       });
-      _recentFilesPersistenceError = null;
       if (!_bookmarkRetentionDisposed && (hadLatest || prunedLate)) {
         notifyListeners();
       }
@@ -166,7 +167,6 @@ mixin _RecentFilesSettings on _SettingsHost {
         // queue keeps a caller's next read from racing that prune.
         await _reloadPreferencesFromStore();
       }
-      _recentFilesPersistenceError = null;
       if (!_bookmarkRetentionDisposed && !listEquals(latest, optimistic)) {
         notifyListeners();
       }
@@ -193,7 +193,6 @@ mixin _RecentFilesSettings on _SettingsHost {
       _recentFilesCache = reloaded ? null : const <String>[];
       final prunedLate = _pruneBookmarksToList(latest);
       if (prunedLate) await _reloadPreferencesFromStore();
-      _recentFilesPersistenceError = null;
       if (!_bookmarkRetentionDisposed &&
           (result.previous != null || prunedLate)) {
         notifyListeners();
@@ -254,15 +253,27 @@ mixin _RecentFilesSettings on _SettingsHost {
   }
 
   void _recordRecentFilesPersistenceError(Object error) {
-    _recentFilesPersistenceError = error;
     if (kDebugMode) {
       debugPrint('Dacx: recent files persistence failed: $error');
     }
   }
 
+  String? _bookmarkMapRaw;
+  Map<String, String> _bookmarkMapCache = const <String, String>{};
+
+  /// A fresh, mutable copy. The decoded map is reused while the stored string
+  /// is unchanged; this runs on every queue change.
   Map<String, String> _readBookmarkMap() {
     final raw = _prefs.stringOrNull(_kFileBookmarks);
     if (raw == null || raw.isEmpty) return <String, String>{};
+    if (!identical(raw, _bookmarkMapRaw)) {
+      _bookmarkMapCache = _decodeBookmarkMap(raw);
+      _bookmarkMapRaw = raw;
+    }
+    return Map<String, String>.of(_bookmarkMapCache);
+  }
+
+  Map<String, String> _decodeBookmarkMap(String raw) {
     try {
       final decoded = jsonDecode(raw);
       if (decoded is Map) {
@@ -303,6 +314,20 @@ mixin _RecentFilesSettings on _SettingsHost {
     if (map[normalized] == bookmark) return;
     map[normalized] = bookmark;
     _writeBookmarkMap(map);
+  }
+
+  /// Stores several bookmarks with one write.
+  void setFileBookmarks(Map<String, String> bookmarks) {
+    final map = _readBookmarkMap();
+    var changed = false;
+    bookmarks.forEach((path, bookmark) {
+      final normalized = path.trim();
+      if (!_isSafeFilePath(normalized) || bookmark.isEmpty) return;
+      if (map[normalized] == bookmark) return;
+      map[normalized] = bookmark;
+      changed = true;
+    });
+    if (changed) _writeBookmarkMap(map);
   }
 
   void removeFileBookmark(String path) {
@@ -365,14 +390,13 @@ mixin _RecentFilesSettings on _SettingsHost {
     final map = _readBookmarkMap();
     if (map.isEmpty) return false;
     final pinned = screenshotDir;
-    final retained = <String>{
-      ...keep,
-      ?pinned,
-      for (final paths in _retainedBookmarks.values) ...paths,
-    };
+    final retained = _normalizeRetainedPaths([...keep, ?pinned]);
+    for (final paths in _retainedBookmarks.values) {
+      retained.addAll(paths);
+    }
     final before = map.length;
     map.removeWhere(
-      (k, _) => !BookmarkRetentionPolicy.shouldKeepKey(k, retained),
+      (k, _) => !BookmarkRetentionPolicy.coversAnyNormalized(k, retained),
     );
     if (map.length == before) return false;
     _writeBookmarkMap(map);
@@ -382,26 +406,40 @@ mixin _RecentFilesSettings on _SettingsHost {
   /// Drops Recents entries whose target is gone. Existence checks run off the
   /// UI isolate so a slow or stale mount never freezes the app.
   ///
-  /// The whole check-and-write runs in the tracked recents lane so reset
-  /// cannot clear prefs while a prune is still writing its pre-reset list.
-  Future<bool> pruneRecentFiles({bool notifyListeners = true}) {
+  /// The checks run before the tracked recents lane: a dead share can take many
+  /// seconds to answer, and exit, reset and other windows wait for the lane.
+  /// Only the write runs in it, so reset cannot clear prefs in the middle.
+  Future<bool> pruneRecentFiles({bool notifyListeners = true}) async {
+    final added = <String>{};
+    _addedDuringChecks.add(added);
+    final Set<String> missing;
+    try {
+      missing = await _missingRecentFiles(recentFiles);
+    } catch (error) {
+      _recordRecentFilesPersistenceError(error);
+      return false;
+    } finally {
+      _addedDuringChecks.remove(added);
+    }
+    missing.removeAll(added);
+    if (missing.isEmpty || _bookmarkRetentionDisposed) return false;
     return _enqueueRecentFilesOperation(
-      () => _pruneRecentFiles(notifyListeners: notifyListeners),
+      () => _removeRecentFiles(missing, notifyListeners: notifyListeners),
       false,
     );
   }
 
-  Future<bool> _pruneRecentFiles({required bool notifyListeners}) async {
+  /// Applies to the latest on-disk list, which may have changed meanwhile.
+  Future<bool> _removeRecentFiles(
+    Set<String> missing, {
+    required bool notifyListeners,
+  }) async {
     if (_useMacRecentFilesLock) {
-      return _pruneRecentFilesWithMacLock(notifyListeners: notifyListeners);
+      return _removeRecentFilesWithMacLock(
+        missing,
+        notifyListeners: notifyListeners,
+      );
     }
-    final raw = _prefs.stringOrNull(_kRecentFiles);
-    if (raw == null) return false;
-    final entries = _decodeStoredRecentFiles(raw);
-    final missing = await _missingRecentFiles(entries);
-
-    // Recents may have changed while the checks ran; apply the result to the
-    // latest on-disk list so concurrent adds and removes are not lost.
     final mergingStore = MergingPreferencesStore.active;
     if (mergingStore != null) {
       final result = await mergingStore.updateValue(_prefixedRecentFilesKey, (
@@ -426,7 +464,6 @@ mixin _RecentFilesSettings on _SettingsHost {
       final latest = reloaded ? _readStoredRecentFiles() : saved;
       _recentFilesCache = reloaded ? null : List<String>.unmodifiable(saved);
       if (_pruneBookmarksToList(latest)) await _reloadPreferencesFromStore();
-      _recentFilesPersistenceError = null;
       final changed = result.previous != result.value;
       if (changed && notifyListeners && !_bookmarkRetentionDisposed) {
         this.notifyListeners();
@@ -482,17 +519,16 @@ mixin _RecentFilesSettings on _SettingsHost {
     return missing;
   }
 
-  Future<bool> _pruneRecentFilesWithMacLock({
+  Future<bool> _removeRecentFilesWithMacLock(
+    Set<String> missing, {
     required bool notifyListeners,
   }) async {
     var changed = false;
     try {
       await StorageFileLock.withLock(_macRecentFilesLockTarget, () async {
         await _prefs.reload();
-        final entries = _readStoredRecentFiles();
-        final missing = await _missingRecentFiles(entries);
         final currentRaw = _prefs.stringOrNull(_kRecentFiles);
-        final pruned = entries
+        final pruned = _readStoredRecentFiles()
             .where((path) => !missing.contains(path))
             .toList(growable: false);
         final nextRaw = pruned.isEmpty ? null : jsonEncode(pruned);
@@ -515,7 +551,6 @@ mixin _RecentFilesSettings on _SettingsHost {
       _recordRecentFilesPersistenceError(error);
       return false;
     }
-    _recentFilesPersistenceError = null;
     if (changed && notifyListeners && !_bookmarkRetentionDisposed) {
       this.notifyListeners();
     }
@@ -583,7 +618,11 @@ mixin _RecentFilesSettings on _SettingsHost {
     if (resolved == null) return false;
     try {
       final refreshed = resolved.refreshed;
-      if (resolved.stale && refreshed != null && refreshed.isNotEmpty) {
+      if (resolved.stale &&
+          refreshed != null &&
+          refreshed.isNotEmpty &&
+          fileBookmark(key) == bookmark) {
+        // Still stored: a reset during the check must stay a reset.
         setFileBookmark(key, refreshed);
       }
       final relative = BookmarkRetentionPolicy.normalize(path)

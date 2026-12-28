@@ -32,7 +32,6 @@ class PlayerMoreMenuActions {
     required this.onKeybinds,
     required this.onQueue,
     required this.onEnqueue,
-    required this.onSetShuffle,
     required this.onCompact,
   });
 
@@ -49,7 +48,6 @@ class PlayerMoreMenuActions {
   final VoidCallback onKeybinds;
   final VoidCallback onQueue;
   final VoidCallback onEnqueue;
-  final ValueChanged<bool> onSetShuffle;
   final VoidCallback onCompact;
 }
 

@@ -8,8 +8,6 @@ private let dacxLog = OSLog(subsystem: "run.rosie.dacx", category: "open-file")
 // Per-window engine bookkeeping so each Flutter view participates in OS
 // integrations (open-file, media session) like the primary window.
 private final class EngineRegistration {
-  weak var window: MainFlutterWindow?
-  let messenger: FlutterBinaryMessenger
   let openFileMethodChannel: FlutterMethodChannel
   let openFileEventChannel: FlutterEventChannel
   let openFileStreamHandler: OpenFileStreamHandler
@@ -18,17 +16,13 @@ private final class EngineRegistration {
   let updateBridge: UpdateBridge
   let bookmarkBridge: BookmarkBridge
 
-  init(window: MainFlutterWindow,
-       messenger: FlutterBinaryMessenger,
-       openFileMethodChannel: FlutterMethodChannel,
+  init(openFileMethodChannel: FlutterMethodChannel,
        openFileEventChannel: FlutterEventChannel,
        openFileStreamHandler: OpenFileStreamHandler,
        windowMethodChannel: FlutterMethodChannel,
        mediaSessionChannel: FlutterMethodChannel,
        updateBridge: UpdateBridge,
        bookmarkBridge: BookmarkBridge) {
-    self.window = window
-    self.messenger = messenger
     self.openFileMethodChannel = openFileMethodChannel
     self.openFileEventChannel = openFileEventChannel
     self.openFileStreamHandler = openFileStreamHandler
@@ -73,7 +67,6 @@ class AppDelegate: FlutterAppDelegate {
 
   private var registrations: [ObjectIdentifier: EngineRegistration] = [:]
   private var pendingOpenFiles: [[String: String]] = []
-  private var auxiliaryWindows: [MainFlutterWindow] = []
   // MPNowPlayingInfoCenter / MPRemoteCommandCenter are process singletons;
   // one bridge attached to every engine's messenger.
   private let mediaSessionBridge = MediaSessionBridge()
@@ -84,8 +77,7 @@ class AppDelegate: FlutterAppDelegate {
     configureOpenFileChannelsIfNeeded()
   }
 
-  /// Called by `MainFlutterWindow.configureFlutterContent()` for both the
-  /// primary window and any auxiliary window from `openNewWindow`.
+  /// Called by `MainFlutterWindow.configureFlutterContent()`.
   func registerFlutterChannels(messenger: FlutterBinaryMessenger, for window: MainFlutterWindow) {
     setupChannels(messenger: messenger, for: window)
   }
@@ -148,11 +140,6 @@ class AppDelegate: FlutterAppDelegate {
         return
       }
       switch call.method {
-      case "openNewWindow":
-        result(self.openNewWindow())
-      case "clearLayeredStyle":
-        // Windows-only helper; no-op on macOS so Dart can call unconditionally.
-        result(true)
       case "setIdleInhibit":
         let inhibit = (call.arguments as? Bool) ?? false
         self.setIdleInhibit(inhibit, for: windowId)
@@ -167,8 +154,6 @@ class AppDelegate: FlutterAppDelegate {
     let bookmarkBridge = BookmarkBridge(messenger: messenger)
 
     let registration = EngineRegistration(
-      window: window,
-      messenger: messenger,
       openFileMethodChannel: openFileMethodChannel,
       openFileEventChannel: openFileEventChannel,
       openFileStreamHandler: streamHandler,
@@ -242,49 +227,6 @@ class AppDelegate: FlutterAppDelegate {
     return nil
   }
 
-  private func openNewWindow() -> Bool {
-    let referenceWindow = NSApp.keyWindow ?? mainFlutterWindow
-    let baseContentRect: NSRect
-    if let refWin = referenceWindow {
-      // Use content rect (not frame) so the new window doesn't grow by the
-      // title bar height each spawn.
-      baseContentRect = refWin.contentRect(forFrameRect: refWin.frame)
-    } else if let screenFrame = NSScreen.main?.visibleFrame {
-      let size = NSSize(width: 960, height: 600)
-      baseContentRect = NSRect(
-        x: screenFrame.midX - size.width / 2,
-        y: screenFrame.midY - size.height / 2,
-        width: size.width,
-        height: size.height
-      )
-    } else {
-      baseContentRect = NSRect(x: 0, y: 0, width: 960, height: 600)
-    }
-
-    let window = MainFlutterWindow(
-      contentRect: baseContentRect,
-      styleMask: [
-        .titled,
-        .closable,
-        .miniaturizable,
-        .resizable,
-        .fullSizeContentView,
-      ],
-      backing: .buffered,
-      defer: false
-    )
-    window.title = "Dacx"
-    window.isReleasedWhenClosed = false
-    window.configureFlutterContent()
-    auxiliaryWindows.append(window)
-    if let refWin = referenceWindow {
-      _ = window.cascadeTopLeft(from: NSPoint(x: refWin.frame.minX, y: refWin.frame.maxY))
-    }
-    window.makeKeyAndOrderFront(nil)
-    NSApp.activate()
-    return true
-  }
-
   @objc private func flutterWindowWillClose(_ notification: Notification) {
     guard let closedWindow = notification.object as? MainFlutterWindow else {
       return
@@ -303,7 +245,6 @@ class AppDelegate: FlutterAppDelegate {
     }
     idleInhibitWindows.remove(windowId)
     releaseIdleAssertionIfUnused()
-    auxiliaryWindows.removeAll { $0 === closedWindow }
   }
 
   override func application(_ application: NSApplication, open urls: [URL]) {

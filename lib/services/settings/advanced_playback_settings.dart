@@ -183,21 +183,16 @@ mixin _AdvancedPlaybackSettings on _SettingsHost {
     notifyListeners();
   }
 
-  void updatePlaybackMarker(
-    String source,
-    String id, {
-    String? label,
-    int? positionMs,
-  }) {
+  void updatePlaybackMarker(String source, String id, {required String label}) {
     final markers = playbackMarkersFor(source);
     final current = markers.where((marker) => marker.id == id).firstOrNull;
     if (current == null) return;
-    final next = current.copyWith(label: label, positionMs: positionMs);
-    if (next.label == current.label && next.positionMs == current.positionMs) {
-      return;
-    }
+    if (label == current.label) return;
     removePlaybackMarker(source, id, notify: false);
-    addPlaybackMarker(source, next);
+    addPlaybackMarker(
+      source,
+      PlaybackMarker(id: id, positionMs: current.positionMs, label: label),
+    );
   }
 
   void removePlaybackMarker(String source, String id, {bool notify = true}) {
@@ -286,7 +281,6 @@ mixin _AdvancedPlaybackSettings on _SettingsHost {
     }
   }
 
-  @override
   List<PlaybackMarker> playbackMarkersFor(String source) {
     final normalized = source.trim();
     if (!_isSafeFilePath(normalized)) return const [];

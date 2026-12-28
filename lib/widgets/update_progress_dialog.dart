@@ -14,9 +14,8 @@ import 'app_snackbar.dart';
 import 'update_available_dialog.dart';
 
 /// Package-aware Linux update copy (and generic fallback).
-String linuxUpdateGuidance(AppLocalizations l10n, {LinuxInstallKind? kind}) {
-  final detected = kind ?? LinuxInstallDetector.detect();
-  return switch (detected) {
+String linuxUpdateGuidance(AppLocalizations l10n) {
+  return switch (LinuxInstallDetector.detect()) {
     LinuxInstallKind.flatpak => l10n.linuxUpdateGuidanceFlatpak,
     LinuxInstallKind.appImage => l10n.linuxUpdateGuidanceAppImage,
     LinuxInstallKind.debOrRpm => l10n.linuxUpdateGuidanceDebRpm,

@@ -30,10 +30,10 @@ abstract final class NativeRuntimeProbe {
   /// is not necessarily the resolved file path. `/proc/self/maps` records the
   /// actual mapped file and lets packaged release proof compare it with the
   /// library inside the candidate bundle.
-  static String? loadedLinuxLibmpvPath({File? mapsFile}) {
+  static String? loadedLinuxLibmpvPath() {
     if (!Platform.isLinux) return null;
     try {
-      final lines = (mapsFile ?? File('/proc/self/maps')).readAsLinesSync();
+      final lines = File('/proc/self/maps').readAsLinesSync();
       for (final line in lines) {
         final match = RegExp(r'^\S+\s+\S+\s+\S+\s+\S+\s+\S+\s+(.+)$')
             .firstMatch(line);
@@ -118,28 +118,10 @@ abstract final class NativeRuntimeProbe {
   /// falling back to a system copy. Linux opens its exact bundled copy when
   /// present, and retains environment/SONAME discovery for historical DEB/RPM
   /// installations.
-  static String? resolvePackagedLibmpvPath({
-    String? operatingSystem,
-    String? executablePath,
-    String? envLibraryPath,
-    bool Function(String path)? fileExists,
-    bool Function(String name)? tryOpen,
-  }) {
-    final os = operatingSystem ?? Platform.operatingSystem;
-    if (os == 'linux') {
-      return resolveLibmpvPath(
-        isLinux: true,
-        executablePath: executablePath,
-        envLibraryPath: envLibraryPath,
-        fileExists: fileExists,
-        tryOpen: tryOpen,
-      );
-    }
-    if (os == 'windows' || os == 'macos') {
-      return expectedBundledLibmpvPath(
-        operatingSystem: os,
-        executablePath: executablePath,
-      );
+  static String? resolvePackagedLibmpvPath() {
+    if (Platform.isLinux) return resolveLibmpvPath();
+    if (Platform.isWindows || Platform.isMacOS) {
+      return expectedBundledLibmpvPath();
     }
     return null;
   }
@@ -151,15 +133,11 @@ abstract final class NativeRuntimeProbe {
   /// falling back to a potentially different host decoder. Older distro
   /// installs without a bundled file retain environment and SONAME discovery.
   static String? resolveLibmpvPath({
-    bool? isLinux,
     String? executablePath,
     String? envLibraryPath,
     bool Function(String path)? fileExists,
     bool Function(String name)? tryOpen,
   }) {
-    final linux = isLinux ?? Platform.isLinux;
-    if (!linux) return null;
-
     final open = tryOpen ?? _defaultTryOpen;
     final exists = fileExists ?? (path) => File(path).existsSync();
     final executable = p.absolute(
@@ -177,27 +155,6 @@ abstract final class NativeRuntimeProbe {
       if (open(name)) return name;
     }
     return null;
-  }
-
-  /// Whether libmpv can be opened. On portable Windows/macOS, initialization
-  /// is attempted later against the absolute app-local provider path.
-  static bool libmpvAvailable({
-    bool? isLinux,
-    String? executablePath,
-    String? envLibraryPath,
-    bool Function(String path)? fileExists,
-    bool Function(String name)? tryOpen,
-  }) {
-    final linux = isLinux ?? Platform.isLinux;
-    if (!linux) return true;
-    return resolveLibmpvPath(
-          isLinux: true,
-          executablePath: executablePath,
-          envLibraryPath: envLibraryPath,
-          fileExists: fileExists,
-          tryOpen: tryOpen,
-        ) !=
-        null;
   }
 
   static bool _defaultTryOpen(String name) {

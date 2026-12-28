@@ -44,7 +44,6 @@ ReleaseNotesSummary formatReleaseNotes(
   String? body, {
   required String version,
   int maxEntries = kReleaseNotesMaxEntries,
-  int maxEntryLength = kReleaseNotesMaxEntryLength,
 }) {
   try {
     if (body == null || body.trim().isEmpty) return const ReleaseNotesSummary();
@@ -63,7 +62,7 @@ ReleaseNotesSummary formatReleaseNotes(
         }
       }
     }
-    return _summarize(selected, maxEntries, maxEntryLength);
+    return _summarize(selected, maxEntries);
   } catch (_) {
     return const ReleaseNotesSummary();
   }
@@ -115,11 +114,7 @@ List<_Section> _collectSections(List<String> lines) {
   return sections;
 }
 
-ReleaseNotesSummary _summarize(
-  _Section section,
-  int maxEntries,
-  int maxEntryLength,
-) {
+ReleaseNotesSummary _summarize(_Section section, int maxEntries) {
   final raws = <StringBuffer>[];
   StringBuffer? open;
   for (final line in section.lines) {
@@ -148,7 +143,10 @@ ReleaseNotesSummary _summarize(
       hidden++;
       continue;
     }
-    final cleaned = _truncate(_stripMarkup(rawText), maxEntryLength);
+    final cleaned = _truncate(
+      _stripMarkup(rawText),
+      kReleaseNotesMaxEntryLength,
+    );
     if (cleaned.isEmpty) continue;
     entries.add(cleaned);
   }

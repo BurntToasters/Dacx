@@ -133,6 +133,7 @@ void main() {
     for (final name in [
       'com.alexmercerind/flutter_acrylic',
       'macos_window_utils/window_manipulator',
+      'run.rosie.dacx/window/methods',
     ]) {
       messenger.setMockMethodCallHandler(
         MethodChannel(name),

@@ -225,14 +225,15 @@ void main() {
         chapters: [_chapter(0, 'A', 15), _chapter(1, 'B', 30)],
       ),
     );
-    final bar = tester.getRect(find.byType(SeekSliderWithHover));
+    // The slider's track starts and ends 24 px inside the bar.
+    final track = tester.getRect(find.byType(SeekSliderWithHover)).deflate(24);
     expect(
       tester.getCenter(find.byKey(_tick(0))).dx,
-      closeTo(bar.left + bar.width * 0.25, 1.0),
+      closeTo(track.left + track.width * 0.25, 1.0),
     );
     expect(
       tester.getCenter(find.byKey(_tick(1))).dx,
-      closeTo(bar.left + bar.width * 0.5, 1.0),
+      closeTo(track.left + track.width * 0.5, 1.0),
     );
     expect(find.byKey(_tick(2)), findsNothing);
     report.pass('M17.1');
@@ -348,12 +349,13 @@ void main() {
     final l10n = AppLocalizations.of(
       tester.element(find.byType(SeekSliderWithHover)),
     );
-    final bar = tester.getRect(find.byType(SeekSliderWithHover));
+    // The slider's track starts and ends 24 px inside the bar.
+    final track = tester.getRect(find.byType(SeekSliderWithHover)).deflate(24);
 
     final marker = tester.getRect(
       find.bySemanticsLabel(l10n.seekMarkerSemantics('Intro')),
     );
-    expect(marker.center.dx, closeTo(bar.left + bar.width * 0.5, 1.0));
+    expect(marker.center.dx, closeTo(track.left + track.width * 0.5, 1.0));
     expect(marker.height, 12);
 
     final range = tester.getRect(
@@ -364,8 +366,8 @@ void main() {
         ),
       ),
     );
-    expect(range.left, closeTo(bar.left + bar.width * 0.25, 1.0));
-    expect(range.right, closeTo(bar.left + bar.width * 0.75, 1.0));
+    expect(range.left, closeTo(track.left + track.width * 0.25, 1.0));
+    expect(range.right, closeTo(track.left + track.width * 0.75, 1.0));
     expect(range.height, 4);
     handle.dispose();
     report.pass('M17.5');

@@ -56,14 +56,6 @@ function capture(cmd, args, { allowFailure = false } = {}) {
   return { status: result.status ?? 1, stdout, stderr, combined };
 }
 
-function captureText(cmd, args, opts) {
-  const { combined, status } = capture(cmd, args, opts);
-  if (status !== 0 && !opts?.allowFailure) {
-    throw new Error(combined || `${cmd} ${args.join(' ')} exited with ${status}`);
-  }
-  return combined;
-}
-
 function dartKernelMismatch(text) {
   return /Invalid kernel binary format version/i.test(text);
 }
@@ -303,7 +295,13 @@ function main() {
   ensurePinnedSdkHealthy(pinned);
 
   console.log('▶ Resolving Dart/Flutter package graph and regenerating l10n');
-  run('fvm', ['flutter', 'pub', 'get']);
+  try {
+    run('fvm', ['flutter', 'pub', 'get', '--enforce-lockfile']);
+  } catch (e) {
+    throw new Error(
+      `${e.message}\n  If pubspec.yaml or .fvmrc changed, run \`npm run u\` to update pubspec.lock, then retry.`,
+    );
+  }
   run('fvm', ['flutter', 'gen-l10n']);
 
   ensurePubBinOnPath();

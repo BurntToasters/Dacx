@@ -48,10 +48,6 @@ function sha256(value) {
   return crypto.createHash("sha256").update(value).digest("hex");
 }
 
-function fileSha256(filePath) {
-  return sha256(fs.readFileSync(filePath));
-}
-
 function pkgConfigPath(value) {
   return value.replace(/\\/gu, "\\\\").replace(/ /gu, "\\ ");
 }
@@ -165,7 +161,7 @@ function walkStage(root) {
   return { files, directories, symlinks };
 }
 
-function stageReceiptIsInternallyValid(tree, root, pkgConfigPrefix, allowedPkgConfigVersions) {
+function stageReceiptIsInternallyValid(tree, pkgConfigPrefix, allowedPkgConfigVersions) {
   try {
     const receiptBytes = tree.files.get(`${PROVENANCE}/source-receipt.json`);
     const reportBytes = tree.files.get(`${PROVENANCE}/source-report.json`);
@@ -234,7 +230,6 @@ function isRecognizedOwnedStage(root, pkgConfigPrefix = root) {
     : [];
   const receipt = stageReceiptIsInternallyValid(
     tree,
-    root,
     pkgConfigPrefix,
     markerBytesValue ? allowedPkgConfigVersions : undefined,
   );

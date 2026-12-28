@@ -56,28 +56,6 @@ std::string GetString(const EncodableMap& m, const char* key) {
   return std::string();
 }
 
-// RFC 3986 percent-encoding for the path portion of a file:// URI. Leaves
-// unreserved characters and '/' untouched; encodes spaces, '#', '?', etc.
-std::string PercentEncodePath(const std::string& path) {
-  static const char* hex = "0123456789ABCDEF";
-  std::string out;
-  out.reserve(path.size());
-  for (unsigned char c : path) {
-    const bool unreserved =
-        (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
-        (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' ||
-        c == '~' || c == '/' || c == ':' || c == '\\';
-    if (unreserved) {
-      out.push_back(static_cast<char>(c));
-    } else {
-      out.push_back('%');
-      out.push_back(hex[c >> 4]);
-      out.push_back(hex[c & 0x0F]);
-    }
-  }
-  return out;
-}
-
 class MediaSession {
  public:
   static MediaSession& Get() {
@@ -287,22 +265,7 @@ class MediaSession {
       if (auto p = std::get_if<std::string>(&artIt->second)) artUri = *p;
       if (!artUri.empty()) {
         try {
-          winrt::Windows::Foundation::Uri uri{nullptr};
-          if (artUri.rfind("http://", 0) == 0 ||
-              artUri.rfind("https://", 0) == 0 ||
-              artUri.rfind("file://", 0) == 0) {
-            uri = winrt::Windows::Foundation::Uri(winrt::to_hstring(artUri));
-          } else {
-            // Bare local path -- normalize separators and percent-encode so
-            // characters like spaces, '#', '?' don't break the URI parser.
-            std::string normalized = artUri;
-            for (auto& ch : normalized) {
-              if (ch == '\\') ch = '/';
-            }
-            uri = winrt::Windows::Foundation::Uri(
-                winrt::to_hstring(std::string("file:///") +
-                                  PercentEncodePath(normalized)));
-          }
+          const winrt::Windows::Foundation::Uri uri(winrt::to_hstring(artUri));
           updater_.Thumbnail(
               RandomAccessStreamReference::CreateFromUri(uri));
           changedDisplay = true;

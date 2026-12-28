@@ -219,17 +219,19 @@ Title1=Ghost
       File(b).writeAsBytesSync([0]);
 
       final first = p.join(dir.path, 'first.m3u');
-      await M3uPlaylist.writeFile(first, [
-        PlayableSource.file(a, title: 'Artist - Song'),
-        PlayableSource.file(b),
-      ]);
+      await File(first).writeAsString(
+        M3uPlaylist.encode([
+          PlayableSource.file(a, title: 'Artist - Song'),
+          PlayableSource.file(b),
+        ]),
+      );
       final loaded = await M3uPlaylist.parseFile(first);
       expect(loaded.map((s) => s.value).toList(), [a, b]);
       expect(loaded[0].title, 'Artist - Song');
       expect(loaded[1].title, isNull);
 
       final second = p.join(dir.path, 'second.m3u');
-      await M3uPlaylist.writeFile(second, loaded);
+      await File(second).writeAsString(M3uPlaylist.encode(loaded));
       final again = await M3uPlaylist.parseFile(second);
       expect(again.map((s) => s.value).toList(), [a, b]);
       expect(again.map((s) => s.title).toList(), ['Artist - Song', null]);

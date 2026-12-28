@@ -12,6 +12,15 @@ and Linux x64. Keep release keys and `.env` files on dedicated release machines.
 download-table URLs, inserts one blank current-version heading, and switches the
 beta notice. Add release notes after this command. The command is idempotent.
 
+It also upgrades npm and Dart packages, but only to versions published at least
+72 hours ago. `scripts/pub-safe-update.js` enforces this for Dart packages, and
+`.npmrc` (`min-release-age=3`) enforces it for npm. To accept one younger Dart
+version, for example an urgent security fix:
+
+```text
+npm run update:pub -- --allow-young package@version --reason "why"
+```
+
 `npm run check:release-notes` is stricter than `npm run u`: it rejects an empty
 current section. Do not run release packaging until this check passes.
 

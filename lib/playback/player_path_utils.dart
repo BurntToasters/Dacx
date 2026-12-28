@@ -106,11 +106,6 @@ abstract final class PlayerPathUtils {
     return false;
   }
 
-  /// Coerces platform bridge payloads to a trimmed path string.
-  static String? coerceOpenPath(Object? value) {
-    return coerceOpenRequest(value)?.path;
-  }
-
   /// Coerces platform bridge payloads to path plus optional native bookmark.
   static OpenFileRequest? coerceOpenRequest(Object? value) {
     if (value is String) {

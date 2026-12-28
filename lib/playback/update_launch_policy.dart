@@ -21,13 +21,12 @@ class UpdateLaunchNoticeDecision {
 
 /// Pure logic for the post-update snackbar shown on next launch.
 abstract final class UpdateLaunchPolicy {
-  static const Duration defaultMaxAge = Duration(days: 7);
+  static const Duration _maxAge = Duration(days: 7);
 
   static UpdateLaunchNoticeDecision decide({
     required Map<String, Object?>? marker,
     required int nowEpochMs,
     required String actualVersion,
-    Duration maxAge = defaultMaxAge,
   }) {
     if (marker == null) return const UpdateLaunchNoticeDecision.none();
     final targetRaw = marker['target_version'];
@@ -42,7 +41,7 @@ abstract final class UpdateLaunchPolicy {
         : null;
     if (startedAt != null) {
       final ageMs = nowEpochMs - startedAt;
-      if (ageMs > maxAge.inMilliseconds) {
+      if (ageMs > _maxAge.inMilliseconds) {
         return const UpdateLaunchNoticeDecision.none();
       }
     }

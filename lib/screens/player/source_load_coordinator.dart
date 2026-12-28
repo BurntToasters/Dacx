@@ -219,13 +219,10 @@ class SourceLoadCoordinator {
 
   /// Resolves a directory through its bookmark and reports whether the
   /// resolved target exists. The temporary scope is stopped before returning.
-  Future<bool> directoryExistsWithScope(
-    String directory, {
-    bool preserveBookmarkOnFailure = false,
-  }) async {
+  Future<bool> directoryExistsWithScope(String directory) async {
     final scoped = await resolveBookmarkScope(
       directory,
-      preserveBookmarkOnFailure: preserveBookmarkOnFailure,
+      preserveBookmarkOnFailure: true,
     );
     try {
       return await PathProbe.directoryExists(scoped.path);
@@ -270,12 +267,17 @@ class SourceLoadCoordinator {
     return existing;
   }
 
-  Future<void> captureBookmarkFor(String path) async {
+  Future<void> captureBookmarkFor(String path) => captureBookmarksFor([path]);
+
+  /// Creates every bookmark first and stores them in one write.
+  Future<void> captureBookmarksFor(Iterable<String> paths) async {
     if (!BookmarkService.isSupported) return;
-    final bookmark = await BookmarkService.createBookmark(path);
-    if (bookmark != null && bookmark.isNotEmpty) {
-      settings.setFileBookmark(path, bookmark);
+    final created = <String, String>{};
+    for (final path in paths) {
+      final bookmark = await BookmarkService.createBookmark(path);
+      if (bookmark != null && bookmark.isNotEmpty) created[path] = bookmark;
     }
+    if (created.isNotEmpty) settings.setFileBookmarks(created);
   }
 
   void _handleLoadValidationFailure({
@@ -319,18 +321,6 @@ class SourceLoadCoordinator {
         ? batch.firstMessage!
         : l10n().snackLoadFailuresSummary(batch.count);
     showMessage(message);
-  }
-
-  Future<void> openRequestedFile(
-    String filePath, {
-    bool forcePlay = false,
-    SourceOrigin origin = SourceOrigin.forwarded,
-  }) async {
-    await openRequestedFileRequest(
-      OpenFileRequest(path: filePath),
-      forcePlay: forcePlay,
-      origin: origin,
-    );
   }
 
   Future<void> openRequestedFileRequest(
@@ -500,7 +490,6 @@ class SourceLoadCoordinator {
     bool forcePlay = false,
     bool syncPlaylist = true,
     bool applyResume = true,
-    bool? playOverride,
     SourceOrigin origin = SourceOrigin.other,
   }) {
     _sourceIntentSeq++;
@@ -511,7 +500,6 @@ class SourceLoadCoordinator {
           forcePlay: forcePlay,
           syncPlaylist: syncPlaylist,
           applyResume: applyResume,
-          playOverride: playOverride,
           origin: origin,
         );
       },
@@ -530,7 +518,6 @@ class SourceLoadCoordinator {
     bool forcePlay = false,
     bool syncPlaylist = true,
     bool applyResume = true,
-    bool? playOverride,
     _LoadFailureBatch? failureBatch,
     SourceOrigin origin = SourceOrigin.other,
   }) async {
@@ -657,7 +644,6 @@ class SourceLoadCoordinator {
           normalizedPath: normalizedValue,
           forcePlay: forcePlay,
           autoPlaySetting: settings.autoPlay,
-          playOverride: playOverride,
         );
         await playerService.open(
           open.path,
@@ -1015,14 +1001,10 @@ class SourceLoadCoordinator {
   void enqueueSources(
     List<PlayableSource> sources, {
     bool playNow = false,
-    bool appendOnly = false,
     SourceOrigin origin = SourceOrigin.other,
-  }) => _SourceQueueIntake(this).enqueueSources(
-    sources,
-    playNow: playNow,
-    appendOnly: appendOnly,
-    origin: origin,
-  );
+  }) =>
+      _SourceQueueIntake(this)
+          .enqueueSources(sources, playNow: playNow, origin: origin);
 }
 
 /// Rebases [requestedPath] under [resolvedRoot] using only the safe relative

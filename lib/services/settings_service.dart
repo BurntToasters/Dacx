@@ -46,17 +46,7 @@ enum AccentColor {
   const AccentColor(this.color);
 }
 
-enum LoopMode {
-  none,
-  single,
-  loop;
-
-  String get label => switch (this) {
-    LoopMode.none => 'Off',
-    LoopMode.single => 'Single',
-    LoopMode.loop => 'Loop',
-  };
-}
+enum LoopMode { none, single, loop }
 
 class SettingsService extends _SettingsHost
     with
@@ -236,6 +226,8 @@ class SettingsService extends _SettingsHost
         (_resumePersistenceError == null && _resumeHasPendingWork) ||
         (_schemaMigrationPending && _schemaMigrationError == null) ||
         _recentFilesWritesPending);
+    // Most setters write at once without a pending entry. Join those too.
+    await MergingPreferencesStore.active?.flush();
   }
 
   /// Re-reads preferences that another Dacx window may have written.
@@ -922,7 +914,6 @@ class SettingsService extends _SettingsHost
     }
     _pendingWrites.clear();
     _settingsPersistenceError = null;
-    _recentFilesPersistenceError = null;
 
     // Settle the schema lane before clearing. If its last attempt failed, the
     // captured source/destination scratch state stays in place so a false

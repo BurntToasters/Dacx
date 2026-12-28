@@ -7,6 +7,7 @@ import '../../l10n/app_localizations.dart';
 import '../../models/playable_source.dart';
 import '../../playback/file_picker_path.dart';
 import '../../playback/m3u_playlist.dart';
+import '../../playback/player_path_utils.dart';
 import '../../playback/source_load_validation_policy.dart';
 import '../../services/debug_log_service.dart';
 import '../../services/path_probe.dart';
@@ -76,18 +77,7 @@ class PlayerOpenActions {
         origin: SourceOrigin.fileDialog,
       );
     } on PlatformException catch (e) {
-      log(
-        'file_picker_platform_exception',
-        message: e.message ?? e.code,
-        severity: DebugSeverity.error,
-      );
-      if (isMounted()) {
-        final rawDetail = e.message?.trim();
-        final detail = rawDetail == null || rawDetail.isEmpty
-            ? e.code
-            : rawDetail;
-        showMessage(l10n().snackFilePickerFailed(detail));
-      }
+      _reportPickerException('file_picker_platform_exception', e);
     } catch (e) {
       log(
         'file_picker_failed',
@@ -126,9 +116,7 @@ class PlayerOpenActions {
       return;
     }
     pickers.rememberLastOpenDirectory(paths.first);
-    for (final path in paths) {
-      await sourceLoad.captureBookmarkFor(path);
-    }
+    await sourceLoad.captureBookmarksFor(paths);
     sourceLoad.enqueue(paths, playNow: true, origin: SourceOrigin.fileDialog);
   }
 
@@ -239,18 +227,7 @@ class PlayerOpenActions {
         origin: SourceOrigin.fileDialog,
       );
     } on PlatformException catch (e) {
-      log(
-        'playlist_picker_platform_exception',
-        message: e.message ?? e.code,
-        severity: DebugSeverity.error,
-      );
-      if (isMounted()) {
-        final rawDetail = e.message?.trim();
-        final detail = rawDetail == null || rawDetail.isEmpty
-            ? e.code
-            : rawDetail;
-        showMessage(l10n().snackFilePickerFailed(detail));
-      }
+      _reportPickerException('playlist_picker_platform_exception', e);
     } catch (e) {
       log(
         'playlist_picker_failed',
@@ -321,8 +298,8 @@ class PlayerOpenActions {
       unawaited(sourceLoad.loadSource(source, origin: SourceOrigin.recents));
     } else {
       unawaited(
-        sourceLoad.openRequestedFile(
-          source.value,
+        sourceLoad.openRequestedFileRequest(
+          OpenFileRequest(path: source.value),
           origin: SourceOrigin.recents,
         ),
       );
@@ -358,8 +335,8 @@ class PlayerOpenActions {
     if (source.isUrl) {
       await sourceLoad.loadSource(source, origin: SourceOrigin.recents);
     } else {
-      await sourceLoad.openRequestedFile(
-        source.value,
+      await sourceLoad.openRequestedFileRequest(
+        OpenFileRequest(path: source.value),
         origin: SourceOrigin.recents,
       );
     }
@@ -446,18 +423,7 @@ class PlayerOpenActions {
       }
       sourceLoad.enqueueSources(sources, origin: SourceOrigin.fileDialog);
     } on PlatformException catch (e) {
-      log(
-        'enqueue_picker_platform_exception',
-        message: e.message ?? e.code,
-        severity: DebugSeverity.error,
-      );
-      if (isMounted()) {
-        final rawDetail = e.message?.trim();
-        final detail = rawDetail == null || rawDetail.isEmpty
-            ? e.code
-            : rawDetail;
-        showMessage(l10n().snackFilePickerFailed(detail));
-      }
+      _reportPickerException('enqueue_picker_platform_exception', e);
     } catch (e) {
       log(
         'enqueue_picker_failed',
@@ -468,5 +434,13 @@ class PlayerOpenActions {
         showMessage(l10n().snackUnableToOpenFilePicker);
       }
     }
+  }
+
+  void _reportPickerException(String event, PlatformException e) {
+    log(event, message: e.message ?? e.code, severity: DebugSeverity.error);
+    if (!isMounted()) return;
+    final rawDetail = e.message?.trim();
+    final detail = rawDetail == null || rawDetail.isEmpty ? e.code : rawDetail;
+    showMessage(l10n().snackFilePickerFailed(detail));
   }
 }

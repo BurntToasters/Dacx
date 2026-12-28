@@ -117,6 +117,21 @@ class _SeekSliderWithHoverState extends State<SeekSliderWithHover> {
   static const double _previewWidth = 200;
   static const double _previewHeight = 112;
 
+  /// [Slider] insets its track by the radius of its press overlay. Everything
+  /// drawn over the bar uses the same inset, so it matches where a click lands.
+  static const double _trackInset = 24;
+
+  static double _trackWidth(double width) =>
+      math.max(0.0, width - 2 * _trackInset);
+
+  static double _xAt(double fraction, double width) =>
+      _trackInset + _trackWidth(width) * fraction.clamp(0.0, 1.0);
+
+  static double _fractionAt(double x, double width) {
+    final track = _trackWidth(width);
+    return track == 0 ? 0 : ((x - _trackInset) / track).clamp(0.0, 1.0);
+  }
+
   /// Chapters strictly inside the bar that start after the beginning.
   List<ChapterInfo> _chapterTicks(double maxMs) {
     if (maxMs <= 0) return const [];
@@ -144,7 +159,7 @@ class _SeekSliderWithHoverState extends State<SeekSliderWithHover> {
     final bubbleWidth = showPreview
         ? _previewWidth
         : (title != null ? _chapterLabelWidth : 56.0);
-    final left = (maxWidth * fraction - bubbleWidth / 2)
+    final left = (_xAt(fraction, maxWidth) - bubbleWidth / 2)
         .clamp(0.0, math.max(0.0, maxWidth - bubbleWidth))
         .toDouble();
     final top =
@@ -265,20 +280,16 @@ class _SeekSliderWithHoverState extends State<SeekSliderWithHover> {
                     widget.rangeEnd != null &&
                     widget.rangeEnd! >= widget.rangeStart!)
                   Positioned(
-                    left:
-                        constraints.maxWidth *
-                        (widget.rangeStart!.inMilliseconds / maxMs).clamp(
-                          0.0,
-                          1.0,
-                        ),
+                    left: _xAt(
+                      widget.rangeStart!.inMilliseconds / maxMs,
+                      constraints.maxWidth,
+                    ),
                     right:
-                        constraints.maxWidth *
-                        (1.0 -
-                                (widget.rangeEnd!.inMilliseconds / maxMs).clamp(
-                                  0.0,
-                                  1.0,
-                                ))
-                            .clamp(0.0, constraints.maxWidth),
+                        constraints.maxWidth -
+                        _xAt(
+                          widget.rangeEnd!.inMilliseconds / maxMs,
+                          constraints.maxWidth,
+                        ),
                     top: 19,
                     child: IgnorePointer(
                       child: Semantics(
@@ -305,11 +316,10 @@ class _SeekSliderWithHoverState extends State<SeekSliderWithHover> {
                   for (final marker in widget.markerPositions)
                     Positioned(
                       left:
-                          (constraints.maxWidth *
-                              (marker.position.inMilliseconds / maxMs).clamp(
-                                0.0,
-                                1.0,
-                              )) -
+                          _xAt(
+                            marker.position.inMilliseconds / maxMs,
+                            constraints.maxWidth,
+                          ) -
                           3,
                       top: 15,
                       child: IgnorePointer(
@@ -331,8 +341,10 @@ class _SeekSliderWithHoverState extends State<SeekSliderWithHover> {
                 for (var i = 0; i < ticks.length; i++)
                   Positioned(
                     left:
-                        constraints.maxWidth *
-                            (ticks[i].time.inMilliseconds / maxMs) -
+                        _xAt(
+                          ticks[i].time.inMilliseconds / maxMs,
+                          constraints.maxWidth,
+                        ) -
                         1,
                     top: 15,
                     child: IgnorePointer(
@@ -346,11 +358,9 @@ class _SeekSliderWithHoverState extends State<SeekSliderWithHover> {
                   ),
                 MouseRegion(
                   onHover: (e) {
-                    final width = constraints.maxWidth;
-                    if (width <= 0) return;
-                    final fraction = (e.localPosition.dx / width).clamp(
-                      0.0,
-                      1.0,
+                    final fraction = _fractionAt(
+                      e.localPosition.dx,
+                      constraints.maxWidth,
                     );
                     setState(() {
                       _hoverFraction = fraction;

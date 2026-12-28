@@ -29,6 +29,17 @@ abstract final class BookmarkRetentionPolicy {
     return path.startsWith('$dir/');
   }
 
+  /// Same rule as [shouldKeepKey] for many keys against one set of paths that
+  /// already went through [normalize]. Exact matches cost one lookup, so only
+  /// directory keys scan the set.
+  static bool coversAnyNormalized(String bookmarkKey, Set<String> keepPaths) {
+    final dir = normalize(bookmarkKey);
+    if (dir.isEmpty) return false;
+    if (keepPaths.contains(dir)) return true;
+    final prefix = '$dir/';
+    return keepPaths.any((path) => path.startsWith(prefix));
+  }
+
   static bool shouldKeepKey(String bookmarkKey, Iterable<String> keepPaths) {
     final key = bookmarkKey.trim();
     if (key.isEmpty) return false;

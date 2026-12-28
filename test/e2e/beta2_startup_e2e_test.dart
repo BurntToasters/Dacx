@@ -22,7 +22,10 @@ final class _Beta2StartupReport extends Audit9Report {
   _Beta2StartupReport()
     : super(
         'startup-finding6',
-        expectedIds: [for (var i = 1; i <= 7; i++) 'B2S.$i'],
+        expectedIds: [
+          for (var i = 1; i <= 7; i++)
+            if (i != 4) 'B2S.$i',
+        ],
       );
 
   @override
@@ -33,13 +36,6 @@ final class _Beta2StartupReport extends Audit9Report {
 }
 
 late Directory _tempDir;
-
-String _touch(String name) {
-  final file = File(p.join(_tempDir.path, name));
-  file.parent.createSync(recursive: true);
-  file.writeAsBytesSync(const []);
-  return file.path;
-}
 
 /// Player whose first open waits on a gate, proving the shell does not wait.
 final class _GatedPlayer extends HeadlessPlayerService {
@@ -157,25 +153,12 @@ void main() {
       'lavfi://sine',
       'https://user:pw@example.com/a.mp3',
     ];
-    final probes = <String>[];
-
-    final parsed = CliArgsPolicy.parse(
+    final sanitized = CliArgsPolicy.sanitize(
       [...rejected, InstanceModeService.newInstanceFlag, '--verbose', '  '],
       isWindows: true,
-      fileExists: (path) {
-        probes.add(path);
-        return true;
-      },
-      newInstanceFlag: InstanceModeService.newInstanceFlag,
-    );
-    final sanitized = CliArgsPolicy.sanitize(
-      rejected,
-      isWindows: true,
       newInstanceFlag: InstanceModeService.newInstanceFlag,
     );
 
-    expect(probes, isEmpty, reason: 'rejection must precede even a stat');
-    expect(parsed, isEmpty);
     expect(sanitized, isEmpty);
     report.pass('B2S.2');
   });
@@ -202,7 +185,6 @@ void main() {
 
     expect(requests.initialFile, missing);
     expect(requests.queueFiles, [_url, second]);
-    expect(requests.isEmpty, isFalse);
 
     for (final args in [
       <String>[],
@@ -215,41 +197,9 @@ void main() {
       );
       expect(empty.initialFile, isNull);
       expect(empty.queueFiles, isEmpty);
-      expect(empty.isEmpty, isTrue);
     }
     report.pass('B2S.3');
   });
-
-  test(
-    'B2S.4 synchronous parse API still filters after safe sanity checks',
-    () {
-      final existing = _touch('one.mp3');
-      final missing = p.join(_tempDir.path, 'missing.mp3');
-      final probes = <String>[];
-
-      final parsed = CliArgsPolicy.parse(
-        [existing, missing, _url, 'smb://host/a.mp3'],
-        isWindows: false,
-        fileExists: (path) {
-          probes.add(path);
-          return path == existing;
-        },
-        newInstanceFlag: InstanceModeService.newInstanceFlag,
-      );
-      expect(parsed, [existing, _url]);
-      expect(probes, [existing, missing]);
-
-      final capped = CliArgsPolicy.parse(
-        [missing, existing],
-        isWindows: false,
-        fileExists: (path) => path == existing,
-        newInstanceFlag: InstanceModeService.newInstanceFlag,
-        maxItems: 1,
-      );
-      expect(capped, [existing]);
-      report.pass('B2S.4');
-    },
-  );
 
   testWidgets('B2S.5 shell is visible before a pending source load finishes', (
     tester,

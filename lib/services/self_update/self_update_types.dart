@@ -64,7 +64,6 @@ class SelfUpdateCancelToken {
   bool _locked = false;
 
   bool get isCancelled => _cancelled.isCompleted;
-  bool get isLocked => _locked;
   Future<void> get whenCancelled => _cancelled.future;
 
   bool cancel() {

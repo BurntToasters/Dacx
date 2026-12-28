@@ -9,11 +9,4 @@ void main() {
       r'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe',
     );
   });
-
-  test('WindowsSystemPaths resolves msiexec under System32', () {
-    expect(
-      WindowsSystemPaths.msiexec(environment: {'SystemRoot': r'C:\Windows'}),
-      r'C:\Windows\System32\msiexec.exe',
-    );
-  });
 }

@@ -2,36 +2,24 @@ import 'package:dacx/playback/native_runtime_probe.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  group('NativeRuntimeProbe.libmpvAvailable', () {
-    test('non-Linux is always ready', () {
-      expect(
-        NativeRuntimeProbe.libmpvAvailable(
-          isLinux: false,
-          tryOpen: (_) => fail('should not open on non-Linux'),
-        ),
-        isTrue,
-      );
-    });
-
+  group('NativeRuntimeProbe.resolveLibmpvPath', () {
     test('Linux succeeds when a default SONAME opens', () {
       expect(
-        NativeRuntimeProbe.libmpvAvailable(
-          isLinux: true,
+        NativeRuntimeProbe.resolveLibmpvPath(
           envLibraryPath: '',
           tryOpen: (name) => name == 'libmpv.so.2',
         ),
-        isTrue,
+        'libmpv.so.2',
       );
     });
 
     test('Linux succeeds when LIBMPV_LIBRARY_PATH opens', () {
       expect(
-        NativeRuntimeProbe.libmpvAvailable(
-          isLinux: true,
+        NativeRuntimeProbe.resolveLibmpvPath(
           envLibraryPath: '/opt/lib/libmpv.so',
           tryOpen: (name) => name == '/opt/lib/libmpv.so',
         ),
-        isTrue,
+        '/opt/lib/libmpv.so',
       );
     });
 
@@ -39,24 +27,22 @@ void main() {
       'Linux falls through when env path fails then a default name works',
       () {
         expect(
-          NativeRuntimeProbe.libmpvAvailable(
-            isLinux: true,
+          NativeRuntimeProbe.resolveLibmpvPath(
             envLibraryPath: '/missing/libmpv.so',
             tryOpen: (name) => name == 'libmpv.so.1',
           ),
-          isTrue,
+          'libmpv.so.1',
         );
       },
     );
 
     test('Linux is missing when nothing opens', () {
       expect(
-        NativeRuntimeProbe.libmpvAvailable(
-          isLinux: true,
+        NativeRuntimeProbe.resolveLibmpvPath(
           envLibraryPath: '/missing/libmpv.so',
           tryOpen: (_) => false,
         ),
-        isFalse,
+        isNull,
       );
     });
   });

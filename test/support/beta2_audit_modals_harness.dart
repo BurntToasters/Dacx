@@ -308,7 +308,6 @@ class Beta2TrackSelectionHarness {
 
   void dispose() {
     unawaited(player.dispose());
-    state.dispose();
     playback.dispose();
     settings.dispose();
   }

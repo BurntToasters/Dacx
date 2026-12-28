@@ -49,6 +49,9 @@ class MergingPreferencesStore extends SharedPreferencesStorePlatform {
   /// Writes run one after another so each one merges into the previous result.
   Future<void> _queue = Future<void>.value();
 
+  /// Completes when every write issued so far has reached disk or failed.
+  Future<void> flush() => _queue;
+
   @override
   Future<Map<String, Object>> getAll() {
     return getAllWithParameters(

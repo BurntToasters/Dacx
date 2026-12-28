@@ -11,7 +11,6 @@ const REQUIRED_FILES = [
   "pubspec.yaml",
   "run.rosie.dacx.metainfo.xml",
   "flatpak/run.rosie.dacx.yaml",
-  "linux/packaging/control.template",
   "CHANGELOG.md",
 ];
 const BETA_NOTICE = "> [!NOTE]\n> 🅱️ This is a Beta build.";
@@ -133,16 +132,6 @@ function updateFlatpak(text, version, failures) {
     return null;
   }
   return `${tag}${lineEnding(text)}${text}`;
-}
-
-function updateLinuxPackageTemplate(text, version, failures) {
-  const versionPattern =
-    /^(Version:\s*)(?:\{\{VERSION\}\}|\d+\.\d+\.\d+(?:[-~][0-9A-Za-z.-]+)?)\s*$/mu;
-  if (!versionPattern.test(text)) {
-    failures.push("linux/packaging/control.template: Version line not found");
-    return null;
-  }
-  return text.replace(versionPattern, `$1${semverToDebianVersion(version)}`);
 }
 
 function replaceDownloadTableUrls(text, version, failures) {
@@ -273,9 +262,6 @@ function prepareSync(root) {
     if (relative === "pubspec.yaml") updated = updatePubspec(original, version, failures);
     if (relative === "run.rosie.dacx.metainfo.xml") updated = updateMetainfo(original, version, failures);
     if (relative === "flatpak/run.rosie.dacx.yaml") updated = updateFlatpak(original, version, failures);
-    if (relative === "linux/packaging/control.template") {
-      updated = updateLinuxPackageTemplate(original, version, failures);
-    }
     if (relative === "CHANGELOG.md") updated = updateChangelog(original, version, failures);
     if (updated != null && updated !== original) updates.push({ relative, filePath, updated });
   }
