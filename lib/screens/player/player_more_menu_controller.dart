@@ -155,7 +155,6 @@ class PlayerMoreMenuController {
           ),
           onQueue: openQueueDrawer,
           onEnqueue: () => unawaited(open.pickFilesToEnqueue()),
-          onSetShuffle: transport.setShuffle,
           onCompact: () => unawaited(window.toggleCompactMode()),
         ),
       );

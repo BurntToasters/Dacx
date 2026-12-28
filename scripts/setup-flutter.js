@@ -56,14 +56,6 @@ function capture(cmd, args, { allowFailure = false } = {}) {
   return { status: result.status ?? 1, stdout, stderr, combined };
 }
 
-function captureText(cmd, args, opts) {
-  const { combined, status } = capture(cmd, args, opts);
-  if (status !== 0 && !opts?.allowFailure) {
-    throw new Error(combined || `${cmd} ${args.join(' ')} exited with ${status}`);
-  }
-  return combined;
-}
-
 function dartKernelMismatch(text) {
   return /Invalid kernel binary format version/i.test(text);
 }

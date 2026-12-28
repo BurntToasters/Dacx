@@ -7,8 +7,6 @@ class PlaybackAdjustment {
 
   final int audioMs;
   final int subtitleMs;
-
-  bool get isDefault => audioMs == 0 && subtitleMs == 0;
 }
 
 class PlaybackMarker {

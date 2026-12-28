@@ -24,26 +24,20 @@ class AlbumArtTrackChange {
 
 /// Snapshot produced when a new source load begins.
 class SourceLoadBeginState {
-  const SourceLoadBeginState({
-    required this.source,
-    required this.isAudioByExtension,
-  });
+  const SourceLoadBeginState({required this.isAudioByExtension});
 
-  final PlayableSource source;
   final bool isAudioByExtension;
 }
 
 /// Result of caching tracks after a successful open.
 class TracksCacheResult {
   const TracksCacheResult({
-    required this.tracks,
     this.inferredAudioOnly,
     this.audioOnlyChanged = false,
     this.shouldRefreshMix = false,
     this.refreshChapters = false,
   });
 
-  final Tracks tracks;
   final bool? inferredAudioOnly;
   final bool audioOnlyChanged;
   final bool shouldRefreshMix;
@@ -87,9 +81,6 @@ class PlayerController {
 
   String? resumePathInProgress;
 
-  bool _disposed = false;
-  bool get isDisposed => _disposed;
-
   /// Coalesces high-frequency position ticks before UI rebuild.
   PositionUiUpdate onPosition(Duration pos) {
     if (isSeeking) return PositionUiUpdate.skip;
@@ -99,18 +90,6 @@ class PlayerController {
         (pos.inSeconds != position.inSeconds);
     position = pos;
     return shouldRender ? PositionUiUpdate.notify : PositionUiUpdate.silent;
-  }
-
-  void onDuration(Duration dur) {
-    duration = dur;
-  }
-
-  void onPlaying(bool playing) {
-    isPlaying = playing;
-  }
-
-  void onVolume(double vol) {
-    volume = vol;
   }
 
   /// Returns true when [isBuffering] changed. Only URL sources buffer.
@@ -161,10 +140,7 @@ class PlayerController {
     position = Duration.zero;
     duration = Duration.zero;
     isBuffering = false;
-    return SourceLoadBeginState(
-      source: source,
-      isAudioByExtension: isAudioFile,
-    );
+    return SourceLoadBeginState(isAudioByExtension: isAudioFile);
   }
 
   void clearSourceOnLoadFailure() {
@@ -173,12 +149,6 @@ class PlayerController {
     isAudioFile = false;
     albumArtTrackId = null;
     resumePathInProgress = null;
-  }
-
-  void resetTransport() {
-    position = Duration.zero;
-    duration = Duration.zero;
-    isPlaying = false;
   }
 
   /// Clears loaded media surface state after user presses Stop.
@@ -229,7 +199,6 @@ class PlayerController {
         !mixActive &&
         !fileOpenInProgress;
     return TracksCacheResult(
-      tracks: tracks,
       inferredAudioOnly: inferred,
       audioOnlyChanged: audioOnlyChanged,
       shouldRefreshMix: shouldRefreshMix,
@@ -286,9 +255,5 @@ class PlayerController {
     if (raw == null) return '';
     final i = raw.indexOf('\u2009·\u2009');
     return i == -1 ? raw : raw.substring(0, i);
-  }
-
-  void dispose() {
-    _disposed = true;
   }
 }

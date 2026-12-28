@@ -13,7 +13,7 @@ import 'dart:io';
 /// in-process set (POSIX advisory locks are granted per process, so they alone
 /// cannot distinguish two service objects in one isolate).
 class WindowsUpdateLease {
-  WindowsUpdateLease._(this.path, this._key, this._handle);
+  WindowsUpdateLease._(this._key, this._handle);
 
   /// Stable file name inside the update cache directory.
   static const String fileName = '.update.lock';
@@ -21,7 +21,6 @@ class WindowsUpdateLease {
   /// Paths currently owned by this isolate, keyed by absolute lock path.
   static final Set<String> _inProcessHeld = <String>{};
 
-  final String path;
   final String _key;
   final RandomAccessFile _handle;
   bool _released = false;
@@ -43,7 +42,7 @@ class WindowsUpdateLease {
       await directory.create(recursive: true);
       handle = await File(path).open(mode: FileMode.append);
       await handle.lock(FileLock.exclusive);
-      return WindowsUpdateLease._(path, key, handle);
+      return WindowsUpdateLease._(key, handle);
     } catch (_) {
       if (handle != null) {
         try {
@@ -56,8 +55,6 @@ class WindowsUpdateLease {
       return null;
     }
   }
-
-  bool get isReleased => _released;
 
   /// Releases the OS lock but keeps the lock file in place.
   Future<void> release() async {

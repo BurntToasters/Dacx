@@ -8,8 +8,6 @@ import '../playback/player_path_utils.dart';
 
 /// Playback API surface used by [PlayerScreen] and related services.
 abstract class IPlayerService {
-  bool get isDisposed;
-
   Stream<Duration> get positionStream;
   Stream<Duration> get durationStream;
   Stream<bool> get playingStream;
@@ -44,7 +42,6 @@ abstract class IPlayerService {
   Future<String?> getProperty(String name);
   Future<bool> setAudioFilter(String? chain);
   Future<bool> setChapter(int index);
-  Future<bool> stepChapter(int delta);
   Future<bool> addExternalAudio(String path, {bool allowUnc = false});
   Future<bool> addExternalSubtitle(String path, {bool allowUnc = false});
   Future<void> dispose();
@@ -58,9 +55,6 @@ class PlayerService implements IPlayerService {
       StreamController<PlayerErrorEvent>.broadcast();
 
   bool _disposed = false;
-
-  @override
-  bool get isDisposed => _disposed;
 
   @override
   Stream<Duration> get positionStream => player.stream.position;
@@ -144,7 +138,6 @@ class PlayerService implements IPlayerService {
       }
       rethrow;
     }
-    if (_disposed) return;
   }
 
   @override
@@ -256,14 +249,6 @@ class PlayerService implements IPlayerService {
   @override
   Future<bool> setChapter(int index) =>
       setProperty('chapter', index.toString());
-
-  @override
-  Future<bool> stepChapter(int delta) async {
-    final current = await getProperty('chapter');
-    final idx = int.tryParse(current ?? '');
-    if (idx == null) return false;
-    return setChapter(idx + delta);
-  }
 
   @override
   Future<bool> addExternalAudio(String path, {bool allowUnc = false}) =>

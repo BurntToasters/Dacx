@@ -155,7 +155,7 @@ async function createResolvedFixture(workspace) {
   return { resolved, payload, archiveBytes, reportBytes, rootDir };
 }
 
-function createStageCommandStub(workspace, expectedScript, callLog) {
+function createStageCommandStub(workspace, expectedScript) {
   const required = [
     "libmpv-2.dll",
     "libmpv.dll.a",
@@ -363,7 +363,7 @@ test("real CMake configure/build resolves the provider through Flutter's symlink
 
       const stageScriptPath = path.join(repoRoot, "scripts", "stage-windows-libmpv.js");
       const callLog = path.join(workspace, "stage-calls.txt");
-      const fakeNode = createStageCommandStub(workspace, stageScriptPath, callLog);
+      const fakeNode = createStageCommandStub(workspace, stageScriptPath);
       // Like Flutter, pin the x64 platform so an ARM64 host does not default to ARM64.
       const platformArgs = process.platform === "win32" && !process.env.CMAKE_GENERATOR ? ["-A", "x64"] : [];
       const configure = spawnSync("cmake", ["-S", workspace, "-B", cmakeBuildDir, ...platformArgs,

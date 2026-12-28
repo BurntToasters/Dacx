@@ -20,17 +20,8 @@ class WindowVisuals extends ThemeExtension<WindowVisuals> {
   final Color shadowColor;
   final Color dragOverlayColor;
 
-  /// Alias for [chromeTopColor] (older call sites).
-  Color get barColor => chromeTopColor;
-
   /// Alias for [panelTopColor] (older call sites).
   Color get contentColor => panelTopColor;
-
-  /// Alias for [overlayTopColor] (older call sites).
-  Color get overlayColor => overlayTopColor;
-
-  /// Alias for [panelBorderColor] (older call sites).
-  Color get borderColor => panelBorderColor;
 
   const WindowVisuals({
     required this.blurEnabled,

@@ -195,7 +195,6 @@ Future<_LoadRig> _loadRig({bool headless = false}) async {
   final playback = PlaybackController();
   addTearDown(playback.dispose);
   final playerState = PlayerController();
-  addTearDown(playerState.dispose);
   final playlist = PlaylistService();
   addTearDown(playlist.dispose);
   final seekPreview = SeekPreviewService();

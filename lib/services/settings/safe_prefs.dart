@@ -24,11 +24,4 @@ extension SafePrefs on SharedPreferences {
     final value = get(key);
     return value is String ? value : null;
   }
-
-  List<String>? stringListOrNull(String key) {
-    final value = get(key);
-    if (value is! List) return null;
-    if (!value.every((element) => element is String)) return null;
-    return value.cast<String>().toList(growable: false);
-  }
 }

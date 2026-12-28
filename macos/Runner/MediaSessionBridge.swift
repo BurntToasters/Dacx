@@ -8,10 +8,9 @@ import MediaPlayer
 /// active one (last `setEnabled(true)` or `update`) receives remote-command
 /// callbacks.
 ///
-/// All mutable state (`channels`, `activeChannel`, `info`, `artworkTask`,
-/// `enabled`) is owned by `stateQueue` (a serial queue) to keep multi-
-/// engine attach/detach and the URLSession artwork callback off each other's
-/// read-modify-write paths.
+/// All mutable state (`channels`, `activeChannel`, `info`, `enabled`) is
+/// owned by `stateQueue` (a serial queue) to keep multi-engine attach/detach
+/// off each other's read-modify-write paths.
 final class MediaSessionBridge {
   private let channelName = "run.rosie.dacx/media_session"
   private let stateQueue = DispatchQueue(label: "run.rosie.dacx.media-session-bridge.state")
@@ -19,8 +18,6 @@ final class MediaSessionBridge {
   private weak var activeChannel: FlutterMethodChannel?
   private var enabled = false
   private var info: [String: Any] = [:]
-  private var artworkRequestId: UInt64 = 0
-  private var artworkTask: URLSessionDataTask?
   private var commandsConfigured = false
   private var playbackRate: Double = 1.0
 
@@ -28,11 +25,6 @@ final class MediaSessionBridge {
     if let n = value as? NSNumber { return n.intValue }
     if let i = value as? Int { return i }
     return nil
-  }
-
-  deinit {
-    let task = stateQueue.sync { artworkTask }
-    task?.cancel()
   }
 
   func attach(messenger: FlutterBinaryMessenger) -> FlutterMethodChannel {
@@ -104,10 +96,7 @@ final class MediaSessionBridge {
   /// Applies an update to `info` and the now-playing center. The whole
   /// read-modify-write happens inside one `stateQueue.sync` so concurrent
   /// `update` calls from two engines can't overwrite each other.
-  /// `loadRemoteArtworkAsync` is dispatched from inside the same lock to
-  /// keep the request-id increment paired with the assignment.
   private func apply(_ args: [String: Any], fromChannel channel: FlutterMethodChannel?) {
-    var pendingArtUri: String? = nil
     let result: (info: [String: Any], playing: Bool?)? = stateQueue.sync {
       guard enabled else { return nil }
       // Latest writer wins.
@@ -150,16 +139,11 @@ final class MediaSessionBridge {
         info[MPNowPlayingInfoPropertyPlaybackRate] = playbackRate
       }
       if let artUri = args["artUri"] as? String, !artUri.isEmpty {
-        if isLocalArtwork(artUri) {
-          if let image = loadLocalArtwork(artUri) {
-            info[MPMediaItemPropertyArtwork] = makeArtwork(image)
-          } else {
-            info.removeValue(forKey: MPMediaItemPropertyArtwork)
-          }
+        // Dart only sends exported album art, always a file:// URI.
+        if let image = loadLocalArtwork(artUri) {
+          info[MPMediaItemPropertyArtwork] = makeArtwork(image)
         } else {
-          // Remote URLs may stall on the main thread; fetch in the background.
           info.removeValue(forKey: MPMediaItemPropertyArtwork)
-          pendingArtUri = artUri
         }
       } else if replace || args.keys.contains("artUri") {
         info.removeValue(forKey: MPMediaItemPropertyArtwork)
@@ -172,9 +156,6 @@ final class MediaSessionBridge {
         playing ? .playing : .paused
     }
     MPNowPlayingInfoCenter.default().nowPlayingInfo = result.info
-    if let uri = pendingArtUri {
-      loadRemoteArtworkAsync(uri)
-    }
   }
 
   private func makeArtwork(_ image: NSImage) -> MPMediaItemArtwork {
@@ -187,41 +168,9 @@ final class MediaSessionBridge {
     }
   }
 
-  private func loadRemoteArtworkAsync(_ uri: String) {
-    guard let url = URL(string: uri),
-          let scheme = url.scheme?.lowercased(),
-          scheme == "http" || scheme == "https",
-          isPublicRemoteArtworkHost(url.host) else { return }
-    let token: UInt64 = stateQueue.sync {
-      artworkRequestId = artworkRequestId &+ 1
-      artworkTask?.cancel()
-      return artworkRequestId
-    }
-    let task = URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
-      guard let self = self,
-            let data = data,
-            let image = NSImage(data: data) else { return }
-      let artwork = self.makeArtwork(image)
-      let snapshot: [String: Any]? = self.stateQueue.sync {
-        // A newer update may have superseded this fetch.
-        guard self.artworkRequestId == token else { return nil }
-        self.info[MPMediaItemPropertyArtwork] = artwork
-        return self.info
-      }
-      guard let nextInfo = snapshot else { return }
-      DispatchQueue.main.async {
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nextInfo
-      }
-    }
-    stateQueue.sync { artworkTask = task }
-    task.resume()
-  }
-
   private func clear() {
     stateQueue.sync {
       info.removeAll()
-      artworkTask?.cancel()
-      artworkTask = nil
     }
     MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
     MPNowPlayingInfoCenter.default().playbackState = .stopped
@@ -291,33 +240,6 @@ final class MediaSessionBridge {
       target?.invokeMethod("command", arguments: args)
     }
   }
-}
-
-private func isLocalArtwork(_ uri: String) -> Bool {
-  let lower = uri.lowercased()
-  return !(lower.hasPrefix("http://") || lower.hasPrefix("https://"))
-}
-
-/// Rejects loopback / private / link-local / .local hosts for remote artwork.
-private func isPublicRemoteArtworkHost(_ rawHost: String?) -> Bool {
-  guard let raw = rawHost?.trimmingCharacters(in: .whitespacesAndNewlines),
-        !raw.isEmpty else { return false }
-  let host = raw.lowercased()
-  if host == "localhost" || host == "127.0.0.1" || host == "::1" {
-    return false
-  }
-  if host.hasSuffix(".local") { return false }
-  if host.hasPrefix("10.") { return false }
-  if host.hasPrefix("192.168.") { return false }
-  if host.hasPrefix("169.254.") { return false }
-  // 172.16.0.0 - 172.31.255.255
-  if host.hasPrefix("172.") {
-    let parts = host.split(separator: ".")
-    if parts.count >= 2, let second = Int(parts[1]), (16...31).contains(second) {
-      return false
-    }
-  }
-  return true
 }
 
 private func loadLocalArtwork(_ uri: String) -> NSImage? {

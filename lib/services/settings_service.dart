@@ -922,7 +922,6 @@ class SettingsService extends _SettingsHost
     }
     _pendingWrites.clear();
     _settingsPersistenceError = null;
-    _recentFilesPersistenceError = null;
 
     // Settle the schema lane before clearing. If its last attempt failed, the
     // captured source/destination scratch state stays in place so a false

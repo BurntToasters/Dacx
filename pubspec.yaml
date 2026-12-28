@@ -49,7 +49,6 @@ dev_dependencies:
     sdk: flutter
   integration_test:
     sdk: flutter
-  mocktail: ^1.0.4
   shared_preferences_windows: ^2.4.1
   url_launcher_platform_interface: ^2.3.2
 

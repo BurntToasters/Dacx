@@ -610,7 +610,6 @@ void main() {
       onKeybinds: () => calls.add('keybinds'),
       onQueue: () => calls.add('queue'),
       onEnqueue: () => calls.add('enqueue'),
-      onSetShuffle: (v) => calls.add('shuffle:$v'),
       onCompact: () => calls.add('compact'),
     );
     const ids = [

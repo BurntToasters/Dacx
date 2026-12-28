@@ -6,8 +6,6 @@ class LoadQueue {
   bool _disposed = false;
   int _pending = 0;
 
-  bool get isDisposed => _disposed;
-
   /// True while a task is queued or running.
   bool get isBusy => _pending > 0;
 

@@ -13,16 +13,14 @@ class SleepTimerController extends ChangeNotifier {
   /// Supported preset lengths in minutes (excluding off/cancel).
   static const List<int> presetMinutes = [15, 30, 45, 60];
 
-  VoidCallback? _onFire;
+  /// Invoked once when the timer reaches zero (parent should stop playback).
+  final VoidCallback? _onFire;
   final DateTime Function() _clock;
 
   Timer? _fireTimer;
   Timer? _tickTimer;
   DateTime? _endsAt;
   bool _disposed = false;
-
-  /// Invoked once when the timer reaches zero (parent should stop playback).
-  set onFire(VoidCallback? callback) => _onFire = callback;
 
   /// Whether a timer is currently scheduled.
   bool get isActive => _endsAt != null;

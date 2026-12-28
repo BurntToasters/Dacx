@@ -316,7 +316,6 @@ Future<_MediaRig> _mediaRig() async {
   addTearDown(media.dispose);
   addTearDown(player.dispose);
   addTearDown(playback.dispose);
-  addTearDown(state.dispose);
   return _MediaRig(
     settings: services.settings,
     player: player,
@@ -446,7 +445,6 @@ Future<_QueueRig> _queueRig() async {
   );
   addTearDown(playlist.dispose);
   addTearDown(playback.dispose);
-  addTearDown(state.dispose);
   addTearDown(player.dispose);
   addTearDown(advanced.dispose);
   addTearDown(seek.dispose);

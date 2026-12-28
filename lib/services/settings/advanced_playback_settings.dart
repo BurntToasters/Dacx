@@ -286,7 +286,6 @@ mixin _AdvancedPlaybackSettings on _SettingsHost {
     }
   }
 
-  @override
   List<PlaybackMarker> playbackMarkersFor(String source) {
     final normalized = source.trim();
     if (!_isSafeFilePath(normalized)) return const [];

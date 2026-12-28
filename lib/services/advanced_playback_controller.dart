@@ -52,7 +52,6 @@ class AdvancedPlaybackController extends ChangeNotifier {
 
   String? get source => _source;
   Duration get position => _position;
-  Duration get duration => _duration;
   Duration? get a => _a;
   Duration? get b => _b;
   AdvancedLoopStage get loopStage {
@@ -283,11 +282,6 @@ class AdvancedPlaybackController extends ChangeNotifier {
     _setError(null);
     notifyListeners();
   });
-
-  Future<void> resetDelays() async {
-    await resetAudioDelay();
-    await resetSubtitleDelay();
-  }
 
   Future<void> cycleLoop() async {
     if (!enabled || _source == null) return;

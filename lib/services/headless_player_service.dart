@@ -86,9 +86,6 @@ class HeadlessPlayerService implements IPlayerService {
   }
 
   @override
-  bool get isDisposed => _disposed;
-
-  @override
   Stream<Duration> get positionStream => _positionCtrl.stream;
 
   @override
@@ -308,14 +305,6 @@ class HeadlessPlayerService implements IPlayerService {
   @override
   Future<bool> setChapter(int index) =>
       setProperty('chapter', index.toString());
-
-  @override
-  Future<bool> stepChapter(int delta) async {
-    final current = await getProperty('chapter');
-    final idx = int.tryParse(current ?? '');
-    if (idx == null) return false;
-    return setChapter(idx + delta);
-  }
 
   @override
   Future<bool> addExternalAudio(String path, {bool allowUnc = false}) =>

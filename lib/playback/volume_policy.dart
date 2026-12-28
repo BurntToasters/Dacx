@@ -28,11 +28,6 @@ final class ScrollVolumeAccumulator {
     _accumulated = 0;
     return up ? step : -step;
   }
-
-  void reset() {
-    _accumulated = 0;
-    _lastEvent = null;
-  }
 }
 
 /// Result of a mute toggle decision.

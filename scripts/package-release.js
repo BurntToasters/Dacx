@@ -303,10 +303,6 @@ function ensureMacAudioFileIconInBundle(appBundle) {
   return false;
 }
 
-function escapePowerShellSingleQuoted(value) {
-  return String(value).replace(/'/g, "''");
-}
-
 function copyDirSync(src, dest) {
   fs.mkdirSync(dest, { recursive: true });
   for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
@@ -341,26 +337,6 @@ function resolveCommandFromPath(cmd) {
     return output || null;
   } catch {
     return null;
-  }
-}
-
-function firstExistingPath(paths) {
-  for (const p of paths) {
-    if (!p) continue;
-    if (fs.existsSync(p)) return p;
-  }
-  return null;
-}
-
-function findWindowsDirByPrefix(baseDir, prefixRegex) {
-  try {
-    return fs
-      .readdirSync(baseDir, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory() && prefixRegex.test(entry.name))
-      .map((entry) => path.join(baseDir, entry.name))
-      .sort((a, b) => b.localeCompare(a));
-  } catch {
-    return [];
   }
 }
 

@@ -888,7 +888,6 @@ function preparePackageExecutable({ platform, format, artifact, args, log }) {
     };
   }
 
-  const extracted = prepared.executable;
   if (requested) {
     const requestedPath = existingFilePath(requested);
     const stagingPrefix = `${path.resolve(staging)}${path.sep}`;

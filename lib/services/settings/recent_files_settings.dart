@@ -4,12 +4,9 @@ mixin _RecentFilesSettings on _SettingsHost {
   List<String>? _recentFilesCache;
   Future<void> _recentFilesWrites = Future<void>.value();
   int _recentFilesWritesQueued = 0;
-  Object? _recentFilesPersistenceError;
   int _bookmarkRetentionSeq = 0;
   final Map<int, Set<String>> _retainedBookmarks = <int, Set<String>>{};
   bool _bookmarkRetentionDisposed = false;
-
-  Object? get recentFilesPersistenceError => _recentFilesPersistenceError;
 
   bool get _recentFilesWritesPending => _recentFilesWritesQueued > 0;
 
@@ -103,7 +100,6 @@ mixin _RecentFilesSettings on _SettingsHost {
         _recentFilesCache = List<String>.unmodifiable(latest);
         _pruneBookmarksToList(latest);
       });
-      _recentFilesPersistenceError = null;
       if (!_bookmarkRetentionDisposed && !listEquals(latest, optimistic)) {
         notifyListeners();
       }
@@ -127,7 +123,6 @@ mixin _RecentFilesSettings on _SettingsHost {
         _recentFilesCache = const <String>[];
         prunedLate = _pruneBookmarksToList(const <String>[]);
       });
-      _recentFilesPersistenceError = null;
       if (!_bookmarkRetentionDisposed && (hadLatest || prunedLate)) {
         notifyListeners();
       }
@@ -166,7 +161,6 @@ mixin _RecentFilesSettings on _SettingsHost {
         // queue keeps a caller's next read from racing that prune.
         await _reloadPreferencesFromStore();
       }
-      _recentFilesPersistenceError = null;
       if (!_bookmarkRetentionDisposed && !listEquals(latest, optimistic)) {
         notifyListeners();
       }
@@ -193,7 +187,6 @@ mixin _RecentFilesSettings on _SettingsHost {
       _recentFilesCache = reloaded ? null : const <String>[];
       final prunedLate = _pruneBookmarksToList(latest);
       if (prunedLate) await _reloadPreferencesFromStore();
-      _recentFilesPersistenceError = null;
       if (!_bookmarkRetentionDisposed &&
           (result.previous != null || prunedLate)) {
         notifyListeners();
@@ -254,7 +247,6 @@ mixin _RecentFilesSettings on _SettingsHost {
   }
 
   void _recordRecentFilesPersistenceError(Object error) {
-    _recentFilesPersistenceError = error;
     if (kDebugMode) {
       debugPrint('Dacx: recent files persistence failed: $error');
     }
@@ -426,7 +418,6 @@ mixin _RecentFilesSettings on _SettingsHost {
       final latest = reloaded ? _readStoredRecentFiles() : saved;
       _recentFilesCache = reloaded ? null : List<String>.unmodifiable(saved);
       if (_pruneBookmarksToList(latest)) await _reloadPreferencesFromStore();
-      _recentFilesPersistenceError = null;
       final changed = result.previous != result.value;
       if (changed && notifyListeners && !_bookmarkRetentionDisposed) {
         this.notifyListeners();
@@ -515,7 +506,6 @@ mixin _RecentFilesSettings on _SettingsHost {
       _recordRecentFilesPersistenceError(error);
       return false;
     }
-    _recentFilesPersistenceError = null;
     if (changed && notifyListeners && !_bookmarkRetentionDisposed) {
       this.notifyListeners();
     }
