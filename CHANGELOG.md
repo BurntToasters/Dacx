@@ -18,6 +18,22 @@
 ### ℹ️ Enjoying Dacx? Consider [❤️ Supporting Me! ❤️](https://rosie.run/support)
 
 ## Changes in `v1.1.1-beta.1:`
+- **Update - Subtitles:** The video engine now draws subtitles. The text has an outline, sits inside the picture and grows with the video. Before, it was small text on a translucent box at the bottom of the window. Low-resolution videos show softer text. Saved screenshots still contain no subtitles.
+- **Fix - Subtitle settings:** Font size, vertical position, outline size and colors now take effect. Before, they did nothing.
+- **Fix - Image subtitles:** Image subtitles, such as PGS tracks from Blu-ray files, now appear.
+- **Fix - Slow close:** On Windows and Linux, the window now disappears as soon as you close Dacx. Dacx then saves its state and ends directly, instead of shutting down the engine piece by piece. This targets the 1 to 2 second freeze when closing on Windows.
+- **Fix - Opening a file while closing:** On Windows, a file that you open while Dacx is closing now opens in a new window instead of getting lost.
+- **Fix - Failed Windows update:** When an update cannot be installed, Windows now puts the previous version back. If no version is left, a message shows where to download Dacx.
+- **Fix - System media controls:** The controls in Windows, macOS and Linux now change to paused as soon as you pause. Before, they often kept showing that Dacx was playing.
+- **Fix - Seek bar:** The time and the preview picture shown on hover now match the place a click seeks to. Chapter ticks, bookmarks and the A-B range are drawn at their exact positions.
+- **Fix - Replay:** Audio tracks, subtitle tracks and album art stay available after a file ends and you play it again.
+- **Fix - Saved positions:** A short read error no longer erases the saved playback positions.
+- **Fix - Recent files:** Recent files on a network share that does not answer no longer delay closing Dacx.
+- **Fix - Adding many files:** Adding hundreds of files at once is much faster on macOS.
+- **Codebase:** Removed about 1,600 lines of unused code, including the build scripts for the retired DEB and RPM packages.
+- **Testing:** Audit 13 adds documented failure modes and E2E tests for the fixes above, each writing a JSON report under `test-results/e2e/<os>/`. Subtitles and track lists are tested with the real playback engine on Windows, macOS and Linux.
+- **Flutter:** Updated FVM to `3.50.4`.
+- **PKG:** Updated dependencies. Dart package updates now skip versions that were published less than 72 hours ago.
 
 ## Changes in `v1.1.0:`
 ### IMPORTANT: This release contains breaking changes - DEB and RPM packages are now fully retired and no-longer offered.
