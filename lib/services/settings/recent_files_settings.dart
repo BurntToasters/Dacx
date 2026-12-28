@@ -252,9 +252,22 @@ mixin _RecentFilesSettings on _SettingsHost {
     }
   }
 
+  String? _bookmarkMapRaw;
+  Map<String, String> _bookmarkMapCache = const <String, String>{};
+
+  /// A fresh, mutable copy. The decoded map is reused while the stored string
+  /// is unchanged; this runs on every queue change.
   Map<String, String> _readBookmarkMap() {
     final raw = _prefs.stringOrNull(_kFileBookmarks);
     if (raw == null || raw.isEmpty) return <String, String>{};
+    if (!identical(raw, _bookmarkMapRaw)) {
+      _bookmarkMapCache = _decodeBookmarkMap(raw);
+      _bookmarkMapRaw = raw;
+    }
+    return Map<String, String>.of(_bookmarkMapCache);
+  }
+
+  Map<String, String> _decodeBookmarkMap(String raw) {
     try {
       final decoded = jsonDecode(raw);
       if (decoded is Map) {
@@ -295,6 +308,20 @@ mixin _RecentFilesSettings on _SettingsHost {
     if (map[normalized] == bookmark) return;
     map[normalized] = bookmark;
     _writeBookmarkMap(map);
+  }
+
+  /// Stores several bookmarks with one write.
+  void setFileBookmarks(Map<String, String> bookmarks) {
+    final map = _readBookmarkMap();
+    var changed = false;
+    bookmarks.forEach((path, bookmark) {
+      final normalized = path.trim();
+      if (!_isSafeFilePath(normalized) || bookmark.isEmpty) return;
+      if (map[normalized] == bookmark) return;
+      map[normalized] = bookmark;
+      changed = true;
+    });
+    if (changed) _writeBookmarkMap(map);
   }
 
   void removeFileBookmark(String path) {
@@ -357,14 +384,13 @@ mixin _RecentFilesSettings on _SettingsHost {
     final map = _readBookmarkMap();
     if (map.isEmpty) return false;
     final pinned = screenshotDir;
-    final retained = <String>{
-      ...keep,
-      ?pinned,
-      for (final paths in _retainedBookmarks.values) ...paths,
-    };
+    final retained = _normalizeRetainedPaths([...keep, ?pinned]);
+    for (final paths in _retainedBookmarks.values) {
+      retained.addAll(paths);
+    }
     final before = map.length;
     map.removeWhere(
-      (k, _) => !BookmarkRetentionPolicy.shouldKeepKey(k, retained),
+      (k, _) => !BookmarkRetentionPolicy.coversAnyNormalized(k, retained),
     );
     if (map.length == before) return false;
     _writeBookmarkMap(map);

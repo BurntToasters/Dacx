@@ -69,14 +69,25 @@ extension _SourceQueueIntake on SourceLoadCoordinator {
     final media = <PlayableSource>[];
     var inaccessible = 0;
     var appendedAfterLoad = false;
+    final local = paths
+        .where((path) => !PlayableSource.isSupportedUrl(path))
+        .toList(growable: false);
+    await captureBookmarksFor(local);
+    var folders = const <String>{};
+    var files = const <String>{};
+    try {
+      folders = await PathProbe.existingDirectories(local);
+      if (!isHeadlessMedia()) files = await PathProbe.existingFiles(local);
+    } catch (_) {
+      // Fall through: local files count as inaccessible below.
+    }
     for (final path in paths) {
       if (PlayableSource.isSupportedUrl(path)) {
         media.add(PlayableSource.url(path));
         continue;
       }
-      await captureBookmarkFor(path);
       try {
-        if (await PathProbe.directoryExists(path)) {
+        if (folders.contains(path)) {
           final outcome = await scanFolder(path);
           if (outcome == null) continue;
           final scanned = outcome.result.paths
@@ -111,16 +122,9 @@ extension _SourceQueueIntake on SourceLoadCoordinator {
         }
         continue;
       }
-      if (!isHeadlessMedia()) {
-        try {
-          if (!await PathProbe.fileExists(path)) {
-            inaccessible++;
-            continue;
-          }
-        } catch (_) {
-          inaccessible++;
-          continue;
-        }
+      if (!isHeadlessMedia() && !files.contains(path)) {
+        inaccessible++;
+        continue;
       }
       media.add(PlayableSource.file(path));
     }

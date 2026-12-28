@@ -267,12 +267,17 @@ class SourceLoadCoordinator {
     return existing;
   }
 
-  Future<void> captureBookmarkFor(String path) async {
+  Future<void> captureBookmarkFor(String path) => captureBookmarksFor([path]);
+
+  /// Creates every bookmark first and stores them in one write.
+  Future<void> captureBookmarksFor(Iterable<String> paths) async {
     if (!BookmarkService.isSupported) return;
-    final bookmark = await BookmarkService.createBookmark(path);
-    if (bookmark != null && bookmark.isNotEmpty) {
-      settings.setFileBookmark(path, bookmark);
+    final created = <String, String>{};
+    for (final path in paths) {
+      final bookmark = await BookmarkService.createBookmark(path);
+      if (bookmark != null && bookmark.isNotEmpty) created[path] = bookmark;
     }
+    if (created.isNotEmpty) settings.setFileBookmarks(created);
   }
 
   void _handleLoadValidationFailure({

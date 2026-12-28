@@ -116,9 +116,7 @@ class PlayerOpenActions {
       return;
     }
     pickers.rememberLastOpenDirectory(paths.first);
-    for (final path in paths) {
-      await sourceLoad.captureBookmarkFor(path);
-    }
+    await sourceLoad.captureBookmarksFor(paths);
     sourceLoad.enqueue(paths, playNow: true, origin: SourceOrigin.fileDialog);
   }
 

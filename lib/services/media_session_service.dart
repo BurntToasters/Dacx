@@ -232,7 +232,9 @@ class MediaSessionService {
       return;
     }
     await _safeInvoke('update', {
-      'title': _lastTitle ?? '',
+      // macOS windows share one Now Playing entry, so each update restores its
+      // window's title. On Windows a title republishes the whole display.
+      if (!Platform.isWindows) 'title': _lastTitle ?? '',
       'positionMs': position.inMilliseconds,
       'playing': playing,
       'durationMs': _lastDuration.inMilliseconds,

@@ -15,6 +15,10 @@ abstract final class PathProbe {
   static Future<Set<String>> existingFiles(List<String> paths) async =>
       (await _run(paths, directories: false)).toSet();
 
+  /// Returns the subset of [paths] that exist as directories.
+  static Future<Set<String>> existingDirectories(List<String> paths) async =>
+      (await _run(paths, directories: true)).toSet();
+
   static Future<Uint8List?> readHead(String path, int bytes) async {
     final count = bytes < 0 ? 0 : bytes;
     if (runInline) return _readHead(path, count);
