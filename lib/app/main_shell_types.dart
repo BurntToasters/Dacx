@@ -14,14 +14,12 @@ class _ThemeInputs {
   final bool blurEnabled;
   final double blurStrength;
   final double blurUiOpacity;
-  final double popupAlpha;
 
   const _ThemeInputs({
     required this.seed,
     required this.blurEnabled,
     required this.blurStrength,
     required this.blurUiOpacity,
-    required this.popupAlpha,
   });
 
   @override
@@ -30,17 +28,11 @@ class _ThemeInputs {
       other.seed.toARGB32() == seed.toARGB32() &&
       other.blurEnabled == blurEnabled &&
       other.blurStrength == blurStrength &&
-      other.blurUiOpacity == blurUiOpacity &&
-      other.popupAlpha == popupAlpha;
+      other.blurUiOpacity == blurUiOpacity;
 
   @override
-  int get hashCode => Object.hash(
-    seed.toARGB32(),
-    blurEnabled,
-    blurStrength,
-    blurUiOpacity,
-    popupAlpha,
-  );
+  int get hashCode =>
+      Object.hash(seed.toARGB32(), blurEnabled, blurStrength, blurUiOpacity);
 }
 
 class _ShellInputs {

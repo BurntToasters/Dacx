@@ -441,11 +441,6 @@ class _DacxAppState extends State<DacxApp>
             blurEnabled
         ? lerpDouble(0.22, 0.82, Curves.easeOut.transform(opacitySliderT))!
         : 1.0;
-    final popupAlpha = blurEnabled
-        ? ((Platform.isWindows || Platform.isMacOS || Platform.isLinux)
-              ? (blurUiOpacity + 0.12).clamp(0.0, 1.0)
-              : 0.96)
-        : 1.0;
     return _ShellInputs(
       themeMode: s.themeMode,
       theme: _ThemeInputs(
@@ -453,7 +448,6 @@ class _DacxAppState extends State<DacxApp>
         blurEnabled: blurEnabled,
         blurStrength: s.windowBlurStrength,
         blurUiOpacity: blurUiOpacity,
-        popupAlpha: popupAlpha,
       ),
     );
   }
@@ -920,6 +914,8 @@ class _DacxAppState extends State<DacxApp>
     WindowVisuals visuals,
     _ThemeInputs inputs,
   ) {
+    // Menus open over other controls, so they stay opaque with blur on too.
+    final menuColor = visuals.panelTopColor.withValues(alpha: 1);
     return ThemeData(
       colorScheme: scheme,
       useMaterial3: true,
@@ -927,10 +923,10 @@ class _DacxAppState extends State<DacxApp>
       scaffoldBackgroundColor: inputs.blurEnabled
           ? Colors.transparent
           : visuals.windowBottomColor,
-      canvasColor: visuals.panelTopColor,
+      canvasColor: menuColor,
       dividerColor: visuals.dividerColor,
       popupMenuTheme: PopupMenuThemeData(
-        color: visuals.panelTopColor.withValues(alpha: inputs.popupAlpha),
+        color: menuColor,
         surfaceTintColor: Colors.transparent,
         elevation: inputs.blurEnabled
             ? (4.0 * (1.0 - inputs.blurStrength)).clamp(1.0, 4.0)
