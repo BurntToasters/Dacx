@@ -532,7 +532,9 @@ class _DacxAppState extends State<DacxApp>
     if (Platform.isWindows) {
       try {
         // From here a new launch must open its own window, not reach this one.
-        await _windowVisualsChannel.invokeMethod<bool>('beginExit');
+        await _windowVisualsChannel
+            .invokeMethod<bool>('beginExit')
+            .timeout(AppExitHooks.defaultTimeout);
       } catch (e) {
         if (kDebugMode) {
           debugPrint('Dacx: beginExit failed: $e');
