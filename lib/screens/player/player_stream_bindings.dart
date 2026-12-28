@@ -82,6 +82,7 @@ class PlayerStreamBindings {
         }
         advancedPlayback.setDuration(dur);
         update(() => player.duration = dur);
+        sourceLoad.onDuration(dur);
         media.onDuration(dur);
         if (dur.inMilliseconds > 0 && debugLogEnabled()) {
           log(

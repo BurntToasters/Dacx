@@ -10,6 +10,10 @@ enum ResumeApplyAction { skip, waitForDuration, clearStored, seek }
 abstract final class ResumePlaybackPolicy {
   static const int durationPollAttempts = 20;
 
+  /// A length that arrives later than the polls still resumes the file, but
+  /// only while playback is this close to the beginning.
+  static const Duration lateResumeLimit = Duration(seconds: 5);
+
   static ResumeApplyAction applyAction({
     required int? resumeMs,
     required int durationMs,

@@ -348,8 +348,9 @@ class SourceLoadCoordinator {
         forcePlay: forcePlay,
         isPlaying: player.isPlaying,
       )) {
+        // Not a toggle: the file may still be opening and start by itself.
         unawaited(
-          playerService.playPause().catchError((Object e) {
+          playerService.play().catchError((Object e) {
             log(
               'source_load_autoplay_failed',
               category: DebugLogCategory.playback,
@@ -626,6 +627,7 @@ class SourceLoadCoordinator {
         player.beginSourceLoad(normalizedSource, ext);
         media.clearDisplayMetadata();
       });
+      _waitingResume = null;
       await advancedPlayback.setSource(normalizedSource);
       log(
         'media_type_initial_state',
@@ -759,11 +761,15 @@ class SourceLoadCoordinator {
 
   // ── Resume position ─────────────────────────────────
 
+  /// Saved position of the loaded file while its length is still unknown.
+  ({String path, int ms, int gen})? _waitingResume;
+
   void persistResumePosition({bool requirePlaying = false}) {
     if (!settings.resumePlaybackEnabled) return;
     if (requirePlaying && !player.isPlaying) return;
     final path = player.resumePathInProgress;
-    if (path == null) return;
+    // Until the saved position is used or dropped, it must not be replaced.
+    if (path == null || path == _waitingResume?.path) return;
     final action = ResumePlaybackPolicy.persistAction(
       position: player.position,
       duration: player.duration,
@@ -778,9 +784,29 @@ class SourceLoadCoordinator {
     }
   }
 
-  Future<void> _maybeApplyResume(String path, {int? gen}) async {
-    if (gen != null && !playback.isLoadCurrent(gen)) return;
-    final l10n = this.l10n();
+  /// The length of the loaded file became known or changed.
+  void onDuration(Duration duration) {
+    final waiting = _waitingResume;
+    if (waiting == null || duration <= Duration.zero) return;
+    if (!playback.isLoadCurrent(waiting.gen)) return;
+    _waitingResume = null;
+    // Playback has moved on, or the user chose another place.
+    if (player.position > ResumePlaybackPolicy.lateResumeLimit) return;
+    unawaited(
+      _runResumeAction(
+        ResumePlaybackPolicy.applyAction(
+          resumeMs: waiting.ms,
+          durationMs: duration.inMilliseconds,
+        ),
+        path: waiting.path,
+        ms: waiting.ms,
+        gen: waiting.gen,
+      ),
+    );
+  }
+
+  Future<void> _maybeApplyResume(String path, {required int gen}) async {
+    if (!playback.isLoadCurrent(gen)) return;
     final ms = settings.resumePositionFor(path);
     var action = ResumePlaybackPolicy.applyAction(
       resumeMs: ms,
@@ -795,7 +821,7 @@ class SourceLoadCoordinator {
       await Future<void>.delayed(_durationPollInterval);
       if (isDisposed() ||
           player.currentFile != path ||
-          (gen != null && !playback.isLoadCurrent(gen))) {
+          !playback.isLoadCurrent(gen)) {
         return;
       }
       action = ResumePlaybackPolicy.applyAction(
@@ -803,6 +829,20 @@ class SourceLoadCoordinator {
         durationMs: player.duration.inMilliseconds,
       );
     }
+    if (ms == null) return;
+    if (action == ResumeApplyAction.waitForDuration) {
+      _waitingResume = (path: path, ms: ms, gen: gen);
+      return;
+    }
+    await _runResumeAction(action, path: path, ms: ms, gen: gen);
+  }
+
+  Future<void> _runResumeAction(
+    ResumeApplyAction action, {
+    required String path,
+    required int ms,
+    required int gen,
+  }) async {
     switch (action) {
       case ResumeApplyAction.skip:
       case ResumeApplyAction.waitForDuration:
@@ -813,10 +853,11 @@ class SourceLoadCoordinator {
       case ResumeApplyAction.seek:
         break;
     }
-    if (gen != null && !playback.isLoadCurrent(gen)) return;
+    if (!playback.isLoadCurrent(gen)) return;
+    final l10n = this.l10n();
     try {
-      await playerService.seek(Duration(milliseconds: ms!));
-      if (isMounted() && (gen == null || playback.isLoadCurrent(gen))) {
+      await playerService.seek(Duration(milliseconds: ms));
+      if (isMounted() && playback.isLoadCurrent(gen)) {
         showOsd(
           l10n.osdResumedAt(
             ResumePlaybackPolicy.formatHms(Duration(milliseconds: ms)),
