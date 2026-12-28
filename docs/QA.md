@@ -388,6 +388,16 @@ Tick items as you go before a stable cut. Fix failures as they surface rather th
 - [ ] Hover the seek bar on a file with chapters: chapter ticks are visible, and the hover label names the chapter under the pointer
 - [ ] Open Media info on an audio file and on a video file: the audio file shows no video rows, and the video file shows its video codec and frame rate
 
+## 1.1.1 changes
+
+- [ ] Windows: close Dacx with the title-bar button, once idle and once while a video plays; the window disappears at once, and Event Viewer shows no new error (event ID 1000) for `dacx.exe`
+- [ ] Windows: open a file from Explorer right after closing Dacx; the file opens in a new window
+- [ ] Windows, with an older Dacx installed: run `msiexec /i Dacx-Windows-x64.msi /qb` and press Cancel while files are copied; the old version still starts, and Installed apps lists Dacx once
+- [ ] Subtitles: a text track and an image track (PGS) appear; font size, vertical position, outline size and colors in Advanced playback change the text; a saved screenshot contains no subtitles
+- [ ] Pause and resume a few times; the system media controls follow every time
+- [ ] Seek bar: hover near the start, the middle and the end, then click; playback continues at the time that was shown
+- [ ] Let a file with several audio tracks play to its end, then replay it; the ⋯ menu still lists the tracks
+
 ## Trust smoke
 
 - [ ] Unsupported / unsafe paths (e.g. credential URLs) are refused with feedback
