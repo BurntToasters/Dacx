@@ -161,6 +161,18 @@ class TrackChapterController {
         fallbackLabel: l10n().trackFallbackLabel(fallbackId),
       );
 
+  /// The track in use, from `aid` or `sid`. The track stream reports only
+  /// "auto" when the engine chose, and misses files added by the user.
+  Future<String?> _activeTrackId(String property, String? reported) async {
+    try {
+      final id = await playerService.getProperty(property);
+      if (id != null && id.isNotEmpty && id != 'auto') return id;
+    } catch (_) {
+      // Fall back to the reported track.
+    }
+    return reported;
+  }
+
   Future<void> cycleAudioTrack() async {
     final l10n = this.l10n();
     final tracks = player.currentTracks;
@@ -169,7 +181,12 @@ class TrackChapterController {
         .where((t) => t.id != 'auto' && t.id != 'no')
         .toList(growable: false);
     if (!TrackCyclePolicy.canCycle(selectableCount: list.length)) return;
-    final current = player.currentTrackSelection?.audio.id;
+    final startGeneration = playback.loadGeneration;
+    final current = await _activeTrackId(
+      'aid',
+      player.currentTrackSelection?.audio.id,
+    );
+    if (!_selectionContextCurrent(startGeneration)) return;
     final idx = list.indexWhere((t) => t.id == current);
     final next =
         list[TrackCyclePolicy.nextIndex(
@@ -192,7 +209,12 @@ class TrackChapterController {
       ...tracks.subtitle.where((t) => t.id != 'auto' && t.id != 'no'),
     ];
     if (list.length <= 1) return;
-    final current = player.currentTrackSelection?.subtitle.id;
+    final generation = playback.loadGeneration;
+    final current = await _activeTrackId(
+      'sid',
+      player.currentTrackSelection?.subtitle.id,
+    );
+    if (!_selectionContextCurrent(generation)) return;
     final idx = list.indexWhere((t) => t.id == current);
     final next =
         list[TrackCyclePolicy.nextIndex(
@@ -222,8 +244,14 @@ class TrackChapterController {
     final l10n = this.l10n();
     final tracks = player.currentTracks;
     if (tracks == null) return;
-    if (player.subtitlesVisible) {
-      _rememberSubtitle(player.currentTrackSelection?.subtitle.id);
+    final generation = playback.loadGeneration;
+    final current = await _activeTrackId(
+      'sid',
+      player.currentTrackSelection?.subtitle.id,
+    );
+    if (!_selectionContextCurrent(generation)) return;
+    if (player.subtitlesVisible && current != 'no') {
+      _rememberSubtitle(current);
       final ok = await playerService.setSubtitleTrack(SubtitleTrack.no());
       if (!ok) return;
       player.subtitlesVisible = false;
