@@ -303,7 +303,13 @@ function main() {
   ensurePinnedSdkHealthy(pinned);
 
   console.log('▶ Resolving Dart/Flutter package graph and regenerating l10n');
-  run('fvm', ['flutter', 'pub', 'get']);
+  try {
+    run('fvm', ['flutter', 'pub', 'get', '--enforce-lockfile']);
+  } catch (e) {
+    throw new Error(
+      `${e.message}\n  If pubspec.yaml or .fvmrc changed, run \`npm run u\` to update pubspec.lock, then retry.`,
+    );
+  }
   run('fvm', ['flutter', 'gen-l10n']);
 
   ensurePubBinOnPath();

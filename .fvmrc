@@ -1,3 +1,4 @@
 {
-  "flutter": "3.50.4"
+  "flutter": "3.50.4",
+  "runPubGetOnSdkChanges": false
 }

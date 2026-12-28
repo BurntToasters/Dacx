@@ -74,6 +74,9 @@ jobs:
           export PATH="$PUB_BIN:$PATH"
           npm run setup:flutter
 
+      - name: Pub publish-age gate E2E
+        run: npm run test:pub-safe-update
+
       - name: Check formatting
         run: npm run format:check
 

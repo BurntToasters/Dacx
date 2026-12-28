@@ -296,7 +296,7 @@ function main() {
     null,
     results,
   );
-  runCommand("pub-get", "fvm", ["flutter", "pub", "get"], null, results);
+  runCommand("pub-get", "fvm", ["flutter", "pub", "get", "--enforce-lockfile"], null, results);
   runCommand("static", "node", ["scripts/check-static.js"], null, results);
   runCommand("hygiene", "node", ["scripts/check-hygiene.js"], null, results);
   runCommand(
