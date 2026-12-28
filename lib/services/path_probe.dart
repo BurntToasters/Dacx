@@ -26,9 +26,12 @@ abstract final class PathProbe {
 
   static Future<Uint8List?> readHead(String path, int bytes) async {
     final count = bytes < 0 ? 0 : bytes;
-    if (runInline) return _readHead(path, count);
-    return Isolate.run(() => _readHead(path, count));
+    return offUi(() => readFileHead(path, count));
   }
+
+  /// Runs blocking file work away from the UI isolate.
+  static Future<T> offUi<T>(T Function() work) async =>
+      runInline ? work() : await Isolate.run(work);
 
   static Future<bool> fileExists(String path) async =>
       (await _run([path], directories: false)).isNotEmpty;
@@ -67,7 +70,7 @@ List<String> _existing(List<String> paths, {required bool directories}) {
 }
 
 /// Reads the first [bytes] bytes; null when [path] is not a readable file.
-Uint8List? _readHead(String path, int bytes) {
+Uint8List? readFileHead(String path, int bytes) {
   RandomAccessFile? file;
   try {
     file = File(path).openSync();

@@ -6,6 +6,7 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import '../playback/seek_preview_utils.dart';
+import 'media_reference_guard.dart';
 
 /// Generates thumbnail previews for the seek bar by running a hidden,
 /// muted secondary [Player] that we seek to the requested timestamp and
@@ -41,6 +42,7 @@ class SeekPreviewService {
   static const int _thumbWidth = 320;
 
   Player? _player;
+  MediaReferenceGuard? _references;
   // ignore: unused_field
   VideoController? _controller; // Keep alive
   String? _loadedPath;
@@ -112,6 +114,8 @@ class SeekPreviewService {
     final p = _player;
     if (p == null) return;
     try {
+      await _references?.prepare(normalized);
+      if (_disposed || generation != _sourceGeneration || _player != p) return;
       await p.open(Media(normalized), play: false);
       if (_disposed || generation != _sourceGeneration) return;
       try {
@@ -139,6 +143,7 @@ class SeekPreviewService {
     final controller = VideoController(player);
     _player = player;
     _controller = controller;
+    _references = MediaReferenceGuard(player);
     try {
       await player.setVolume(0);
     } catch (e) {
@@ -432,6 +437,7 @@ class SeekPreviewService {
     final p = _player;
     _controller = null;
     _player = null;
+    _references = null;
     _loadedPath = null;
     _tuned = false;
     if (p != null) {

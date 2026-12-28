@@ -11,14 +11,18 @@ abstract final class PlaylistSniff {
   static const headBytes = 4 * 1024;
 
   static PlaylistKind kindOf(List<int> head) {
-    final text = _decode(
+    final text = textOf(
       head.length > headBytes ? head.sublist(0, headBytes) : head,
-    ).trimLeft().toLowerCase();
+    );
     final hasHeader =
         text.startsWith('#extm3u') || text.startsWith('[playlist]');
     if (!hasHeader) return PlaylistKind.none;
     return text.contains('#ext-x-') ? PlaylistKind.hls : PlaylistKind.plain;
   }
+
+  /// The head as lowercase text, without a byte order mark or leading space.
+  static String textOf(List<int> head) =>
+      _decode(head).trimLeft().toLowerCase();
 
   static Future<PlaylistKind> probeFile(String path) async {
     final head = await PathProbe.readHead(path, headBytes);
