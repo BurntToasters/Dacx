@@ -80,6 +80,7 @@ extension _PlayerScreenLayout on _PlayerScreenState {
             onSeekStart: _transport.onSeekStart,
             onSeekChange: _transport.onSeekChange,
             onSeekEnd: _transport.onSeekEnd,
+            onSeekCancel: _transport.onSeekCancel,
             onDragWindow: _window.startWindowDrag,
           );
         },
@@ -147,6 +148,7 @@ extension _PlayerScreenLayout on _PlayerScreenState {
       onSeekStart: _transport.onSeekStart,
       onSeekChange: _transport.onSeekChange,
       onSeekEnd: _transport.onSeekEnd,
+      onSeekCancel: _transport.onSeekCancel,
       onPlayPause: _transport.onControlPlayPause,
       onStop: () async {
         _log('control_stop_pressed', category: DebugLogCategory.ui);

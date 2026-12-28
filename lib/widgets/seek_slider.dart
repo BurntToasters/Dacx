@@ -77,6 +77,66 @@ class SeekDurationLabel extends StatelessWidget {
   }
 }
 
+/// A [Slider] for seeking. Flutter reports no end when a slider is removed
+/// during a drag, so this calls [onSeekCancel] instead.
+class SeekDragSlider extends StatefulWidget {
+  const SeekDragSlider({
+    super.key,
+    required this.value,
+    required this.max,
+    required this.onSeekStart,
+    required this.onSeekChange,
+    required this.onSeekEnd,
+    this.onSeekCancel,
+    this.enabled = true,
+    this.sliderKey,
+  });
+
+  final double value;
+  final double max;
+  final VoidCallback onSeekStart;
+  final ValueChanged<double> onSeekChange;
+  final ValueChanged<double> onSeekEnd;
+  final VoidCallback? onSeekCancel;
+  final bool enabled;
+  final Key? sliderKey;
+
+  @override
+  State<SeekDragSlider> createState() => _SeekDragSliderState();
+}
+
+class _SeekDragSliderState extends State<SeekDragSlider> {
+  bool _dragging = false;
+
+  @override
+  void dispose() {
+    if (_dragging) widget.onSeekCancel?.call();
+    super.dispose();
+  }
+
+  void _start(double _) {
+    _dragging = true;
+    widget.onSeekStart();
+  }
+
+  void _end(double value) {
+    _dragging = false;
+    widget.onSeekEnd(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Slider(
+      key: widget.sliderKey,
+      value: widget.value,
+      max: widget.max,
+      onChangeStart: widget.enabled ? _start : null,
+      onChanged: widget.enabled ? widget.onSeekChange : null,
+      onChangeEnd: widget.enabled ? _end : null,
+    );
+  }
+}
+
 class SeekSliderWithHover extends StatefulWidget {
   const SeekSliderWithHover({
     super.key,
@@ -85,6 +145,7 @@ class SeekSliderWithHover extends StatefulWidget {
     required this.onSeekStart,
     required this.onSeekChange,
     required this.onSeekEnd,
+    this.onSeekCancel,
     this.previewService,
     this.previewEnabled = false,
     this.markerPositions = const [],
@@ -98,6 +159,7 @@ class SeekSliderWithHover extends StatefulWidget {
   final VoidCallback onSeekStart;
   final ValueChanged<double> onSeekChange;
   final ValueChanged<double> onSeekEnd;
+  final VoidCallback? onSeekCancel;
   final SeekPreviewService? previewService;
   final bool previewEnabled;
   final List<SeekMarker> markerPositions;
@@ -374,15 +436,16 @@ class _SeekSliderWithHoverState extends State<SeekSliderWithHover> {
                       _previewBytes = null;
                     });
                   },
-                  child: Slider(
+                  child: SeekDragSlider(
                     value: widget.position.inMilliseconds.toDouble().clamp(
                       0.0,
                       maxMs,
                     ),
                     max: maxMs,
-                    onChangeStart: (_) => widget.onSeekStart(),
-                    onChanged: widget.onSeekChange,
-                    onChangeEnd: widget.onSeekEnd,
+                    onSeekStart: widget.onSeekStart,
+                    onSeekChange: widget.onSeekChange,
+                    onSeekEnd: widget.onSeekEnd,
+                    onSeekCancel: widget.onSeekCancel,
                   ),
                 ),
                 if (_hoverFraction != null && maxMs > 0)

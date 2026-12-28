@@ -131,6 +131,7 @@ class PlayerController {
     position = Duration.zero;
     duration = Duration.zero;
     isBuffering = false;
+    isSeeking = false;
   }
 
   void clearSourceOnLoadFailure() {
