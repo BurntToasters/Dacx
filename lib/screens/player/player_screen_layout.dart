@@ -112,7 +112,10 @@ extension _PlayerScreenLayout on _PlayerScreenState {
                 onPointerDown: _window.pointerDownInChrome,
                 onPointerUp: _window.pointerUpInChrome,
                 onHiddenWithFocus: _restoreFocusAfterHide,
-                child: CustomTitleBar(title: _windowTitle()),
+                child: CustomTitleBar(
+                  title: _windowTitle(),
+                  onLeaveFullscreen: _window.exitFullscreen,
+                ),
               ),
             ),
             Positioned(

@@ -11,7 +11,15 @@ import '../theme/glass_decorations.dart';
 
 /// Custom title bar for Windows and macOS. Returns [SizedBox.shrink] on Linux.
 class CustomTitleBar extends StatefulWidget {
-  const CustomTitleBar({super.key, this.title = 'Dacx'});
+  const CustomTitleBar({
+    super.key,
+    this.title = 'Dacx',
+    this.onLeaveFullscreen,
+  });
+
+  /// Set while the window is fullscreen. The window buttons and a double-click
+  /// then leave fullscreen instead of changing the window underneath it.
+  final Future<void> Function()? onLeaveFullscreen;
 
   /// Tests show the window buttons on any host; null keeps the platform rule.
   @visibleForTesting
@@ -135,6 +143,8 @@ class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
 
     final showWindowControls =
         CustomTitleBar.debugWindowControlsOverride ?? !isMac;
+    final leaveFullscreen = widget.onLeaveFullscreen;
+    final restores = _isMaximized || leaveFullscreen != null;
 
     return GlassChrome(
       height: isMac ? 38 : 32,
@@ -144,11 +154,13 @@ class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
           Expanded(
             child: GestureDetector(
               behavior: HitTestBehavior.translucent,
-              onPanStart: (_) {
-                unawaited(windowManager.startDragging());
-              },
+              onPanStart: leaveFullscreen != null
+                  ? null
+                  : (_) => unawaited(windowManager.startDragging()),
               onDoubleTap: () async {
-                if (await windowManager.isMaximized()) {
+                if (leaveFullscreen != null) {
+                  await leaveFullscreen();
+                } else if (await windowManager.isMaximized()) {
                   await windowManager.unmaximize();
                 } else {
                   await windowManager.maximize();
@@ -187,18 +199,24 @@ class _CustomTitleBarState extends State<CustomTitleBar> with WindowListener {
             _WindowButton(
               icon: Icons.minimize,
               semanticLabel: l10n.windowMinimize,
-              onPressed: windowManager.minimize,
+              onPressed: () async {
+                // Windows ignores a minimize request in fullscreen.
+                await leaveFullscreen?.call();
+                await windowManager.minimize();
+              },
               hoverColor: colorScheme.hoverFill,
               iconColor: colorScheme.textMedium,
             ),
             _WindowButton(
-              icon: _isMaximized ? Icons.filter_none : Icons.crop_square,
-              iconSize: _isMaximized ? 14 : 16,
-              semanticLabel: _isMaximized
+              icon: restores ? Icons.filter_none : Icons.crop_square,
+              iconSize: restores ? 14 : 16,
+              semanticLabel: restores
                   ? l10n.windowRestore
                   : l10n.windowMaximize,
               onPressed: () async {
-                if (_isMaximized) {
+                if (leaveFullscreen != null) {
+                  await leaveFullscreen();
+                } else if (_isMaximized) {
                   await windowManager.unmaximize();
                 } else {
                   await windowManager.maximize();
