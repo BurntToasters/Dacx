@@ -249,10 +249,11 @@ class PlaylistService extends ChangeNotifier {
     if (_disposed) return 0;
     final missingPaths = checkedPaths.difference(existingPaths);
     if (missingPaths.isEmpty) return 0;
-    final current = this.current;
     final before = _items.length;
     final newIndexOf = <int, int>{};
+    var keptBeforeCurrent = 0;
     for (var i = 0, kept = 0; i < before; i++) {
+      if (i == _index) keptBeforeCurrent = kept;
       final source = _items[i];
       if (source.isFile && missingPaths.contains(source.value)) continue;
       newIndexOf[i] = kept++;
@@ -265,11 +266,10 @@ class PlaylistService extends ChangeNotifier {
     if (removed == 0) return 0;
     if (_items.isEmpty) {
       _index = -1;
-    } else if (current != null) {
-      final nextIndex = _items.indexOf(current);
-      _index = nextIndex >= 0 ? nextIndex : _index.clamp(0, _items.length - 1);
     } else {
-      _index = _index.clamp(0, _items.length - 1);
+      // Without the current item, go on with the next one that is left.
+      _index =
+          newIndexOf[_index] ?? keptBeforeCurrent.clamp(0, _items.length - 1);
     }
     if (_shuffle) _remapShuffleOrder((i) => newIndexOf[i]);
     notifyListeners();
