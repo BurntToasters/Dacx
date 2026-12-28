@@ -189,7 +189,14 @@ mixin _ResumeSettings on _SettingsHost {
     if (cached != null) {
       return Map<String, ResumeEntry>.of(cached);
     }
-    final result = _resumeStore.load();
+    final Map<String, ResumeEntry> result;
+    try {
+      result = _resumeStore.load();
+    } catch (e) {
+      // Not cached, so the positions are back once the file can be read.
+      if (kDebugMode) debugPrint('Dacx: resume positions read failed: $e');
+      return <String, ResumeEntry>{};
+    }
     _raiseResumeCounter(result);
     _resumePositionsCache = Map<String, ResumeEntry>.of(result);
     return result;
