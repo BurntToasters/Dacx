@@ -355,6 +355,74 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }
   }
+
+  final trackReport = Audit13Report(
+    'engine-tracks',
+    expectedIds: const ['M2.1', 'M2.2', 'M2.3', 'M2.4', 'M2.5'],
+  );
+  tearDownAll(trackReport.write);
+
+  testWidgets('track lists survive the end of a file and a replay', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      var tracks = const Tracks();
+      var selected = const Track();
+      var ends = 0;
+      for (final sub in [
+        service.tracksStream.listen((value) => tracks = value),
+        service.trackStream.listen((value) => selected = value),
+        service.completedStream.listen((done) => ends += done ? 1 : 0),
+      ]) {
+        addTearDown(sub.cancel);
+      }
+      bool listed() =>
+          tracks.video.any((track) => track.id == '1') &&
+          tracks.subtitle.any((track) => track.id == '1');
+
+      final video = p.join(dir.path, 'short.avi');
+      File(video).writeAsBytesSync(_rawAvi(width: 16, height: 16, frames: 12));
+      final subtitle = p.join(dir.path, 'short.srt');
+      File(subtitle)
+          .writeAsStringSync('1\n00:00:00,000 --> 00:00:05,000\ntext\n');
+      await service.setProperty('vid', 'auto');
+      await service.open(video, play: false);
+      await until(() async => tracks.video.any((track) => track.id == '1'));
+      await service.addExternalSubtitle(subtitle);
+      await until(() async => listed());
+      expect(listed(), isTrue, reason: 'before the end: $tracks');
+      await service.setSubtitleTrack(const SubtitleTrack('1', null, null));
+
+      Future<void> playToEnd(int nth) async {
+        await service.play();
+        await until(() async => ends == nth);
+        // The engine library empties its lists right after the end.
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        expect(ends, nth);
+      }
+
+      await playToEnd(1);
+      expect(listed(), isTrue, reason: 'after the end: $tracks');
+      trackReport.pass('M2.1');
+      expect(selected.subtitle.id, '1');
+      trackReport.pass('M2.3');
+      await playToEnd(2);
+      expect(listed(), isTrue, reason: 'after a replay: $tracks');
+      trackReport.pass('M2.2');
+
+      await service.open(media, play: false);
+      await until(() async => tracks.audio.any((track) => track.id == '1'));
+      expect(tracks.audio.map((track) => track.id), contains('1'));
+      expect(listed(), isFalse, reason: 'after another file: $tracks');
+      expect(tracks.video.map((track) => track.id), isNot(contains('1')));
+      expect(tracks.subtitle.map((track) => track.id), isNot(contains('1')));
+      trackReport.pass('M2.5');
+      await service.stop();
+      await until(() async => tracks == const Tracks());
+      expect(tracks, const Tracks());
+      trackReport.pass('M2.4');
+    });
+  });
 }
 
 /// Builds a minimal 25 fps AVI of grey 24-bit RGB frames (no index).

@@ -64,10 +64,21 @@ class PlayerService implements IPlayerService {
   Stream<double> get volumeStream => player.stream.volume;
   @override
   Stream<bool> get completedStream => player.stream.completed;
+
+  /// At the end of a file media_kit resets both to their defaults, although the
+  /// file stays loaded and a replay does not list its tracks again. Stop and
+  /// open reset them too, but only after the playlist became empty.
+  bool get _resetAtEnd =>
+      player.state.playlist.medias.isNotEmpty &&
+      player.state.tracks == const Tracks();
+
   @override
-  Stream<Tracks> get tracksStream => player.stream.tracks;
+  Stream<Tracks> get tracksStream =>
+      player.stream.tracks.where((_) => !_resetAtEnd);
   @override
-  Stream<Track> get trackStream => player.stream.track;
+  Stream<Track> get trackStream => player.stream.track.where(
+    (track) => track != const Track() || !_resetAtEnd,
+  );
   @override
   Stream<int?> get videoWidthStream => player.stream.width;
   @override
