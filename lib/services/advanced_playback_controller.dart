@@ -407,10 +407,13 @@ class AdvancedPlaybackController extends ChangeNotifier {
         'sub-outline-size',
         _settings.subtitleOutlineSize.toString(),
       ),
-      await _player.setProperty('sub-color', _settings.subtitleTextColor),
+      await _player.setProperty(
+        'sub-color',
+        _mpvColor(_settings.subtitleTextColor),
+      ),
       await _player.setProperty(
         'sub-border-color',
-        _settings.subtitleOutlineColor,
+        _mpvColor(_settings.subtitleOutlineColor),
       ),
     ];
     // Preserve authored ASS/SSA style declarations.
@@ -437,14 +440,19 @@ class AdvancedPlaybackController extends ChangeNotifier {
     );
     await _player.setProperty(
       'sub-color',
-      SettingsService.subtitleTextColorDefault,
+      _mpvColor(SettingsService.subtitleTextColorDefault),
     );
     await _player.setProperty(
       'sub-border-color',
-      SettingsService.subtitleOutlineColorDefault,
+      _mpvColor(SettingsService.subtitleOutlineColorDefault),
     );
     await _player.setProperty('sub-ass-override', 'no');
   }
+
+  /// The settings hold `#RRGGBBAA`; mpv expects `#AARRGGBB`.
+  static String _mpvColor(String color) => color.length == 9
+      ? '#${color.substring(7)}${color.substring(1, 7)}'
+      : color;
 
   static String _seconds(Duration value) =>
       (value.inMicroseconds / Duration.microsecondsPerSecond).toStringAsFixed(

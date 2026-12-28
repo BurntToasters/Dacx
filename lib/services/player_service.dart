@@ -48,7 +48,12 @@ abstract class IPlayerService {
 }
 
 class PlayerService implements IPlayerService {
-  final Player player = Player();
+  /// libass: the engine draws the subtitles itself. The text overlay that
+  /// media_kit uses without it ignores the subtitle settings and cannot show
+  /// image subtitles (PGS, VobSub).
+  final Player player = Player(
+    configuration: const PlayerConfiguration(libass: true),
+  );
   final StreamController<PlayerErrorEvent> _errorController =
       StreamController<PlayerErrorEvent>.broadcast();
 

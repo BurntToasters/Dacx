@@ -1,19 +1,25 @@
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:media_kit/src/player/native/core/native_library.dart';
 import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:dacx/models/playable_source.dart';
 import 'package:dacx/playback/audio_filter_chain.dart';
 import 'package:dacx/playback/media_info_format.dart';
 import 'package:dacx/playback/native_lib_policy.dart';
 import 'package:dacx/playback/native_runtime_probe.dart';
+import 'package:dacx/services/advanced_playback_controller.dart';
 import 'package:dacx/services/equalizer_service.dart';
 import 'package:dacx/services/player_service.dart';
+import 'package:dacx/services/settings_service.dart';
 
 import '../test/support/audit10_report.dart';
 import '../test/support/audit13_report.dart';
@@ -423,6 +429,196 @@ void main() {
       trackReport.pass('M2.4');
     });
   });
+
+  final subtitleReport = Audit13Report(
+    'engine-subtitles',
+    expectedIds: const [
+      'M6.1',
+      'M6.2',
+      'M6.3',
+      'M6.4',
+      'M6.5',
+      'M6.6',
+      'M6.7',
+      'M6.8',
+    ],
+  );
+  tearDownAll(subtitleReport.write);
+
+  testWidgets('subtitle settings and image subtitles are drawn', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      SharedPreferences.setMockInitialValues({
+        'settings_schema_version': SettingsService.currentSchemaVersion,
+        'advanced_playback_tools_enabled': true,
+      });
+      final settings = SettingsService(await SharedPreferences.getInstance());
+      addTearDown(settings.dispose);
+      final tools = AdvancedPlaybackController(
+        settings: settings,
+        player: service,
+      );
+      addTearDown(tools.dispose);
+
+      final video = p.join(dir.path, 'grey.avi');
+      File(video).writeAsBytesSync(_rawAvi(width: 640, height: 360, frames: 8));
+      final text = p.join(dir.path, 'text.srt');
+      File(text)
+          .writeAsStringSync('1\n00:00:00,000 --> 00:00:05,000\nMMMMMM\n');
+      await service.setProperty('vid', 'auto');
+      await service.open(video, play: false);
+      await tools.setSource(PlayableSource.file(video));
+      await until(
+        () async => await service.getProperty('video-params/w') == '640',
+      );
+      await service.addExternalSubtitle(text);
+      await until(
+        () async => (await service.getProperty('sub-text')) == 'MMMMMM',
+      );
+
+      Future<_Drawn> drawn({bool subtitles = true}) async => _Drawn.of(
+        (await service.player.screenshot(
+          format: 'image/png',
+          includeLibassSubtitles: subtitles,
+        ))!,
+      );
+      Future<_Drawn> styled({
+        int size = 60,
+        int position = 100,
+        double outline = 2,
+      }) async {
+        settings
+          ..subtitleFontSize = size
+          ..subtitlePosition = position
+          ..subtitleOutlineSize = outline
+          ..subtitleTextColor = '#FFFF00FF'
+          ..subtitleOutlineColor = '#0000FFFF';
+        await tools.applySubtitleAppearance();
+        expect(tools.error, isNull);
+        return drawn();
+      }
+
+      final plain = await drawn();
+      expect(plain.count, greaterThan(200), reason: 'no subtitle text');
+      subtitleReport.pass('M6.1');
+
+      final base = await styled();
+      expect(base.yellow, greaterThan(200), reason: 'text is not yellow');
+      expect(base.blue, greaterThan(50), reason: 'outline is not blue');
+      expect(base.magenta, 0);
+      subtitleReport.pass('M6.4');
+      expect(
+        (await styled(size: 30)).box.height,
+        lessThan(base.box.height * 0.7),
+      );
+      subtitleReport.pass('M6.2');
+      expect((await styled(position: 50)).box.bottom, lessThan(base.box.top));
+      subtitleReport.pass('M6.3');
+      expect((await styled(outline: 0)).blue, 0);
+      expect((await styled(outline: 4)).blue, greaterThan(base.blue));
+      subtitleReport.pass('M6.5');
+
+      await tools.setEnabled(false);
+      final restored = await drawn();
+      expect(restored.box, plain.box);
+      expect(restored.count, plain.count);
+      expect(restored.yellow, 0);
+      subtitleReport.pass('M6.7');
+
+      expect((await drawn(subtitles: false)).count, 0);
+      final saved = await service.screenshot(format: 'image/png');
+      expect((await _Drawn.of(saved!)).count, 0);
+      subtitleReport.pass('M6.8');
+
+      final image = p.join(dir.path, 'image.sup');
+      File(image).writeAsBytesSync(_pgsBox());
+      await service.addExternalSubtitle(image);
+      late _Drawn box;
+      await until(() async {
+        box = await drawn();
+        return box.box.height > 0 && box.box != plain.box;
+      });
+      // Scaled from its 320x180 canvas to the 640x360 video.
+      expect(box.box.left, closeTo(256, 4));
+      expect(box.box.top, closeTo(280, 4));
+      expect(box.box.width, closeTo(128, 8));
+      expect(box.box.height, closeTo(32, 8));
+      subtitleReport.pass('M6.6');
+    });
+  });
+}
+
+/// The pixels of a screenshot that differ from the grey test video.
+class _Drawn {
+  _Drawn(this.box, this.count, this.yellow, this.blue, this.magenta);
+
+  final Rect box;
+  final int count;
+  final int yellow;
+  final int blue;
+  final int magenta;
+
+  static Future<_Drawn> of(Uint8List png) async {
+    final image = await decodeImageFromList(png);
+    final bytes = (await image.toByteData(format: ui.ImageByteFormat.rawRgba))!
+        .buffer
+        .asUint8List();
+    var box = Rect.zero;
+    var count = 0, yellow = 0, blue = 0, magenta = 0;
+    for (var i = 0; i < bytes.length; i += 4) {
+      final (r, g, b) = (bytes[i], bytes[i + 1], bytes[i + 2]);
+      if ([r, g, b].every((c) => (c - 128).abs() < 24)) continue;
+      final pixel = i ~/ 4;
+      final at = Rect.fromLTWH(
+        (pixel % image.width).toDouble(),
+        (pixel ~/ image.width).toDouble(),
+        1,
+        1,
+      );
+      box = count == 0 ? at : box.expandToInclude(at);
+      count++;
+      if (r > 200 && g > 200 && b < 60) yellow++;
+      if (r < 60 && g < 60 && b > 200) blue++;
+      if (r > 200 && g < 60 && b > 200) magenta++;
+    }
+    image.dispose();
+    return _Drawn(box, count, yellow, blue, magenta);
+  }
+}
+
+/// A PGS image subtitle: a white 64x16 box at (128, 140) of a 320x180 canvas,
+/// shown from 0 to 5 s.
+Uint8List _pgsBox() {
+  final out = BytesBuilder();
+  void segment(int type, int seconds, List<int> body) {
+    out
+      ..add('PG'.codeUnits)
+      ..add((ByteData(8)..setUint32(0, seconds * 90000)).buffer.asUint8List())
+      ..addByte(type)
+      ..add([body.length >> 8, body.length & 0xff])
+      ..add(body);
+  }
+
+  const canvas = [1, 64, 0, 180, 16, 0];
+  const window = [1, 0, 0, 128, 0, 140, 0, 64, 0, 16];
+  // Every row: a run of 64 pixels in color 1, then the end of the line.
+  final rows = [
+    for (var y = 0; y < 16; y++) ...[0, 0xc0, 64, 1, 0, 0],
+  ];
+  const place = [0, 0, 0, 0, 0, 128, 0, 140];
+  segment(0x16, 0, [...canvas, 0, 0x80, 0, 0, 1, ...place]);
+  segment(0x17, 0, window);
+  segment(0x14, 0, [0, 0, 1, 235, 128, 128, 255]);
+  segment(0x15, 0, [
+    ...[0, 0, 0, 0xc0, 0, 0, rows.length + 4, 0, 64, 0, 16],
+    ...rows,
+  ]);
+  segment(0x80, 0, const []);
+  segment(0x16, 5, [...canvas, 1, 0, 0, 0, 0]);
+  segment(0x17, 5, window);
+  segment(0x80, 5, const []);
+  return out.takeBytes();
 }
 
 /// Builds a minimal 25 fps AVI of grey 24-bit RGB frames (no index).
