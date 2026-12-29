@@ -32,6 +32,25 @@ function isPrerelease(version) {
   return /-(?:alpha|beta)(?:[.-]?\d+)?$/iu.test(version);
 }
 
+function isBetaMetainfoVersion(version) {
+  return /(?:-|~)beta(?:[.-]|$)/iu.test(version);
+}
+
+function withDevelopmentType(tag, version) {
+  if (!isBetaMetainfoVersion(version)) return tag;
+  if (/\btype\s*=\s*"/u.test(tag)) {
+    return tag.replace(/\btype\s*=\s*"[^"]*"/u, 'type="development"');
+  }
+  return tag.replace(/<release\b([^>]*?)(\s*\/?)>/u, (_, attrs, close) => {
+    return `<release${attrs.replace(/\s+$/u, "")} type="development"${close}>`;
+  });
+}
+
+function releaseTag(version, date) {
+  const type = isBetaMetainfoVersion(version) ? ' type="development"' : "";
+  return `<release version="${version}" date="${date}"${type}/>`;
+}
+
 function lineEnding(text) {
   return text.includes("\r\n") ? "\r\n" : "\n";
 }
@@ -99,17 +118,17 @@ function updateMetainfo(text, version, failures) {
       if (!replacedCurrentVersion) {
         const refreshed = tag.includes("</release>")
           ? tag.replace(/\bdate="[^"]*"/u, `date="${today}"`)
-          : `<release version="${metaVersion}" date="${today}"/>`;
-        rebuiltEntries.push(refreshed);
+          : releaseTag(metaVersion, today);
+        rebuiltEntries.push(withDevelopmentType(refreshed, metaVersion));
         replacedCurrentVersion = true;
       }
       continue;
     }
-    rebuiltEntries.push(tag);
+    rebuiltEntries.push(withDevelopmentType(tag, tagVersion));
   }
 
   if (!replacedCurrentVersion) {
-    rebuiltEntries.unshift(`<release version="${metaVersion}" date="${today}"/>`);
+    rebuiltEntries.unshift(releaseTag(metaVersion, today));
   }
   rebuiltEntries.sort((a, b) => {
     const aVersion = a.match(releaseVersionRegex)?.[1] || "";

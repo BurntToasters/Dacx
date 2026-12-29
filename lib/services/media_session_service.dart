@@ -37,6 +37,10 @@ class MediaSessionService {
 
   static const mprisBaseName = 'dacx';
 
+  /// Test clock for MPRIS Seeked detection. Production uses a [Stopwatch].
+  @visibleForTesting
+  static Duration Function()? debugMprisNow;
+
   @visibleForTesting
   static String mprisPlayerName({
     required bool baseNameTaken,
@@ -363,6 +367,35 @@ class MediaSessionService {
   void dispatchIncomingCommandForTesting(MediaSessionCommand command) {
     _dispatchCommand(command);
   }
+
+  /// Starts the Linux adapter under `flutter test`, where [init] skips MPRIS
+  /// because the host has no durable session bus.
+  @visibleForTesting
+  void debugStartMprisAdapter({required bool enabled}) {
+    _enabled = enabled;
+    _platformAvailable = true;
+    runZonedGuarded(
+      () {
+        _mpris = _MprisAdapter(
+          mprisBaseName,
+          _dispatchCommand,
+          debugLog,
+          enabled: enabled,
+        );
+      },
+      (e, st) {
+        debugLog.log(
+          category: DebugLogCategory.system,
+          event: 'media_session_mpris_init_failed',
+          message: e.toString(),
+          severity: DebugSeverity.warn,
+        );
+      },
+    );
+  }
+
+  @visibleForTesting
+  DBusObject? get debugMprisObject => _mpris;
 }
 
 class MediaSessionCommand {
@@ -470,6 +503,67 @@ class MprisCommandGate {
   };
 }
 
+/// Whether an MPRIS position sample is a seek rather than playback.
+///
+/// Expected position is the last sample plus elapsed time times rate while
+/// playing, or the last sample while paused. A difference of more than about
+/// 1 s is a seek. The first sample after [reset] is never a seek.
+class MprisSeekedPolicy {
+  static const threshold = Duration(seconds: 1);
+
+  Duration? _lastPosition;
+  Duration? _lastAt;
+  bool _playing = false;
+  double _rate = 1;
+  bool _seen = false;
+
+  void reset() {
+    _lastPosition = null;
+    _lastAt = null;
+    _playing = false;
+    _seen = false;
+  }
+
+  void noteRate(double rate, Duration now) {
+    if (_seen) {
+      _lastPosition = _expected(now);
+      _lastAt = now;
+    }
+    _rate = rate;
+  }
+
+  bool shouldEmitSeeked({
+    required Duration position,
+    required bool playing,
+    required Duration now,
+  }) {
+    if (!_seen) {
+      _store(position, playing, now);
+      return false;
+    }
+    final delta = position - _expected(now);
+    final seeked = delta.abs() > threshold;
+    _store(position, playing, now);
+    return seeked;
+  }
+
+  Duration _expected(Duration now) {
+    final last = _lastPosition!;
+    if (!_playing) return last;
+    var elapsed = now - _lastAt!;
+    if (elapsed.isNegative) elapsed = Duration.zero;
+    return last +
+        Duration(microseconds: (elapsed.inMicroseconds * _rate).round());
+  }
+
+  void _store(Duration position, bool playing, Duration now) {
+    _lastPosition = position;
+    _playing = playing;
+    _lastAt = now;
+    _seen = true;
+  }
+}
+
 /// Linux MPRIS adapter built atop `anni_mpris_service`.
 class _MprisAdapter extends MPRISService {
   _MprisAdapter(
@@ -482,11 +576,11 @@ class _MprisAdapter extends MPRISService {
          identity: 'Dacx',
          desktopEntry: IdleInhibitService.mprisDesktopEntry(),
          emitSeekedSignal: false,
-         canPlay: true,
-         canPause: true,
-         canGoNext: true,
-         canGoPrevious: true,
-         canSeek: true,
+         canPlay: false,
+         canPause: false,
+         canGoNext: false,
+         canGoPrevious: false,
+         canSeek: false,
          canRaise: true,
          canQuit: true,
          supportLoopStatus: true,
@@ -494,9 +588,27 @@ class _MprisAdapter extends MPRISService {
        );
 
   final MprisCommandGate _gate;
+  final MprisSeekedPolicy _seek = MprisSeekedPolicy();
+  final Stopwatch _clock = Stopwatch()..start();
+  String? _trackId;
+
+  Duration _now() =>
+      MediaSessionService.debugMprisNow?.call() ?? _clock.elapsed;
+
+  void _setTransportCaps(bool value) {
+    canPlay = value;
+    canPause = value;
+    canSeek = value;
+    canGoNext = value;
+    canGoPrevious = value;
+  }
 
   void setEnabled(bool v) {
     _gate.setEnabled(v);
+    if (!v) {
+      _seek.reset();
+      _setTransportCaps(false);
+    }
   }
 
   void updateMetadata({
@@ -510,6 +622,10 @@ class _MprisAdapter extends MPRISService {
     if (!_gate.enabled) return;
     final key = (trackIdentity ?? title).hashCode.toUnsigned(31);
     final id = '/run/rosie/dacx/track/$key';
+    if (id != _trackId) {
+      _trackId = id;
+      _seek.reset();
+    }
     metadata = Metadata(
       trackId: id,
       trackTitle: title,
@@ -518,20 +634,29 @@ class _MprisAdapter extends MPRISService {
       trackLength: duration,
       artUrl: artUri,
     );
+    _setTransportCaps(true);
   }
 
   void applyPosition(Duration position, {required bool playing}) {
     if (!_gate.enabled) return;
+    final seeked = _seek.shouldEmitSeeked(
+      position: position,
+      playing: playing,
+      now: _now(),
+    );
     playbackStatus = playing ? PlaybackStatus.playing : PlaybackStatus.paused;
-    updatePosition(position);
+    updatePosition(position, forceEmitSeeked: seeked);
   }
 
   void clear() {
+    _trackId = null;
+    _seek.reset();
     metadata = Metadata(
       trackId: '/org/mpris/MediaPlayer2/TrackList/NoTrack',
       trackTitle: '',
     );
     playbackStatus = PlaybackStatus.stopped;
+    _setTransportCaps(false);
   }
 
   @override
@@ -601,6 +726,7 @@ class _MprisAdapter extends MPRISService {
 
   void pushRate(double r) {
     if (!_gate.enabled) return;
+    _seek.noteRate(r, _now());
     playbackRate = r;
   }
 
