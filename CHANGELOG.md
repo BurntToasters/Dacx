@@ -18,6 +18,26 @@
 ### ℹ️ Enjoying Dacx? Consider [❤️ Supporting Me! ❤️](https://rosie.run/support)
 
 ## Changes in `v1.1.1-beta.2:`
+- **Security - Media files:** A crafted media file, playlist or subtitle file can no longer make Dacx connect to a network share or read unrelated files on your computer. Because of this, cue sheets, mpv EDL files and local HLS playlists that mix local files with web addresses no longer play.
+- **Security - Logs:** Exported debug logs now hide file paths and web addresses in more cases.
+- **Update - Auto-play:** With "Auto-play on file open" off, a playing queue now continues to the next item. The setting only affects files that you open yourself.
+- **Fix - Seek preview:** Dacx no longer crashes on Macs without accelerated graphics, such as virtual machines, when the seek preview starts. The preview also follows the hardware decoding setting now.
+- **Fix - Damaged settings:** On Windows and Linux, a damaged settings file no longer stops Dacx from starting. Dacx keeps a copy of the damaged file.
+- **Fix - Resume:** Files that open slowly, for example from a sleeping disk, now resume at the saved position. With two windows open, a file resumes where the other window left it, and one window no longer deletes a position the other just saved.
+- **Fix - Seek bar:** The bar moves smoothly instead of once per second. It no longer freezes when it disappears during a drag.
+- **Fix - Seeking with the keyboard:** When you hold an arrow key, every step now counts.
+- **Fix - Fullscreen:** The title bar buttons and a double-click on the title now leave fullscreen. On macOS, `Escape` also works while the window still animates into fullscreen.
+- **Fix - Mini-player:** A maximized window gets its normal size back after the mini-player.
+- **Fix - Track shortcuts:** `V`, `A` and `J` now continue from the track that is playing. In a file without subtitles, `V` shows "Subtitles: Off".
+- **Fix - Queue:** Removing items after Stop no longer starts playback. "Remove missing" keeps your place when a file is in the queue twice.
+- **Fix - System media controls:** Controls that you turn on in the middle of a track now show its title, length and state.
+- **Fix - Shortcuts:** Resetting a shortcut now asks first when another action uses that key.
+- **Fix - Menus:** Menus are no longer see-through when window blur is on.
+- **Fix - Windows Jump List:** "Clear recent files" now also clears the file names in the taskbar menu.
+- **Fix - Windows updates:** The downloaded installer (about 65 MB) is removed after an update.
+- **Fix - Linux tray:** When the desktop shows no tray icon, closing to the tray now minimizes the window instead of hiding it.
+- **Testing:** The real playback engine tests now also cover crafted media files and the seek preview. A new desktop test covers the Linux tray.
+- **PKG:** Updated dependencies.
 
 ## Changes in `v1.1.1-beta.1:`
 - **Update - Subtitles:** The video engine now draws subtitles. The text has an outline, sits inside the picture and grows with the video. Before, it was small text on a translucent box at the bottom of the window. Low-resolution videos show softer text. Saved screenshots still contain no subtitles.
