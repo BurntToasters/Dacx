@@ -472,8 +472,6 @@ void StopInstanceHandoff() {
 }
 
 void StartOpenFileServer(flutter::BinaryMessenger* messenger) {
-  StartOpenFilePipe();
-
   // Method/event channels register per engine. Dedupe by messenger pointer.
   static std::mutex registry_mutex;
   static std::vector<flutter::BinaryMessenger*> registered_messengers;

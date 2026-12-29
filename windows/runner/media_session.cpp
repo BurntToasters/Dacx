@@ -11,6 +11,8 @@
 #include <Windows.Media.h>
 #include <SystemMediaTransportControlsInterop.h>
 #include <wrl/client.h>
+#include <shlwapi.h>
+#include <shcore.h>
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
@@ -18,6 +20,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 #include "win32_window.h"
 
@@ -54,6 +57,126 @@ std::string GetString(const EncodableMap& m, const char* key) {
   if (it == m.end()) return std::string();
   if (auto p = std::get_if<std::string>(&it->second)) return *p;
   return std::string();
+}
+
+constexpr uint64_t kMaxArtBytes = 32ull * 1024 * 1024;
+
+bool StartsWithIgnoreCase(const std::string& s, const char* prefix) {
+  for (size_t i = 0; prefix[i] != '\0'; ++i) {
+    if (i >= s.size()) return false;
+    char a = s[i];
+    char b = prefix[i];
+    if (a >= 'A' && a <= 'Z') a = static_cast<char>(a - 'A' + 'a');
+    if (b >= 'A' && b <= 'Z') b = static_cast<char>(b - 'A' + 'a');
+    if (a != b) return false;
+  }
+  return true;
+}
+
+int HexValue(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+
+bool PercentDecode(const std::string& in, std::string& out) {
+  out.clear();
+  out.reserve(in.size());
+  for (size_t i = 0; i < in.size(); ++i) {
+    if (in[i] != '%') {
+      out.push_back(in[i]);
+      continue;
+    }
+    if (i + 2 >= in.size()) return false;
+    const int hi = HexValue(in[i + 1]);
+    const int lo = HexValue(in[i + 2]);
+    if (hi < 0 || lo < 0) return false;
+    out.push_back(static_cast<char>((hi << 4) | lo));
+    i += 2;
+  }
+  return true;
+}
+
+// Dart sends a percent-encoded file: URI, which may hold non-ASCII characters.
+std::wstring FileUriToPath(const std::string& uri) {
+  if (!StartsWithIgnoreCase(uri, "file:")) return std::wstring();
+  std::string rest = uri.substr(5);
+  if (rest.rfind("//", 0) == 0) {
+    rest = rest.substr(2);
+    if (StartsWithIgnoreCase(rest, "localhost/") ||
+        StartsWithIgnoreCase(rest, "localhost\\")) {
+      rest = rest.substr(9);
+    }
+  }
+  std::string decoded;
+  if (!PercentDecode(rest, decoded) || decoded.empty()) return std::wstring();
+  if (decoded.size() >= 3 && decoded[0] == '/' &&
+      ((decoded[1] >= 'A' && decoded[1] <= 'Z') ||
+       (decoded[1] >= 'a' && decoded[1] <= 'z')) &&
+      decoded[2] == ':') {
+    decoded.erase(decoded.begin());
+  }
+  for (char& c : decoded) {
+    if (c == '/') c = '\\';
+  }
+  const int size = MultiByteToWideChar(
+      CP_UTF8, MB_ERR_INVALID_CHARS, decoded.c_str(),
+      static_cast<int>(decoded.size()), nullptr, 0);
+  if (size <= 0) return std::wstring();
+  std::wstring path(static_cast<size_t>(size), L'\0');
+  if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, decoded.c_str(),
+                          static_cast<int>(decoded.size()), &path[0],
+                          size) != size) {
+    return std::wstring();
+  }
+  return path;
+}
+
+bool ReadArtBytes(const std::wstring& path, std::vector<uint8_t>& bytes) {
+  HANDLE file = CreateFileW(
+      path.c_str(), GENERIC_READ,
+      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+      OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (file == INVALID_HANDLE_VALUE) return false;
+  LARGE_INTEGER size{};
+  bool ok = GetFileSizeEx(file, &size) && size.QuadPart > 0 &&
+            static_cast<uint64_t>(size.QuadPart) <= kMaxArtBytes;
+  if (ok) {
+    bytes.resize(static_cast<size_t>(size.QuadPart));
+    DWORD got = 0;
+    ok = ReadFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &got,
+                  nullptr) &&
+         got == bytes.size();
+  }
+  CloseHandle(file);
+  if (!ok) bytes.clear();
+  return ok;
+}
+
+winrt::Windows::Storage::Streams::RandomAccessStreamReference
+ThumbnailFromArtUri(const std::string& artUri) {
+  const std::wstring path = FileUriToPath(artUri);
+  if (path.empty()) return nullptr;
+  std::vector<uint8_t> bytes;
+  if (!ReadArtBytes(path, bytes)) return nullptr;
+  IStream* raw =
+      SHCreateMemStream(bytes.data(), static_cast<UINT>(bytes.size()));
+  if (raw == nullptr) return nullptr;
+  winrt::com_ptr<IStream> mem;
+  mem.attach(raw);
+  try {
+    winrt::Windows::Storage::Streams::IRandomAccessStream stream{nullptr};
+    const HRESULT hr = CreateRandomAccessStreamOverStream(
+        mem.get(), BSOS_DEFAULT,
+        winrt::guid_of<winrt::Windows::Storage::Streams::IRandomAccessStream>(),
+        winrt::put_abi(stream));
+    if (FAILED(hr) || !stream) return nullptr;
+    return winrt::Windows::Storage::Streams::RandomAccessStreamReference::
+        CreateFromStream(stream);
+  } catch (...) {
+    return nullptr;
+  }
 }
 
 class MediaSession {
@@ -257,22 +380,24 @@ class MediaSession {
     }
     auto artIt = m.find(EncodableValue("artUri"));
     if (replace && artIt == m.end()) {
-      updater_.Thumbnail(nullptr);
+      ClearThumbnail();
       changedDisplay = true;
     }
     if (artIt != m.end()) {
       std::string artUri;
       if (auto p = std::get_if<std::string>(&artIt->second)) artUri = *p;
-      if (!artUri.empty()) {
-        try {
-          const winrt::Windows::Foundation::Uri uri(winrt::to_hstring(artUri));
-          updater_.Thumbnail(
-              RandomAccessStreamReference::CreateFromUri(uri));
-          changedDisplay = true;
-        } catch (...) {
+      if (artUri.empty()) {
+        ClearThumbnail();
+        changedDisplay = true;
+      } else if (!thumbnail_loaded_ || artUri != last_art_uri_) {
+        auto thumbnail = ThumbnailFromArtUri(artUri);
+        if (thumbnail) {
+          updater_.Thumbnail(thumbnail);
+          last_art_uri_ = artUri;
+          thumbnail_loaded_ = true;
+        } else {
+          ClearThumbnail();
         }
-      } else {
-        updater_.Thumbnail(nullptr);
         changedDisplay = true;
       }
     }
@@ -325,6 +450,14 @@ class MediaSession {
     smtc_.PlaybackStatus(MediaPlaybackStatus::Stopped);
     last_duration_ms_ = 0;
     last_position_ms_ = 0;
+    last_art_uri_.clear();
+    thumbnail_loaded_ = false;
+  }
+
+  void ClearThumbnail() {
+    updater_.Thumbnail(nullptr);
+    last_art_uri_.clear();
+    thumbnail_loaded_ = false;
   }
 
   void QueueCommand(const EncodableMap& args) {
@@ -416,6 +549,8 @@ class MediaSession {
   std::atomic<bool> enabled_{false};
   int64_t last_duration_ms_{0};
   int64_t last_position_ms_{0};
+  std::string last_art_uri_;
+  bool thumbnail_loaded_{false};
   HWND hwnd_{nullptr};
   HWND command_hwnd_{nullptr};
   std::vector<EncodableMap> pending_commands_;

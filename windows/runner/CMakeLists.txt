@@ -37,6 +37,7 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib" "shell32.lib" "propsys.lib")
+target_link_libraries(${BINARY_NAME} PRIVATE "shlwapi.lib" "shcore.lib")
 target_link_libraries(${BINARY_NAME} PRIVATE "runtimeobject.lib" "WindowsApp.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
