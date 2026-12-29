@@ -31,7 +31,6 @@ import 'services/preferences_recovery.dart';
 import 'services/resume_position_store.dart';
 import 'services/settings_service.dart';
 import 'services/tray_service.dart';
-import 'services/trusted_http.dart';
 import 'services/update_service.dart';
 import 'services/window_metrics.dart';
 import 'theme/window_visual_inputs.dart';
@@ -88,9 +87,6 @@ void main(List<String> args) async {
   // before runApp: PlayerScreen reads the result in initState and would
   // otherwise rerun the probes synchronously. No-op elsewhere.
   final hardwareProbe = HardwareAccelerationService.prime();
-  if (Platform.isWindows) {
-    unawaited(primeWindowsTlsTrust());
-  }
 
   await windowManager.ensureInitialized();
 

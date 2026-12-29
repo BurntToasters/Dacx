@@ -32,6 +32,7 @@ class UpdateService {
   final PackageInfoLoader _packageInfoLoader;
   final CurrentVersionLoader _currentVersionLoader;
   final HttpGet _httpGet;
+  final Future<void> Function()? _prepareHttp;
   final CanLaunchUrlFn _canLaunch;
   final LaunchUrlFn _launch;
   bool _lastCheckSucceeded = false;
@@ -45,12 +46,15 @@ class UpdateService {
     PackageInfoLoader? packageInfoLoader,
     CurrentVersionLoader? currentVersionLoader,
     HttpGet? httpGet,
+    Future<void> Function()? prepareHttp,
     CanLaunchUrlFn? canLaunch,
     LaunchUrlFn? launch,
   }) : _packageInfoLoader = packageInfoLoader ?? PackageInfo.fromPlatform,
        _currentVersionLoader =
            currentVersionLoader ?? currentVersionFromPackageInfo,
        _httpGet = httpGet ?? platformHttpGetFn,
+       _prepareHttp =
+           prepareHttp ?? (httpGet == null ? primeWindowsTlsTrust : null),
        _canLaunch = canLaunch ?? canLaunchUrl,
        _launch = launch ?? launchUrl;
 
@@ -306,6 +310,8 @@ class UpdateService {
 
   /// GETs [path] from the repository API. Logs and returns null when not 200.
   Future<http.Response?> _getReleases(String path, {String? endpoint}) async {
+    // Slow on some PCs and limited by itself, so it is not part of the 10 s.
+    await _prepareHttp?.call();
     final response = await _httpGet(
       Uri.parse('https://api.github.com/repos/$_owner/$_repo/$path'),
       headers: {'Accept': 'application/vnd.github.v3+json'},
