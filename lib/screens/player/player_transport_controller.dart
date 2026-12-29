@@ -179,11 +179,7 @@ class PlayerTransportController {
   }
 
   void seekRelative(Duration offset) {
-    final target = PlayerController.clampSeekTarget(
-      position: player.position,
-      offset: offset,
-      duration: player.duration,
-    );
+    final target = player.relativeSeekTarget(offset);
     if (target == null) return;
     unawaited(
       playerService.seek(target).catchError((Object e) {

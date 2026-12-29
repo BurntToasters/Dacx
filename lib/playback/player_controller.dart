@@ -55,8 +55,34 @@ class PlayerController {
   Duration _position = Duration.zero;
   Duration get position => _position;
   set position(Duration value) {
+    _relativeSeekTarget = null;
     _position = value;
     seekBarPosition.value = value;
+  }
+
+  /// Where the last relative seek went, until the engine reports it.
+  Duration? _relativeSeekTarget;
+  DateTime _relativeSeekAt = DateTime(0);
+
+  /// Clears a target that the engine never reports.
+  static const Duration _relativeSeekTimeout = Duration(seconds: 1);
+
+  /// The target of a seek by [offset], or null while the duration is unknown.
+  /// A held key repeats faster than the engine seeks, so a seek that is still
+  /// under way counts as done.
+  Duration? relativeSeekTarget(Duration offset) {
+    final now = DateTime.now();
+    final pending = now.difference(_relativeSeekAt).abs() < _relativeSeekTimeout
+        ? _relativeSeekTarget
+        : null;
+    final target = clampSeekTarget(
+      position: pending ?? _position,
+      offset: offset,
+      duration: duration,
+    );
+    _relativeSeekTarget = target;
+    _relativeSeekAt = now;
+    return target;
   }
 
   Duration duration = Duration.zero;
@@ -89,6 +115,10 @@ class PlayerController {
   /// Coalesces high-frequency position ticks before UI rebuild.
   PositionUiUpdate onPosition(Duration pos) {
     if (isSeeking) return PositionUiUpdate.skip;
+    final target = _relativeSeekTarget;
+    if (target != null && (pos - target).abs() < const Duration(seconds: 1)) {
+      _relativeSeekTarget = null;
+    }
     final dMs = (pos.inMilliseconds - position.inMilliseconds).abs();
     final shouldRender =
         dMs >= positionNotifyThresholdMs ||
