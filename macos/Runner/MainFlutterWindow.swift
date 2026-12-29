@@ -4,9 +4,31 @@ import macos_window_utils
 import window_manager
 
 class MainFlutterWindow: NSWindow {
+  /// True after `hiddenWindowAtLaunch()` has run on the first `order`.
+  private var didHideAtLaunch = false
+  /// True after Flutter has shown this window at least once.
+  private(set) var hasBeenShownOnce = false
+
   override func awakeFromNib() {
     configureFlutterContent()
     super.awakeFromNib()
+  }
+
+  override func setIsVisible(_ flag: Bool) {
+    super.setIsVisible(flag)
+    // window_manager.show() sets this before makeKeyAndOrderFront.
+    if flag { noteShownIfReady() }
+  }
+
+  override func makeKeyAndOrderFront(_ sender: Any?) {
+    super.makeKeyAndOrderFront(sender)
+    noteShownIfReady()
+  }
+
+  private func noteShownIfReady() {
+    if didHideAtLaunch && isVisible {
+      hasBeenShownOnce = true
+    }
   }
 
   func configureFlutterContent() {
@@ -112,5 +134,6 @@ class MainFlutterWindow: NSWindow {
   override public func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {
     super.order(place, relativeTo: otherWin)
     hiddenWindowAtLaunch()
+    didHideAtLaunch = true
   }
 }

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../../services/instance_mode_service.dart';
@@ -22,11 +23,24 @@ class PlayerMenuBridge {
   final Future<void> Function() onCheckForUpdates;
   final void Function() onOpenPreferences;
 
+  List<String>? _recentFilesSent;
+
   void dispose() {
     if (Platform.isMacOS) {
+      settings.removeListener(_onRecentFilesMaybeChanged);
       const MethodChannel(InstanceModeService.windowMethodChannelName)
           .setMethodCallHandler(null);
     }
+  }
+
+  void _onRecentFilesMaybeChanged() {
+    final files = settings.recentFiles;
+    if (listEquals(files, _recentFilesSent)) return;
+    _recentFilesSent = List<String>.of(files);
+    unawaited(
+      const MethodChannel(InstanceModeService.windowMethodChannelName)
+          .invokeMethod<void>(InstanceModeService.recentFilesChangedMethod),
+    );
   }
 
   /// macOS application menu → Flutter (Preferences, updates, File menu).
@@ -79,5 +93,9 @@ class PlayerMenuBridge {
           return null;
       }
     });
+    if (_recentFilesSent == null) {
+      _recentFilesSent = List<String>.of(settings.recentFiles);
+      settings.addListener(_onRecentFilesMaybeChanged);
+    }
   }
 }
