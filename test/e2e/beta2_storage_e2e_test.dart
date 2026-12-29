@@ -989,7 +989,9 @@ void main() {
       });
       final settings = SettingsService(prefs);
       addTearDown(settings.dispose);
+      // Both reads leave a touch waiting that the save below makes stale.
       expect(settings.resumePositionFor('/m/prefs.mp3'), 10000);
+      expect(settings.resumePositionFor('/m/prefs-gone.mp3'), 5000);
       await prefsStore.save(
         {
           '/m/prefs.mp3': ResumeEntry(
@@ -999,8 +1001,6 @@ void main() {
         },
         removed: {'/m/prefs-gone.mp3'},
       );
-      expect(settings.resumePositionFor('/m/prefs.mp3'), 10000);
-      expect(settings.resumePositionFor('/m/prefs-gone.mp3'), 5000);
       await settings.flushResumePositions();
       final prefsDisk = prefsStore.load();
       expect(

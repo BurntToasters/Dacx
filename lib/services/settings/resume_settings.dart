@@ -202,6 +202,24 @@ mixin _ResumeSettings on _SettingsHost {
     return result;
   }
 
+  /// Picks up what another window saved since the last read.
+  void _refreshResumePositions() {
+    // A write under way brings the new positions itself.
+    if (_resumePositionsCache == null ||
+        _resumePersistInFlight != null ||
+        _resumeMigrationWritePending ||
+        _resumeLegacyKeyPending ||
+        _schemaMigrationNeedsResumeV1) {
+      return;
+    }
+    try {
+      _applyPersistedResume(_resumeStore.load(), -1);
+    } catch (e) {
+      // The known positions stay in use.
+      if (kDebugMode) debugPrint('Dacx: resume positions read failed: $e');
+    }
+  }
+
   void _raiseResumeCounter(Map<String, ResumeEntry> entries) {
     for (final entry in entries.values) {
       if (entry.lastAccessMs > _resumeAccessCounter) {
@@ -215,6 +233,7 @@ mixin _ResumeSettings on _SettingsHost {
     if (!resumePlaybackEnabled) return null;
     final normalized = path.trim();
     if (normalized.isEmpty) return null;
+    _refreshResumePositions();
     final positions = _readResumePositions();
     final entry = positions[normalized];
     if (entry == null) return null;
@@ -454,10 +473,11 @@ mixin _ResumeSettings on _SettingsHost {
       final overflow = positions.length - SettingsService.maxResumeEntries;
       for (var i = 0; i < overflow; i++) {
         final key = entries[i].key;
+        // Only here: another window may have used this file since. The store
+        // drops the oldest entries itself when it saves.
         positions.remove(key);
         _pendingResumeSaves.remove(key);
         _pendingResumeTouches.remove(key);
-        _removedResumeKeys.add(key);
         if (_schemaMigrationNeedsResumeV1) {
           _removedResumeKeysWhileSchemaPending.add(key);
           _savedResumeKeysWhileSchemaPending.remove(key);
