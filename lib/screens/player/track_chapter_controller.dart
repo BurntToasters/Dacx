@@ -256,6 +256,8 @@ class TrackChapterController {
       if (!ok) return;
       player.subtitlesVisible = false;
       showOsd(l10n.osdSubtitlesOff);
+    } else if (!tracks.subtitle.any((t) => t.id != 'auto' && t.id != 'no')) {
+      showOsd(l10n.osdSubtitlesOff);
     } else {
       final candidate = _subtitleToRestore(tracks.subtitle);
       final ok = await playerService.setSubtitleTrack(candidate);

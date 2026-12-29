@@ -11,7 +11,7 @@ import '../support/player_screen_harness.dart';
 
 final report = Audit13Report(
   'track-cycling',
-  expectedIds: [for (var i = 1; i <= 6; i++) 'M17.$i'],
+  expectedIds: [for (var i = 1; i <= 7; i++) 'M17.$i'],
 );
 
 const _tracks = Tracks(
@@ -173,6 +173,31 @@ void main() {
     await _press(tester, LogicalKeyboardKey.keyV);
     expect(player.subtitles, ['1', 'no']);
     report.pass('M17.6');
+    await _close(tester);
+  });
+
+  testWidgets('M17.7 V in a file without subtitles only says so', (
+    tester,
+  ) async {
+    final player = await _play(tester, sid: 'no');
+    player.emitTracks(
+      Tracks(audio: _tracks.audio, subtitle: _tracks.subtitle.sublist(0, 2)),
+    );
+    await _settle(tester);
+    for (var i = 0; i < 2; i++) {
+      await _press(tester, LogicalKeyboardKey.keyV);
+      expect(find.text('Subtitles: Off'), findsOneWidget);
+    }
+    expect(player.subtitles, isEmpty);
+
+    // The next file shows its subtitles.
+    player
+      ..sid = '1'
+      ..emitTracks(_tracks);
+    await _settle(tester);
+    await _press(tester, LogicalKeyboardKey.keyV);
+    expect(player.subtitles, ['no']);
+    report.pass('M17.7');
     await _close(tester);
   });
 }
