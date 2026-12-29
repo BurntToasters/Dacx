@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:media_kit/media_kit.dart';
@@ -20,6 +21,7 @@ import 'package:dacx/playback/native_lib_policy.dart';
 import 'package:dacx/playback/native_runtime_probe.dart';
 import 'package:dacx/services/advanced_playback_controller.dart';
 import 'package:dacx/services/equalizer_service.dart';
+import 'package:dacx/services/hardware_acceleration_service.dart';
 import 'package:dacx/services/player_service.dart';
 import 'package:dacx/services/seek_preview_service.dart';
 import 'package:dacx/services/settings_service.dart';
@@ -777,22 +779,7 @@ void main() {
         // M21.9: the preview player follows the same rules.
         final preview = SeekPreviewService();
         await preview.setEnabled(true);
-        // Its video output starts after a drawn frame. Draw by hand: a hidden
-        // window, such as behind a locked screen, gets no frames.
-        final binding = tester.binding as LiveTestWidgetsFlutterBinding;
-        final framePolicy = binding.framePolicy;
-        binding.framePolicy =
-            LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
-        final frames = Timer.periodic(
-          const Duration(milliseconds: 50),
-          (_) => binding
-            ..handleBeginFrame(null)
-            ..handleDrawFrame(),
-        );
-        addTearDown(() {
-          frames.cancel();
-          binding.framePolicy = framePolicy;
-        });
+        _drawFrames(tester);
         requests.clear();
         await preview.setSource(p.join(dir.path, 'edl.mp4'));
         await Future<void>.delayed(const Duration(seconds: 1));
@@ -808,6 +795,93 @@ void main() {
       });
     },
   );
+
+  final graphicsReport = Audit13Report(
+    'preview-graphics-engine',
+    expectedIds: const ['M25.1', 'M25.2', 'M25.3', 'M25.4'],
+  );
+  tearDownAll(graphicsReport.write);
+
+  // Failure modes: test/e2e/audit13_preview_graphics.failures.md.
+  testWidgets('the seek preview uses the graphics card only where it may', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      _drawFrames(tester);
+      // Listens to what the preview asks the video plugin for.
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final asked = <bool>[];
+      messenger.allMessagesHandler = (channel, handler, message) {
+        if (channel == 'com.alexmercerind/media_kit_video') {
+          final call = const StandardMethodCodec().decodeMethodCall(message);
+          if (call.method == 'VideoOutputManager.Create') {
+            final arguments = call.arguments as Map<Object?, Object?>;
+            final configuration = arguments['configuration']! as Map;
+            asked.add(configuration['enableHardwareAcceleration'] as bool);
+          }
+        }
+        return handler?.call(message) ??
+            messenger.delegate.send(channel, message);
+      };
+      addTearDown(() => messenger.allMessagesHandler = null);
+
+      final film = p.join(dir.path, 'preview.avi');
+      File(film).writeAsBytesSync(_rawAvi(width: 64, height: 48, frames: 100));
+      Future<({bool card, String decoder})> start(String hwDec) async {
+        asked.clear();
+        final preview = SeekPreviewService(hwDec: () => hwDec);
+        await preview.setEnabled(true);
+        await preview.setSource(film);
+        expect(preview.loadedPath, film);
+        for (var i = 0; i < 50 && asked.isEmpty; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+        Uint8List? picture;
+        for (var i = 0; i < 20 && picture == null; i++) {
+          picture = await preview.requestPreview(const Duration(seconds: 1));
+        }
+        expect(picture, isNotNull, reason: 'no picture with $hwDec');
+        final engine = preview.playerForTesting!.platform! as NativePlayer;
+        final decoder = await engine.getProperty('hwdec');
+        await preview.dispose();
+        return (card: asked.single, decoder: decoder);
+      }
+
+      final off = await start('no');
+      expect(off, (card: false, decoder: 'no'));
+      final safe = await start('auto-safe');
+      expect(safe, (card: false, decoder: 'auto-safe'));
+      graphicsReport.pass('M25.2');
+      graphicsReport.pass('M25.4');
+
+      // The same answer as for the main player: no on a virtual Mac.
+      final automatic = await start('auto');
+      expect(
+        automatic.card,
+        HardwareAccelerationService.shouldEnableHardwareAcceleration('auto'),
+      );
+      graphicsReport.pass('M25.1');
+      graphicsReport.pass('M25.3');
+    });
+  });
+}
+
+/// Draws frames until the test ends. A video output starts after a drawn
+/// frame, and a hidden window, such as behind a locked screen, gets none.
+void _drawFrames(WidgetTester tester) {
+  final binding = tester.binding as LiveTestWidgetsFlutterBinding;
+  final framePolicy = binding.framePolicy;
+  binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+  final frames = Timer.periodic(
+    const Duration(milliseconds: 50),
+    (_) => binding
+      ..handleBeginFrame(null)
+      ..handleDrawFrame(),
+  );
+  addTearDown(() {
+    frames.cancel();
+    binding.framePolicy = framePolicy;
+  });
 }
 
 /// A 16x16 Matroska film of 4 s with ordered chapters 0-1 s and 2-4 s.
