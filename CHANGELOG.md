@@ -5,10 +5,10 @@
 
 | <img height="20" src="https://raw.githubusercontent.com/BurntToasters/bcls/main/media/windows.png" /> Windows | <img height="20" src="https://raw.githubusercontent.com/BurntToasters/bcls/main/media/mac.png" /> macOS | <img height="20" src="https://raw.githubusercontent.com/BurntToasters/bcls/main/media/linux.png" /> Linux |
 | :--- | :--- | :--- |
-| **MSI:** [x64](https://github.com/BurntToasters/Dacx/releases/download/v1.1.1-beta.2/Dacx-Windows-x64.msi) | **[Universal DMG](https://github.com/BurntToasters/Dacx/releases/download/v1.1.1-beta.2/Dacx-macOS.dmg)** | **AppImage:** [x64](https://github.com/BurntToasters/Dacx/releases/download/v1.1.1-beta.2/Dacx-Linux-x86_64.AppImage) |
-| | **[Universal ZIP](https://github.com/BurntToasters/Dacx/releases/download/v1.1.1-beta.2/Dacx-macOS.zip)** | |
-| | | **Flatpak:** [x64](https://github.com/BurntToasters/Dacx/releases/download/v1.1.1-beta.2/Dacx-Linux-x86_64.flatpak) |
-| | | **TAR (Generic Linux):** [x64](https://github.com/BurntToasters/Dacx/releases/download/v1.1.1-beta.2/Dacx-Linux-x86_64.tar.gz) |
+| **MSI:** [x64](https://github.com/BurntToasters/Dacx/releases/download/v1.1.1-beta.3/Dacx-Windows-x64.msi) | **[Universal DMG](https://github.com/BurntToasters/Dacx/releases/download/v1.1.1-beta.3/Dacx-macOS.dmg)** | **AppImage:** [x64](https://github.com/BurntToasters/Dacx/releases/download/v1.1.1-beta.3/Dacx-Linux-x86_64.AppImage) |
+| | **[Universal ZIP](https://github.com/BurntToasters/Dacx/releases/download/v1.1.1-beta.3/Dacx-macOS.zip)** | |
+| | | **Flatpak:** [x64](https://github.com/BurntToasters/Dacx/releases/download/v1.1.1-beta.3/Dacx-Linux-x86_64.flatpak) |
+| | | **TAR (Generic Linux):** [x64](https://github.com/BurntToasters/Dacx/releases/download/v1.1.1-beta.3/Dacx-Linux-x86_64.tar.gz) |
 
 > [!IMPORTANT]
 > The `.asc` files are my normal GPG signatures which you can verify using my GPG Public Key: https://tuxedo.rosie.run/GPG/BurntToasters_0xF2FBC20F_public.asc.
@@ -16,6 +16,25 @@
 > ⚠️ Arm64 Linux and Windows Binaries are NOT available at the moment. Its something I may get around to in the future but its not a priority.
 
 ### ℹ️ Enjoying Dacx? Consider [❤️ Supporting Me! ❤️](https://rosie.run/support)
+
+## Changes in `v1.1.1-beta.3:`
+- **Fix - Sleep timer:** When the computer sleeps past the end of the timer, playback now stops after it wakes up. Before, the timer showed zero and playback went on.
+- **Fix - Track menus:** The audio and subtitle track menus now mark the track that is playing. After you turn subtitles off, `V` no longer needs two presses when the next file shows subtitles again.
+- **Fix - Recent files:** Choosing the file that is already loaded now continues it when it is paused, and plays it from the start when it has ended. Before, nothing happened when auto-play was on.
+- **Fix - Playlists:** `.m3u8` files that are only a list of files now open as a playlist. Playlists saved by older Windows programs now find files with curly quotes or dashes in their names.
+- **Fix - Folders:** Opening a folder no longer adds macOS `._` files or files from the trash to the queue. Folders now also open from the command line and Open With. Messages for empty, missing or very large folders are clearer.
+- **Fix - Queue:** Toggling shuffle while a folder or playlist is still opening no longer discards the new queue.
+- **Fix - Keyboard focus:** After you switch to another app and back, an open dialog or Settings keeps the keyboard. Before, keys such as `M` and `F` controlled the player behind it. Pressing a shortcut twice no longer opens the same dialog twice.
+- **Fix - Hidden window:** While the window is hidden, the tray menu, the window title and the system media controls stay up to date, and volume, loop, speed and shuffle commands work at once.
+- **Fix - Small windows and large text:** The update dialogs and Settings now fit. `Escape` closes the licences page.
+- **Fix - Equalizer:** The band labels now show half steps. Before, 0.5 dB and 1 dB looked the same.
+- **Fix - Update check:** The update check no longer fails on slow PCs where Windows needs a long time to load its certificates.
+- **Fix - macOS menu bar:** Dacx stays in the menu bar when you close its window with "Minimize to system tray" on. A file opened from Finder brings the window back, and hiding a fullscreen window no longer leaves a black space.
+- **Fix - Windows with several windows:** A file that you open now always goes to the main window. Dacx also starts normally when only a secondary window is still open.
+- **Fix - Windows media controls:** Album art now appears in the Windows media overlay.
+- **Fix - Linux media controls:** Desktop widgets now follow seeks, and their buttons are disabled while nothing is loaded.
+- **Update - Licences:** The licences page now lists mpv and FFmpeg.
+- **Testing:** A new long-session test opens hundreds of files with the real playback engine and checks memory, open files and threads. The macOS menu bar and the Windows file handoff are now tested on every change.
 
 ## Changes in `v1.1.1-beta.2:`
 - **Security - Media files:** A crafted media file, playlist or subtitle file can no longer make Dacx connect to a network share or read unrelated files on your computer. Because of this, cue sheets, mpv EDL files and local HLS playlists that mix local files with web addresses no longer play.
