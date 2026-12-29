@@ -509,7 +509,7 @@ void main() {
       () async {
         final harness = await Beta2TrackSelectionHarness.create();
         addTearDown(harness.dispose);
-        final request = harness.controller.audioPickerRequest();
+        final request = await harness.controller.audioPickerRequest();
         expect(request, isNotNull);
         expect(request!.loadGeneration, harness.playback.loadGeneration);
 
@@ -533,7 +533,7 @@ void main() {
       harness.player.gatedProperty = 'lavfi-complex';
       harness.player.propertyStarted = Completer<void>();
       harness.player.propertyGate = Completer<void>();
-      final request = harness.controller.audioPickerRequest();
+      final request = await harness.controller.audioPickerRequest();
       expect(request, isNotNull);
 
       final selection = harness.controller.selectAudioTrackFromPicker(
@@ -558,7 +558,7 @@ void main() {
       harness.reloadCreatesGeneration = true;
       harness.reloadStarted = Completer<void>();
       harness.reloadGate = Completer<void>();
-      final request = harness.controller.audioPickerRequest();
+      final request = await harness.controller.audioPickerRequest();
       expect(request, isNotNull);
 
       final selection = harness.controller.selectAudioTrackFromPicker(
@@ -580,7 +580,7 @@ void main() {
       positive.reloadCreatesGeneration = true;
       positive.reloadStarted = Completer<void>();
       positive.reloadGate = Completer<void>();
-      final positiveRequest = positive.controller.audioPickerRequest();
+      final positiveRequest = await positive.controller.audioPickerRequest();
       expect(positiveRequest, isNotNull);
       final positiveSelection = positive.controller.selectAudioTrackFromPicker(
         positiveRequest!.tracks.last,
@@ -656,7 +656,7 @@ void main() {
     test('AM-7 a disposed audio picker selection is ignored', () async {
       final harness = await Beta2TrackSelectionHarness.create();
       addTearDown(harness.dispose);
-      final request = harness.controller.audioPickerRequest();
+      final request = await harness.controller.audioPickerRequest();
       expect(request, isNotNull);
 
       harness.disposed = true;
@@ -676,7 +676,7 @@ void main() {
         final harness = await Beta2TrackSelectionHarness.create();
         addTearDown(harness.dispose);
         harness.state.subtitlesVisible = false;
-        final request = harness.controller.subtitlePickerRequest();
+        final request = await harness.controller.subtitlePickerRequest();
         expect(request, isNotNull);
 
         harness.advanceToB();
@@ -776,7 +776,7 @@ void main() {
     test('AM-13 a current-generation audio selection still applies', () async {
       final harness = await Beta2TrackSelectionHarness.create();
       addTearDown(harness.dispose);
-      final request = harness.controller.audioPickerRequest();
+      final request = await harness.controller.audioPickerRequest();
       expect(request, isNotNull);
 
       await harness.controller.selectAudioTrackFromPicker(

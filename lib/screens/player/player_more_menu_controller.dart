@@ -175,8 +175,8 @@ class PlayerMoreMenuController {
   }
 
   Future<void> showAudioTracksDialog(BuildContext context) async {
-    final request = trackController.audioPickerRequest();
-    if (request == null) return;
+    final request = await trackController.audioPickerRequest();
+    if (request == null || !context.mounted) return;
     final selected = await pickAudioTrack(
       context,
       tracks: request.tracks,
@@ -191,8 +191,8 @@ class PlayerMoreMenuController {
   }
 
   Future<void> showSubtitleTracksDialog(BuildContext context) async {
-    final request = trackController.subtitlePickerRequest();
-    if (request == null) return;
+    final request = await trackController.subtitlePickerRequest();
+    if (request == null || !context.mounted) return;
     final selected = await pickSubtitleTrack(
       context,
       tracks: request.tracks,

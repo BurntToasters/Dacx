@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../app/native_licenses.dart';
 import '../l10n/app_localizations.dart';
 import '../playback/file_picker_path.dart';
 import '../playback/playback_speed_policy.dart';
@@ -773,6 +774,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   void _openLicenses() {
     _log('licenses_opened', category: DebugLogCategory.ui);
+    registerNativeLicenses();
     final l10n = AppLocalizations.of(context);
     final base = Theme.of(context);
     final colorScheme = base.colorScheme;

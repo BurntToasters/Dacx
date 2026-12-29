@@ -150,11 +150,14 @@ Future<void> showEqualizerDialog({
                                       label,
                                       style: Theme.of(ctx).textTheme.bodySmall,
                                     ),
-                                    Text(
-                                      l10n.eqGainDb(
-                                        bands[i].toStringAsFixed(0),
+                                    FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      child: Text(
+                                        l10n.eqGainDb(_shortEqGain(bands[i])),
+                                        style: Theme.of(ctx)
+                                            .textTheme
+                                            .bodySmall,
                                       ),
-                                      style: Theme.of(ctx).textTheme.bodySmall,
                                     ),
                                   ],
                                 ),
@@ -213,6 +216,13 @@ String _formatEqGain(double gain) {
   final shown = rounded == 0 ? 0.0 : rounded;
   final sign = shown > 0 ? '+' : '';
   return '$sign${shown.toStringAsFixed(1)}';
+}
+
+/// Gain for the band label: a decimal only for half steps, e.g. 3 or -0.5.
+String _shortEqGain(double gain) {
+  final rounded = double.parse(gain.toStringAsFixed(1));
+  if (rounded == rounded.roundToDouble()) return '${rounded.round()}';
+  return rounded.toStringAsFixed(1);
 }
 
 String eqPresetLabel(AppLocalizations l10n, String id) {
