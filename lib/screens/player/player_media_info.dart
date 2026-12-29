@@ -24,6 +24,7 @@ class PlayerMediaInfoPresenter {
   final IPlayerService playerService;
   final MediaSessionCoordinator media;
   final TrackChapterController trackController;
+  bool _open = false;
 
   /// Best-effort mpv read: null when missing, blank or failing.
   Future<String?> _readProperty(String name) async {
@@ -50,6 +51,16 @@ class PlayerMediaInfoPresenter {
   }
 
   Future<void> show(BuildContext context) async {
+    if (_open) return;
+    _open = true;
+    try {
+      await _show(context);
+    } finally {
+      _open = false;
+    }
+  }
+
+  Future<void> _show(BuildContext context) async {
     final source = player.currentSource;
     if (source == null) return;
     if (player.chapters.isEmpty) {

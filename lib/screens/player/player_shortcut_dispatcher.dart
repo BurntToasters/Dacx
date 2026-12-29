@@ -35,14 +35,21 @@ class PlayerShortcutDispatcher {
     skipTraversal: true,
   );
 
+  FocusNode? _overlayFocus;
+
   void attach() {
     HardwareKeyboard.instance.addHandler(_onGlobalKey);
+    FocusManager.instance.addListener(_rememberOverlayFocus);
   }
 
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onGlobalKey);
+    FocusManager.instance.removeListener(_rememberOverlayFocus);
     focusNode.dispose();
   }
+
+  /// Saves the focused node on a dialog or page above the player.
+  void rememberFocus() => _rememberOverlayFocus();
 
   bool _focusInPath() {
     final primary = FocusManager.instance.primaryFocus;
@@ -68,7 +75,10 @@ class PlayerShortcutDispatcher {
 
   void restoreFocus({bool refocusNativeWindow = true}) {
     if (!isActive()) return;
-    if (focusNode.canRequestFocus) {
+    if (!routeIsCurrent()) {
+      _restoreOverlayFocus();
+    } else if (focusNode.canRequestFocus) {
+      _overlayFocus = null;
       focusNode.requestFocus();
     }
     if (refocusNativeWindow) {
@@ -77,6 +87,30 @@ class PlayerShortcutDispatcher {
           // Refocus is best effort; the key press is already handled.
         }),
       );
+    }
+  }
+
+  void _rememberOverlayFocus() {
+    if (routeIsCurrent()) {
+      _overlayFocus = null;
+      return;
+    }
+    final primary = FocusManager.instance.primaryFocus;
+    if (primary == null || primary.context == null) return;
+    if (primary == focusNode || primary.ancestors.contains(focusNode)) return;
+    _overlayFocus = primary;
+  }
+
+  void _restoreOverlayFocus() {
+    final saved = _overlayFocus;
+    if (saved != null && saved.context != null && saved.canRequestFocus) {
+      saved.requestFocus();
+      return;
+    }
+    final primary = FocusManager.instance.primaryFocus;
+    if (primary == null) return;
+    if (primary == focusNode || primary.ancestors.contains(focusNode)) {
+      focusNode.unfocus();
     }
   }
 
