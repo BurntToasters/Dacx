@@ -60,6 +60,10 @@ class PlayerWindowController extends ChangeNotifier {
   bool _isFullscreen = false;
   bool _fullscreenChromeVisible = true;
 
+  /// macOS ignores a request to leave fullscreen while it still animates into
+  /// it. Set until the window did leave, so that the request can be repeated.
+  bool _leaveRequested = false;
+
   // Compact mini-player mode (PiP-style on desktop).
   bool _compactMode = false;
   bool _compactToggleInFlight = false;
@@ -131,6 +135,10 @@ class PlayerWindowController extends ChangeNotifier {
   void onEnterFullScreen() {
     _finishEnterTransition();
     if (!isMounted()) return;
+    if (_leaveRequested) {
+      unawaited(exitFullscreen());
+      return;
+    }
     final leavingCompact = _compactMode;
     if (leavingCompact) {
       _compactMode = false;
@@ -144,6 +152,7 @@ class PlayerWindowController extends ChangeNotifier {
   }
 
   void onLeaveFullScreen() {
+    _leaveRequested = false;
     _finishEnterTransition();
     _fullscreenChromeHideTimer?.cancel();
     _resetChromeHolds();
@@ -187,6 +196,7 @@ class PlayerWindowController extends ChangeNotifier {
       await _awaitEnterTransition();
       final enabled = await windowManager.isFullScreen();
       if (!enabled && Platform.isMacOS) {
+        _leaveRequested = false;
         _enterFullscreenTransition = Completer<void>();
       }
       await windowManager.setFullScreen(!enabled);
@@ -244,6 +254,7 @@ class PlayerWindowController extends ChangeNotifier {
     try {
       await _awaitEnterTransition();
       if (await windowManager.isFullScreen()) {
+        _leaveRequested = Platform.isMacOS;
         await windowManager.setFullScreen(false);
         if (isMounted()) {
           _isFullscreen = false;
