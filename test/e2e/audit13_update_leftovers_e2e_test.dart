@@ -120,6 +120,17 @@ void main() {
     report.pass('M22.8');
     expect(done.existsSync(), isFalse);
     report.pass('M22.1');
+    // The cleanup lets go of the update folder, so an update can start.
+    WindowsUpdateLease? lease;
+    for (var i = 0; i < 40 && lease == null; i++) {
+      await tester.pump(const Duration(milliseconds: 25));
+      lease = await tester.runAsync<WindowsUpdateLease?>(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+        return WindowsUpdateLease.tryAcquire(directory: updates);
+      });
+    }
+    expect(lease, isNotNull);
+    await tester.runAsync(lease!.release);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 11));
   });
