@@ -690,15 +690,27 @@ void main() {
         referenceReport.pass('M21.1');
 
         // M21.4, M21.5: playlists from the web that name a local file.
-        pages['/evil.m3u8'] = utf8.encode(hls(Uri.file(media).toString()));
-        expect(await unguarded(web('/evil.m3u8')), greaterThan(0));
+        // FFmpeg opens this form everywhere, but not `file:///C:/` on Windows.
+        final local = 'file:${media.replaceAll(r'\', '/')}';
+        pages['/other.m3u8'] = utf8.encode(hls(Uri.file(media).toString()));
+        expect(await guarded(web('/other.m3u8')), 0);
+        pages['/evil.m3u8'] = utf8.encode(hls(local));
+        expect(
+          await unguarded(web('/evil.m3u8')),
+          greaterThan(0),
+          reason: 'control: local file from the web',
+        );
         expect(await guarded(web('/evil.m3u8')), 0);
         referenceReport.pass('M21.4');
         final outer = write(
           'outer.m3u8',
           '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\n${web('/evil.m3u8')}\n',
         );
-        expect(await unguarded(outer), greaterThan(0));
+        expect(
+          await unguarded(outer),
+          greaterThan(0),
+          reason: 'control: local file through a web list',
+        );
         requests.clear();
         expect(await guarded(outer), 0);
         expect(
