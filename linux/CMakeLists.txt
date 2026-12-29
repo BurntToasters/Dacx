@@ -150,6 +150,15 @@ set(CMAKE_DISABLE_FIND_PACKAGE_JNI ON)
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# Load libmpv from the bundle, as the release packages do. The build folder has
+# a second copy, and two copies in one process stop the app when a video starts.
+set_target_properties(media_kit_video_plugin PROPERTIES
+  BUILD_WITH_INSTALL_RPATH TRUE
+  INSTALL_RPATH "$ORIGIN"
+)
+target_link_options(${BINARY_NAME} PRIVATE
+  "-Wl,-rpath-link,${DACX_LIBMPV_STAGE_DIR}/lib")
+
 
 # === Installation ===
 # Start with a clean build bundle directory every time.
