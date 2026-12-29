@@ -194,6 +194,7 @@ extension _SourceQueueIntake on SourceLoadCoordinator {
         final intentId = ++_replaceIntentSeq;
         _latestReplaceIntentId = intentId;
         final pendingBookmarks = _beginPendingBookmarkBatch(candidates);
+        _loadPlays = settings.autoPlay;
         final loadRun = playback.loadQueue.enqueue(() async {
           var openedIndex = -1;
           final failureBatch = candidates.length > 1
@@ -316,5 +317,16 @@ extension _SourceQueueIntake on SourceLoadCoordinator {
           );
         }
     }
+  }
+}
+
+class _LoadFailureBatch {
+  int count = 0;
+  bool pruneRecents = false;
+  String? firstMessage;
+
+  void add(String message) {
+    count++;
+    firstMessage ??= message;
   }
 }

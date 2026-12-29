@@ -221,7 +221,7 @@ class PlayerStreamBindings {
         }
         // Try to advance the playlist for queue-driven loop modes.
         if (PlaylistAdvancePolicy.shouldAdvanceOnCompleted(settings.loopMode)) {
-          unawaited(sourceLoad.advancePlaylist(1));
+          unawaited(sourceLoad.advancePlaylist(1, play: true));
         }
       }),
     );

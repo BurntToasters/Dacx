@@ -367,6 +367,7 @@ class PlayerOpenActions {
         unawaited(
           sourceLoad.loadSource(
             next,
+            forcePlay: sourceLoad.keepsPlaying,
             syncPlaylist: false,
             origin: SourceOrigin.queue,
           ),
@@ -389,6 +390,7 @@ class PlayerOpenActions {
     if (!hasCurrentFile()) return;
     await sourceLoad.loadSource(
       next,
+      forcePlay: sourceLoad.keepsPlaying,
       syncPlaylist: false,
       origin: SourceOrigin.queue,
     );

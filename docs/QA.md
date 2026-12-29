@@ -305,6 +305,7 @@ Tick items as you go before a stable cut. Fix failures as they surface rather th
 - [ ] Clear queue
 - [ ] Save Playlist exports `.m3u`; re-open that playlist and a `.pls`
 - [ ] Quit and relaunch shows empty home (no auto-loaded queue/media)
+- [ ] With **Auto-play on file open** off: an opened file waits for Play; after Play, the queue goes on by itself to the next item
 
 ## OS chrome
 

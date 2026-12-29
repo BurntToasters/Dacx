@@ -106,6 +106,14 @@ class SourceLoadCoordinator {
 
   bool get stopInProgress => _stopInProgress;
 
+  /// Whether the newest load was asked to play.
+  bool _loadPlays = false;
+
+  /// Whether media plays now, or will when the waiting loads are done: the
+  /// engine reports a stop at the start of every load.
+  bool get keepsPlaying =>
+      player.isPlaying || (playback.loadQueue.isBusy && _loadPlays);
+
   /// Called on the first position tick above zero: playback is working.
   void resetEngineFailureStreak() => _engineFailureStreak = 0;
 
@@ -494,6 +502,7 @@ class SourceLoadCoordinator {
     SourceOrigin origin = SourceOrigin.other,
   }) {
     _sourceIntentSeq++;
+    _loadPlays = forcePlay || settings.autoPlay;
     return playback.loadQueue.enqueue(
       () async {
         await _loadSourceInternal(
@@ -896,6 +905,7 @@ class SourceLoadCoordinator {
   Future<void> stopPlaybackAndResetUi() async {
     _stopInProgress = true;
     _stopEpoch++;
+    _loadPlays = false;
     playback.beginLoad();
     try {
       await playback.loadQueue.enqueue(
@@ -948,7 +958,7 @@ class SourceLoadCoordinator {
     if (!lapDone &&
         playlist.length > 1 &&
         PlaylistAdvancePolicy.shouldAdvanceOnCompleted(settings.loopMode) &&
-        await advancePlaylist(1)) {
+        await advancePlaylist(1, play: keepsPlaying || _loadPlays)) {
       return;
     }
     _engineFailureStreak = 0;
@@ -958,9 +968,13 @@ class SourceLoadCoordinator {
   /// Moves [delta] items in queue order and loads the first playable one.
   /// Unplayable items are skipped, each attempt at most once per queue item,
   /// and their messages are shown as one batch. Returns whether one loaded.
-  Future<bool> advancePlaylist(int delta) async {
+  /// A queue that plays goes on whatever the auto-play setting says; [play]
+  /// tells so where the engine has already stopped.
+  Future<bool> advancePlaylist(int delta, {bool? play}) async {
     if (playlist.isEmpty) return false;
+    final goesOn = play ?? keepsPlaying;
     _sourceIntentSeq++;
+    _loadPlays = goesOn || settings.autoPlay;
     var loaded = false;
     await playback.loadQueue.enqueue(
       () async {
@@ -994,6 +1008,7 @@ class SourceLoadCoordinator {
             }
             loaded = await _loadSourceInternal(
               next,
+              forcePlay: goesOn,
               syncPlaylist: false,
               failureBatch: batch,
               origin: SourceOrigin.queue,
@@ -1075,15 +1090,4 @@ String? _rebaseBookmarkedDescendant({
     }
   }
   return root.endsWith('/') ? '$root${suffix.substring(1)}' : '$root$suffix';
-}
-
-class _LoadFailureBatch {
-  int count = 0;
-  bool pruneRecents = false;
-  String? firstMessage;
-
-  void add(String message) {
-    count++;
-    firstMessage ??= message;
-  }
 }
