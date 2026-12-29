@@ -11,6 +11,7 @@ import '../services/release_notes_formatter.dart';
 import '../services/self_update_service.dart';
 import '../services/update_service.dart';
 import 'app_snackbar.dart';
+import 'dialog_sizing.dart';
 import 'update_available_dialog.dart';
 
 /// Package-aware Linux update copy (and generic fallback).
@@ -262,20 +263,25 @@ class _UpdateProgressDialogState extends State<UpdateProgressDialog> {
     return PopScope(
       canPop: false,
       child: AlertDialog(
+        scrollable: true,
+        insetPadding: dialogInsetPadding(context),
         title: Text(l10n.updateDialogInstallingTitle(widget.info.version)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            LinearProgressIndicator(value: fraction),
-            const SizedBox(height: 12),
-            Text(statusText, style: Theme.of(context).textTheme.bodySmall),
-            const SizedBox(height: 4),
-            Text(
-              l10n.updateDialogWillClose,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
+        content: SizedBox(
+          width: dialogWidth(context, 440),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LinearProgressIndicator(value: fraction),
+              const SizedBox(height: 12),
+              Text(statusText, style: Theme.of(context).textTheme.bodySmall),
+              const SizedBox(height: 4),
+              Text(
+                l10n.updateDialogWillClose,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ),
         ),
         actions: [
           if (showCancel)
@@ -293,18 +299,27 @@ class _UpdateProgressDialogState extends State<UpdateProgressDialog> {
 
   Widget _buildErrorDialog(BuildContext context, SelfUpdateResult result) {
     final l10n = AppLocalizations.of(context);
+    final message = result.message;
     return AlertDialog(
+      scrollable: true,
+      insetPadding: dialogInsetPadding(context),
       title: Text(l10n.updateDialogFailedTitle),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(_outcomeLabel(l10n, result.outcome)),
-          if (result.message != null && result.message!.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(result.message!, style: Theme.of(context).textTheme.bodySmall),
+      content: SizedBox(
+        width: dialogWidth(context, 440),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(_outcomeLabel(l10n, result.outcome)),
+            if (message != null && message.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                breakLongToken(message),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
           ],
-        ],
+        ),
       ),
       actions: [
         TextButton(

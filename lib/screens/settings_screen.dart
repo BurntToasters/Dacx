@@ -66,11 +66,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
   UpdateService get _updateService => widget.updateService;
   bool _contentVisible = false;
   bool _isDisposed = false;
+  String? _appVersion;
 
   @override
   void dispose() {
+    widget.settings.removeListener(_onSettingsChanged);
     _isDisposed = true;
     super.dispose();
+  }
+
+  void _onSettingsChanged() {
+    if (!mounted || _isDisposed) return;
+    setState(() {});
   }
 
   void _setState(VoidCallback fn) => setState(fn);
@@ -96,6 +103,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     _log('settings_screen_init', category: DebugLogCategory.ui);
+    widget.settings.addListener(_onSettingsChanged);
+    unawaited(
+      UpdateService.currentVersionFromPlatform().then((version) {
+        if (!mounted || _isDisposed) return;
+        setState(() => _appVersion = version);
+      }),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _isDisposed) return;
       setState(() => _contentVisible = true);
@@ -380,11 +394,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               Expanded(
                 child: Center(
-                  child: Text(
-                    l10n.settingsTitle,
-                    style: const TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      l10n.settingsTitle,
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),
@@ -790,9 +807,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
       MaterialPageRoute<void>(
         builder: (_) => Theme(
           data: licenseTheme,
-          child: LicensePage(
-            applicationName: 'Dacx',
-            applicationLegalese: l10n.aboutLegalese,
+          child: _LicenseEscapeScope(
+            child: LicensePage(
+              applicationName: 'Dacx',
+              applicationLegalese: l10n.aboutLegalese,
+            ),
           ),
         ),
       ),
@@ -801,46 +820,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   Widget _aboutTile() {
     final l10n = AppLocalizations.of(context);
-    return FutureBuilder<String>(
-      future: UpdateService.currentVersionFromPlatform(),
-      builder: (context, snapshot) {
-        final version = snapshot.data ?? '...';
-        return ListTile(
-          title: GestureDetector(
-            onTap: _promptToggleDebugMode,
-            behavior: HitTestBehavior.opaque,
-            child: Text(l10n.settingsAboutDacx),
-          ),
-          subtitle: Text(l10n.settingsAboutVersion(version)),
-          trailing: IconButton(
-            icon: const Icon(Icons.open_in_new),
-            tooltip: l10n.settingsViewOnGitHub,
-            onPressed: () async {
-              final uri = Uri.parse('https://github.com/BurntToasters/Dacx');
-              _log(
-                'open_github_requested',
-                category: DebugLogCategory.ui,
-                detailsBuilder: () => {'url': uri.toString()},
-              );
-              if (await canLaunchUrl(uri)) {
-                await launchUrl(uri, mode: LaunchMode.externalApplication);
-                _log(
-                  'open_github_launched',
-                  category: DebugLogCategory.ui,
-                  detailsBuilder: () => {'url': uri.toString()},
-                );
-              } else {
-                _log(
-                  'open_github_failed',
-                  category: DebugLogCategory.ui,
-                  severity: DebugSeverity.warn,
-                  detailsBuilder: () => {'url': uri.toString()},
-                );
-              }
-            },
-          ),
-        );
-      },
+    final version = _appVersion ?? '...';
+    return ListTile(
+      title: GestureDetector(
+        onTap: _promptToggleDebugMode,
+        behavior: HitTestBehavior.opaque,
+        child: Text(l10n.settingsAboutDacx),
+      ),
+      subtitle: Text(l10n.settingsAboutVersion(version)),
+      trailing: IconButton(
+        icon: const Icon(Icons.open_in_new),
+        tooltip: l10n.settingsViewOnGitHub,
+        onPressed: () async {
+          final uri = Uri.parse('https://github.com/BurntToasters/Dacx');
+          _log(
+            'open_github_requested',
+            category: DebugLogCategory.ui,
+            detailsBuilder: () => {'url': uri.toString()},
+          );
+          if (await canLaunchUrl(uri)) {
+            await launchUrl(uri, mode: LaunchMode.externalApplication);
+            _log(
+              'open_github_launched',
+              category: DebugLogCategory.ui,
+              detailsBuilder: () => {'url': uri.toString()},
+            );
+          } else {
+            _log(
+              'open_github_failed',
+              category: DebugLogCategory.ui,
+              severity: DebugSeverity.warn,
+              detailsBuilder: () => {'url': uri.toString()},
+            );
+          }
+        },
+      ),
     );
   }
 
@@ -901,4 +915,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
           : l10n.snackDebugModeDisabled,
     );
   }
+}
+
+/// Escape goes back one licences level: package detail, then the list, then Settings.
+class _LicenseEscapeScope extends StatelessWidget {
+  const _LicenseEscapeScope({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () {
+          _popLicenseLevel(context);
+        },
+      },
+      child: Focus(autofocus: true, child: child),
+    );
+  }
+}
+
+void _popLicenseLevel(BuildContext context) {
+  NavigatorState? nested;
+  void visit(Element element) {
+    if (nested != null) return;
+    if (element.widget is Navigator) {
+      nested = (element as StatefulElement).state as NavigatorState;
+      return;
+    }
+    element.visitChildren(visit);
+  }
+
+  context.visitChildElements(visit);
+  final inner = nested;
+  if (inner != null && inner.canPop()) {
+    inner.pop();
+    return;
+  }
+  Navigator.of(context).maybePop();
 }

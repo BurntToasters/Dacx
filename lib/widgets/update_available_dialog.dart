@@ -28,6 +28,8 @@ class UpdateAvailableDialog extends StatelessWidget {
     final theme = Theme.of(context);
     final url = releaseNotesUrl;
     return AlertDialog(
+      scrollable: true,
+      insetPadding: dialogInsetPadding(context),
       title: Text(l10n.snackUpdateAvailable(info.version)),
       content: SizedBox(
         width: dialogWidth(context, 440),
@@ -38,34 +40,32 @@ class UpdateAvailableDialog extends StatelessWidget {
             if (!summary.isEmpty) ...[
               Text(l10n.updateWhatsNewTitle, style: theme.textTheme.titleSmall),
               const SizedBox(height: 8),
-              Flexible(
-                child: ConstrainedBox(
-                  key: const Key('update-whats-new-list'),
-                  constraints: BoxConstraints(
-                    maxHeight: dialogHeight(context, 260),
-                  ),
-                  child: SingleChildScrollView(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (final entry in summary.entries)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text('•  '),
-                                Expanded(child: Text(entry)),
-                              ],
-                            ),
+              ConstrainedBox(
+                key: const Key('update-whats-new-list'),
+                constraints: BoxConstraints(
+                  maxHeight: dialogHeight(context, 260),
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final entry in summary.entries)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('•  '),
+                              Expanded(child: Text(entry)),
+                            ],
                           ),
-                        if (summary.hiddenCount > 0)
-                          Text(
-                            l10n.updateWhatsNewMore(summary.hiddenCount),
-                            style: theme.textTheme.bodySmall,
-                          ),
-                      ],
-                    ),
+                        ),
+                      if (summary.hiddenCount > 0)
+                        Text(
+                          l10n.updateWhatsNewMore(summary.hiddenCount),
+                          style: theme.textTheme.bodySmall,
+                        ),
+                    ],
                   ),
                 ),
               ),
