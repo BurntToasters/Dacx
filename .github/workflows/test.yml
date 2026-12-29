@@ -205,11 +205,18 @@ jobs:
           TARGETS="platform_release_smoke_test libmpv_contract_test window_modes_e2e_test"
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             TARGETS="$TARGETS windows_jump_list_e2e_test"
+          elif [[ "$RUNNER_OS" == "Linux" ]]; then
+            TARGETS="$TARGETS linux_tray_e2e_test"
           fi
           for TARGET in $TARGETS; do
             E2E_LOG="test-results/e2e/${{ matrix.os }}/$TARGET.log"
             if [[ "${{ matrix.os }}" == "ubuntu-latest" ]]; then
-              xvfb-run -a fvm flutter --ci test "integration_test/$TARGET.dart" -d linux 2>&1 | tee "$E2E_LOG"
+              DISPLAY_RUN="xvfb-run -a"
+              if [[ "$TARGET" == "linux_tray_e2e_test" ]]; then
+                # A session bus of its own, without a tray.
+                DISPLAY_RUN="dbus-run-session -- $DISPLAY_RUN"
+              fi
+              $DISPLAY_RUN fvm flutter --ci test "integration_test/$TARGET.dart" -d linux 2>&1 | tee "$E2E_LOG"
             else
               fvm flutter --ci test "integration_test/$TARGET.dart" -d "${{ matrix.os == 'windows-latest' && 'windows' || 'macos' }}" 2>&1 | tee "$E2E_LOG"
             fi
