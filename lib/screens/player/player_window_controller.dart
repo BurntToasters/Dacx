@@ -55,8 +55,14 @@ class PlayerWindowController extends ChangeNotifier {
   // styleMask reports fullscreen as soon as it starts. Completed on enter or leave.
   Completer<void>? _enterFullscreenTransition;
   static const _enterTransitionLimit = Duration(seconds: 3);
+  static const _unmaximizePolls = 20;
+  static const _unmaximizePollInterval = Duration(milliseconds: 25);
   bool _isFullscreen = false;
   bool _fullscreenChromeVisible = true;
+
+  /// macOS ignores a request to leave fullscreen while it still animates into
+  /// it. Set until the window did leave, so that the request can be repeated.
+  bool _leaveRequested = false;
 
   // Compact mini-player mode (PiP-style on desktop).
   bool _compactMode = false;
@@ -129,6 +135,10 @@ class PlayerWindowController extends ChangeNotifier {
   void onEnterFullScreen() {
     _finishEnterTransition();
     if (!isMounted()) return;
+    if (_leaveRequested) {
+      unawaited(exitFullscreen());
+      return;
+    }
     final leavingCompact = _compactMode;
     if (leavingCompact) {
       _compactMode = false;
@@ -142,6 +152,7 @@ class PlayerWindowController extends ChangeNotifier {
   }
 
   void onLeaveFullScreen() {
+    _leaveRequested = false;
     _finishEnterTransition();
     _fullscreenChromeHideTimer?.cancel();
     _resetChromeHolds();
@@ -185,6 +196,7 @@ class PlayerWindowController extends ChangeNotifier {
       await _awaitEnterTransition();
       final enabled = await windowManager.isFullScreen();
       if (!enabled && Platform.isMacOS) {
+        _leaveRequested = false;
         _enterFullscreenTransition = Completer<void>();
       }
       await windowManager.setFullScreen(!enabled);
@@ -242,6 +254,7 @@ class PlayerWindowController extends ChangeNotifier {
     try {
       await _awaitEnterTransition();
       if (await windowManager.isFullScreen()) {
+        _leaveRequested = Platform.isMacOS;
         await windowManager.setFullScreen(false);
         if (isMounted()) {
           _isFullscreen = false;
@@ -305,12 +318,12 @@ class PlayerWindowController extends ChangeNotifier {
             _isFullscreen = false;
           }
         }
+        final maximized = await windowManager.isMaximized();
+        if (maximized) await _unmaximizeAndWait();
+        // Read after leaving the maximized state, so this is the size that
+        // Restore has to bring back later.
         final size = await windowManager.getSize();
         final position = await windowManager.getPosition();
-        final maximized = await windowManager.isMaximized();
-        if (maximized) {
-          await windowManager.unmaximize();
-        }
         final aspect = await _currentVideoAspect();
         await windowManager.setMinimumSize(compactMinimumSize);
         await windowManager.setSize(_compactSizeFor(aspect));
@@ -339,6 +352,15 @@ class PlayerWindowController extends ChangeNotifier {
       onCompactModeChanged(true);
     } finally {
       _compactToggleInFlight = false;
+    }
+  }
+
+  /// Windows and Linux return before the window has its normal size again.
+  Future<void> _unmaximizeAndWait() async {
+    await windowManager.unmaximize();
+    for (var i = 0; i < _unmaximizePolls; i++) {
+      if (!await windowManager.isMaximized()) return;
+      await Future<void>.delayed(_unmaximizePollInterval);
     }
   }
 
@@ -375,10 +397,6 @@ class PlayerWindowController extends ChangeNotifier {
   }
 
   Future<void> _restorePreCompactBounds() async {
-    if (_preCompactMaximized) {
-      await windowManager.maximize();
-      return;
-    }
     final size = _preCompactSize;
     if (size != null) {
       await windowManager.setSize(size);
@@ -387,6 +405,7 @@ class PlayerWindowController extends ChangeNotifier {
     if (position != null) {
       await windowManager.setPosition(position);
     }
+    if (_preCompactMaximized) await windowManager.maximize();
   }
 
   Future<void> _releaseCompactForFullscreen() async {

@@ -51,6 +51,9 @@ abstract final class PlayerScreenHarness {
   /// Extra picker entries with a null path (unreadable), appended to `pickFiles`.
   static int filePickerUnreadableEntries = 0;
 
+  /// Answers a window call in place of the harness, unless it returns null.
+  static Object? Function(MethodCall call)? windowReply;
+
   /// Force the mocked window-manager fullscreen flag (without going through F).
   @visibleForTesting
   static void setFullscreenForTesting(bool value) {
@@ -119,6 +122,8 @@ abstract final class PlayerScreenHarness {
 
     messenger.setMockMethodCallHandler(windowManagerChannel, (call) async {
       windowManagerCalls.add(call);
+      final reply = windowReply?.call(call);
+      if (reply != null) return reply;
       switch (call.method) {
         case 'isMaximized':
           return windowMaximized;
@@ -258,6 +263,7 @@ abstract final class PlayerScreenHarness {
     messenger.setMockMethodCallHandler(bookmarkChannel, null);
     windowMaximized = false;
     windowMinimized = false;
+    windowReply = null;
     windowManagerCalls.clear();
     filePickerCalls.clear();
     final previous = _previousFilePicker;

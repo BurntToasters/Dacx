@@ -426,7 +426,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
       settings: _settings,
       player: _playerService,
     );
-    _seekPreviewService = SeekPreviewService();
+    _seekPreviewService = SeekPreviewService(hwDec: () => _settings.hwDec);
     _audioSession = PlayerAudioSession(
       playerService: _playerService,
       settings: _settings,

@@ -1,9 +1,12 @@
+import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:media_kit/media_kit.dart';
@@ -18,7 +21,9 @@ import 'package:dacx/playback/native_lib_policy.dart';
 import 'package:dacx/playback/native_runtime_probe.dart';
 import 'package:dacx/services/advanced_playback_controller.dart';
 import 'package:dacx/services/equalizer_service.dart';
+import 'package:dacx/services/hardware_acceleration_service.dart';
 import 'package:dacx/services/player_service.dart';
+import 'package:dacx/services/seek_preview_service.dart';
 import 'package:dacx/services/settings_service.dart';
 
 import '../test/support/audit10_report.dart';
@@ -547,7 +552,394 @@ void main() {
       subtitleReport.pass('M6.6');
     });
   });
+
+  final referenceReport = Audit13Report(
+    'media-references-engine',
+    expectedIds: const [
+      'M21.1',
+      'M21.4',
+      'M21.5',
+      'M21.6',
+      'M21.7',
+      'M21.8',
+      'M21.9',
+      'M21.10',
+      'M21.11',
+      'M21.12',
+      'M21.13',
+      'M21.15',
+      'M21.18',
+    ],
+  );
+  tearDownAll(referenceReport.write);
+
+  // Failure modes: test/e2e/audit13_media_references.failures.md. The web
+  // server stands in for a network share: it sees each address that the engine
+  // follows. Every block is first shown to matter on an engine without it.
+  testWidgets(
+    'media files cannot make the engine open other files',
+    timeout: const Timeout(Duration(minutes: 2)),
+    (tester) async {
+      await tester.runAsync(() async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        final requests = <String>[];
+        final pages = <String, List<int>>{
+          '/target.wav': File(media).readAsBytesSync(),
+        };
+        server.listen((request) async {
+          final path = request.uri.path;
+          requests.add(path);
+          final body = pages[path];
+          if (body == null) {
+            request.response.statusCode = HttpStatus.notFound;
+          } else if (request.method != 'HEAD') {
+            request.response.add(body);
+          }
+          await request.response.close();
+        });
+        String web(String path) => 'http://127.0.0.1:${server.port}$path';
+        final target = web('/target.wav');
+        String hls(String entry) =>
+            '#EXTM3U\n#EXT-X-TARGETDURATION:9\n#EXTINF:9,\n$entry\n#EXT-X-ENDLIST\n';
+        String write(String name, Object content) {
+          final file = File(p.join(dir.path, name));
+          content is String
+              ? file.writeAsStringSync(content)
+              : file.writeAsBytesSync(content as List<int>);
+          return file.path;
+        }
+
+        final audioOutput = Platform.environment['DACX_E2E_AUDIO_OUTPUT']
+            ?.trim();
+        Future<int> tracksOf(Player player) async =>
+            int.tryParse(
+              await (player.platform! as NativePlayer).getProperty(
+                'track-list/count',
+              ),
+            ) ??
+            0;
+
+        /// Opens [path] on [player] and returns how many tracks it has.
+        Future<int> settle(Player player, Future<void> Function() open) async {
+          try {
+            await open();
+          } on ArgumentError {
+            return 0;
+          }
+          final engine = player.platform! as NativePlayer;
+          for (var i = 0; i < 50 && await tracksOf(player) == 0; i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 100));
+            // Idle again after a moment means that the engine gave up.
+            if (i > 4 && await engine.getProperty('idle-active') == 'yes')
+              break;
+          }
+          // Files next to the media are attached after its own tracks.
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+          return tracksOf(player);
+        }
+
+        Future<int> guarded(String path) =>
+            settle(service.player, () => service.open(path, play: false));
+
+        Future<int> unguarded(String path) async {
+          final player = Player();
+          final engine = player.platform! as NativePlayer;
+          await engine.setProperty('vid', 'auto');
+          if (audioOutput != null && audioOutput.isNotEmpty) {
+            await engine.setProperty('ao', audioOutput);
+          }
+          try {
+            return await settle(
+              player,
+              () => player.open(Media(path), play: false),
+            );
+          } finally {
+            await player.dispose();
+          }
+        }
+
+        final edl = '# mpv EDL v0\n%${target.length}%$target,0,1\n';
+
+        await service.setProperty('vid', 'auto');
+
+        // M21.1, M21.8: the block, and again for a second open.
+        final crafted = {
+          'edl.mp4': edl,
+          'cue.mp4': 'FILE "media.wav" WAVE\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n',
+          'reference.mp4': '[Reference]\nRef1=$target\n',
+          'shortcut.mp4': '[InternetShortcut]\nURL=$target\n',
+        };
+        for (final MapEntry(key: name, value: text) in crafted.entries) {
+          final path = write(name, text);
+          requests.clear();
+          expect(
+            await unguarded(path),
+            greaterThan(0),
+            reason: 'control: $name',
+          );
+          // A cue sheet only reaches files in its own folder.
+          if (name != 'cue.mp4') {
+            expect(requests, contains('/target.wav'), reason: 'control: $name');
+          }
+          requests.clear();
+          for (var i = 0; i < 2; i++) {
+            expect(await guarded(path), 0, reason: name);
+          }
+          expect(requests, isEmpty, reason: name);
+        }
+        referenceReport.pass('M21.1');
+
+        // M21.4, M21.5: playlists from the web that name a local file.
+        // FFmpeg opens this form everywhere, but not `file:///C:/` on Windows.
+        final local = 'file:${media.replaceAll(r'\', '/')}';
+        pages['/other.m3u8'] = utf8.encode(hls(Uri.file(media).toString()));
+        expect(await guarded(web('/other.m3u8')), 0);
+        pages['/evil.m3u8'] = utf8.encode(hls(local));
+        expect(
+          await unguarded(web('/evil.m3u8')),
+          greaterThan(0),
+          reason: 'control: local file from the web',
+        );
+        expect(await guarded(web('/evil.m3u8')), 0);
+        referenceReport.pass('M21.4');
+        final outer = write(
+          'outer.m3u8',
+          '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\n${web('/evil.m3u8')}\n',
+        );
+        expect(
+          await unguarded(outer),
+          greaterThan(0),
+          reason: 'control: local file through a web list',
+        );
+        requests.clear();
+        expect(await guarded(outer), 0);
+        expect(
+          requests,
+          contains('/evil.m3u8'),
+          reason: 'web lists still open',
+        );
+        referenceReport.pass('M21.5');
+
+        // M21.13, M21.12: playlists that are fine.
+        pages['/good.m3u8'] = utf8.encode(hls('target.wav'));
+        expect(await guarded(web('/good.m3u8')), 1);
+        referenceReport.pass('M21.13');
+        expect(await guarded(write('local.m3u8', hls('media.wav'))), 1);
+        expect(await guarded(write('web.m3u8', hls(target))), 1);
+        referenceReport.pass('M21.12');
+
+        // M21.6, M21.10: subtitle files next to a film.
+        final film = write(
+          'film.avi',
+          _rawAvi(width: 16, height: 16, frames: 4),
+        );
+        write('film.srt', edl);
+        requests.clear();
+        await unguarded(film);
+        expect(requests, contains('/target.wav'), reason: 'control: film.srt');
+        requests.clear();
+        expect(await guarded(film), 1);
+        // M21.8: the same file again and again.
+        await service.setPlaylistMode(PlaylistMode.single);
+        await service.play();
+        await Future<void>.delayed(const Duration(seconds: 2));
+        await service.pause();
+        await service.setPlaylistMode(PlaylistMode.none);
+        expect(requests, isEmpty);
+        referenceReport
+          ..pass('M21.6')
+          ..pass('M21.8');
+        write('film.srt', '1\n00:00:00,000 --> 00:00:05,000\ntext\n');
+        expect(await guarded(film), 2);
+        referenceReport.pass('M21.10');
+
+        // M21.11: chapter One is cut from 2 s to 1 s, so 3 of 4 s are left.
+        final ordered = write('ordered.mkv', base64Decode(_orderedChapters));
+        expect(await guarded(ordered), 1);
+        expect(
+          double.parse((await service.getProperty('duration'))!),
+          closeTo(3, 0.3),
+        );
+        referenceReport.pass('M21.11');
+
+        // M21.7: this film may use other files, an added one still may not.
+        requests.clear();
+        expect(
+          await service.addExternalAudio(write('added.mp3', edl)),
+          isFalse,
+        );
+        expect(
+          await service.addExternalSubtitle(write('added.srt', edl)),
+          isFalse,
+        );
+        expect(requests, isEmpty);
+        expect(await service.getProperty('access-references'), 'yes');
+        expect(await service.addExternalAudio(media), isTrue);
+        referenceReport.pass('M21.7');
+
+        // M21.15: the full copy of the options equals what media_kit set.
+        final options = await service.getProperty('demuxer-lavf-o');
+        final fresh = Player();
+        final original = await (fresh.platform! as NativePlayer).getProperty(
+          'demuxer-lavf-o',
+        );
+        await fresh.dispose();
+        expect(original, contains('protocol_whitelist'));
+        expect(options, original);
+        referenceReport.pass('M21.15');
+
+        // M21.18: a refused playlist stops the file before it.
+        await service.open(media);
+        for (var i = 0; i < 50 && !service.player.state.playing; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+        expect(service.player.state.playing, isTrue);
+        await expectLater(
+          service.open(write('refused.m3u8', hls(r'\\127.0.0.1\share\x.ts'))),
+          throwsArgumentError,
+        );
+        expect(service.player.state.playing, isFalse);
+        expect(await service.getProperty('idle-active'), 'yes');
+        expect(await guarded(media), 1);
+        referenceReport.pass('M21.18');
+
+        // M21.9: the preview player follows the same rules.
+        final preview = SeekPreviewService();
+        await preview.setEnabled(true);
+        _drawFrames(tester);
+        requests.clear();
+        await preview.setSource(p.join(dir.path, 'edl.mp4'));
+        await Future<void>.delayed(const Duration(seconds: 1));
+        expect(requests, isEmpty);
+        await preview.setSource(
+          write('share.m3u8', hls(r'\\127.0.0.1\share\x.ts')),
+        );
+        expect(preview.loadedPath, isNull);
+        await preview.setSource(film);
+        expect(preview.loadedPath, film);
+        await preview.dispose();
+        referenceReport.pass('M21.9');
+      });
+    },
+  );
+
+  final graphicsReport = Audit13Report(
+    'preview-graphics-engine',
+    expectedIds: const ['M25.1', 'M25.2', 'M25.3', 'M25.4'],
+  );
+  tearDownAll(graphicsReport.write);
+
+  // Failure modes: test/e2e/audit13_preview_graphics.failures.md.
+  testWidgets('the seek preview uses the graphics card only where it may', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      _drawFrames(tester);
+      // Listens to what the preview asks the video plugin for.
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final asked = <bool>[];
+      messenger.allMessagesHandler = (channel, handler, message) {
+        if (channel == 'com.alexmercerind/media_kit_video') {
+          final call = const StandardMethodCodec().decodeMethodCall(message);
+          if (call.method == 'VideoOutputManager.Create') {
+            final arguments = call.arguments as Map<Object?, Object?>;
+            final configuration = arguments['configuration']! as Map;
+            asked.add(configuration['enableHardwareAcceleration'] as bool);
+          }
+        }
+        return handler?.call(message) ??
+            messenger.delegate.send(channel, message);
+      };
+      addTearDown(() => messenger.allMessagesHandler = null);
+
+      final film = p.join(dir.path, 'preview.avi');
+      File(film).writeAsBytesSync(_rawAvi(width: 64, height: 48, frames: 100));
+      Future<({bool card, String decoder})> start(String hwDec) async {
+        asked.clear();
+        final preview = SeekPreviewService(hwDec: () => hwDec);
+        await preview.setEnabled(true);
+        await preview.setSource(film);
+        expect(preview.loadedPath, film);
+        for (var i = 0; i < 50 && asked.isEmpty; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+        Uint8List? picture;
+        for (var i = 0; i < 20 && picture == null; i++) {
+          picture = await preview.requestPreview(const Duration(seconds: 1));
+        }
+        expect(picture, isNotNull, reason: 'no picture with $hwDec');
+        final engine = preview.playerForTesting!.platform! as NativePlayer;
+        final decoder = await engine.getProperty('hwdec');
+        await preview.dispose();
+        return (card: asked.single, decoder: decoder);
+      }
+
+      final off = await start('no');
+      expect(off, (card: false, decoder: 'no'));
+      final safe = await start('auto-safe');
+      expect(safe, (card: false, decoder: 'auto-safe'));
+      graphicsReport.pass('M25.2');
+      graphicsReport.pass('M25.4');
+
+      // The same answer as for the main player: no on a virtual Mac.
+      final automatic = await start('auto');
+      expect(
+        automatic.card,
+        HardwareAccelerationService.shouldEnableHardwareAcceleration('auto'),
+      );
+      graphicsReport.pass('M25.1');
+      graphicsReport.pass('M25.3');
+    });
+  });
 }
+
+/// Draws frames until the test ends. A video output starts after a drawn
+/// frame, and a hidden window, such as behind a locked screen, gets none.
+void _drawFrames(WidgetTester tester) {
+  final binding = tester.binding as LiveTestWidgetsFlutterBinding;
+  final framePolicy = binding.framePolicy;
+  binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+  final frames = Timer.periodic(
+    const Duration(milliseconds: 50),
+    (_) => binding
+      ..handleBeginFrame(null)
+      ..handleDrawFrame(),
+  );
+  addTearDown(() {
+    frames.cancel();
+    binding.framePolicy = framePolicy;
+  });
+}
+
+/// A 16x16 Matroska film of 4 s with ordered chapters 0-1 s and 2-4 s.
+const _orderedChapters =
+    'GkXfo6NChoEBQveBAULygQRC84EIQoKIbWF0cm9za2FCh4EEQoWBAhhTgGcBAAAAAAAFPhFN'
+    'm3TPv4T7T1HwTbuLU6uEFUmpZlOsgaFNu4tTq4QWVK5rU6yBzE27jFOrhBBDp3BTrIIBYk27'
+    'jFOrhBJUw2dTrIIBtk27jFOrhBxTu2tTrIIEn+wBAAAAAAAARAAAAAAAAAAAAAAAAAAAAAAA'
+    'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFUmp'
+    'Zqa/hMaz2foq17GDD0JATYCETGF2ZldBhExhdmZEiYhAr0AAAAAAABZUrmtAkL+EVnoRt64B'
+    'AAAAAAAAgdeBAXPFiAAAAAAAAAABnIEAIrWcg3VuZIiBAIaPVl9NUEVHNC9JU08vQVNQg4EB'
+    'I+ODhB3NZQDgmLCBELqBEJqBAlWwjFW5gQFVt4EBVbiBAlXugQDsAQAAAAAAAAIAAGOingAA'
+    'AbABAAABtYkTAAABAAAAASAAxI2IABUAhAIUYxBDp3DPv4S5R+cURbkBAAAAAAAAP0XdgQG2'
+    'mnPEgQGRgQCShDuaygCAi4WDT25lQ3yDdW5ktp1zxIECkYR3NZQAkoTuaygAgIuFg1R3b0N8'
+    'g3VuZBJUw2fVv4TemzdMc3PMY8CLY8WIAAAAAAAAAAFnyJdFo4dFTkNPREVSRIeKTGF2YyBt'
+    'cGVnNGfIoUWjiERVUkFUSU9ORIeTMDA6MDA6MDQuMDAwMDAwMDAwAB9DtnVCib+EC33NJeeB'
+    'AKPOgQAAgAAAAbMAEAcAAAG2Fj7aPZ9vVlpeLki1F7jHsEHLLV0FtQrgOGis7jelVXtox7Qn'
+    'TYs9JVMCiDYtLUMxQhNjTES7EXIDipSsjDk+o9CBAfSAAAABswAQBwAAAbYePto9n29WWl4u'
+    'SLUXuMewQcstXQW1CuA4aLYpm7VFX23hT0kFaflDQiyhVIVX5ahmKEJsadWlsRLc4bKlJKHJ'
+    '96PRgQPogAAAAbMAEEcAAAG2Fj7aPZ9vVlpeLki1F7jHsEHLLV0FtQrgOGivuzeqKV23hrva'
+    'E6frjAizRcEsi2/moZihCbGnVpab5zhsqUokQin3o8+BBdyAAAABswAQRwAAAbYePto9n29W'
+    'Wl4uSLUXuMewQcstXQW1CuA4aKe6W3ssU20Y9oTzljE72aLglmDf+U1igXjJ3pUM+c4bKlKJ'
+    'EIp9o86BB9CAAAABswAQhwAAAbYWPto9n29WWl4uSLUXuMewQcstXQW1CuA4aX7pbts5228K'
+    'e0J9mxjgii4JZ4btyms4Lxp1bsN85wCSlEiEU++jzoEJxIAAAAGzABCHAAABth4+2j2fb1Za'
+    'Xi5ItRe4x7BByy1dBbUK4DhpXpy7qG7aoKe0J9miAG8N94Ev5etwkznRP1a3Ij5OcAkpXQCK'
+    'faPMgQu4gAAAAbMAEMcAAAG2Fj7aPZ9vVlpeLki1F7jHsEHLLV0FtQrgOGnycqlDttUIZ3tC'
+    'd++OCWG+ntpcclE50T6G5EfIDipSuiDk+6PKgQ2sgAAAAbMAEMcAAAG2Hj7aPZ9vVlpeLki1'
+    'F7jHsEHLLV0FtQrgOGnkUbaHNu8Ke0J+18cA6nvy45qDmc6J9DuYj5AcVKVwRz4cU7trQJm/'
+    'hLjhTNi7j7OBALeK94EB8YICEPCBCbuQs4IB9LeK94EB8YICEPCBWbuQs4ID6LeK94EB8YIC'
+    'EPCBq7uQs4IF3LeK94EB8YICEPCB/ruRs4IH0LeL94EB8YICEPCCAU+7kbOCCcS3i/eBAfGC'
+    'AhDwggGfu5Gzggu4t4v3gQHxggIQ8IIB77uRs4INrLeL94EB8YICEPCCAj0=';
 
 /// The pixels of a screenshot that differ from the grey test video.
 class _Drawn {

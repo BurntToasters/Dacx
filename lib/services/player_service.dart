@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;
 import 'package:media_kit/media_kit.dart';
 
 import '../playback/player_path_utils.dart';
+import 'media_reference_guard.dart';
 
 /// Playback API surface used by [PlayerScreen] and related services.
 abstract class IPlayerService {
@@ -56,6 +57,8 @@ class PlayerService implements IPlayerService {
   );
   final StreamController<PlayerErrorEvent> _errorController =
       StreamController<PlayerErrorEvent>.broadcast();
+
+  late final MediaReferenceGuard _references = MediaReferenceGuard(player);
 
   bool _disposed = false;
 
@@ -144,6 +147,12 @@ class PlayerService implements IPlayerService {
       throw ArgumentError.value(filePath, 'filePath', 'Unsafe network path');
     }
     try {
+      // Opening stops the old file anyway. Do it first: the check can take a
+      // moment, and a refused file must not leave the old one playing.
+      await player.stop();
+      if (_disposed) return;
+      await _references.prepare(filePath);
+      if (_disposed) return;
       await player.open(Media(filePath), play: play);
     } catch (e, st) {
       if (_disposed) return;
@@ -289,7 +298,9 @@ class PlayerService implements IPlayerService {
               ) ??
               0;
           final before = await count();
-          await platform.command([command, path, 'select']);
+          await _references.whileAttaching(
+            () => platform.command([command, path, 'select']),
+          );
           for (var i = 0; i < 20; i++) {
             if (await count() > before) return true;
             await Future<void>.delayed(const Duration(milliseconds: 50));

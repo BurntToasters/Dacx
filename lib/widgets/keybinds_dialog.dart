@@ -114,18 +114,7 @@ Future<void> showKeybindsDialog({
                                         to: a,
                                       );
                                       if (!move || !ctx.mounted) return;
-                                      current[other.name] =
-                                          (current[other.name] ??
-                                                  defaultKeybinds[other] ??
-                                                  const <String>[])
-                                              .where(
-                                                (x) =>
-                                                    !PlayerShortcutsService.sameAccelerator(
-                                                      x,
-                                                      accel,
-                                                    ),
-                                              )
-                                              .toList();
+                                      _unbind(current, other, accel);
                                     }
                                     current[a.name] = [accel];
                                     settings.keybinds = current;
@@ -135,8 +124,33 @@ Future<void> showKeybindsDialog({
                                 IconButton(
                                   tooltip: l10n.actionResetToDefault,
                                   icon: const Icon(Icons.refresh, size: 18),
-                                  onPressed: () {
-                                    current.remove(a.name);
+                                  onPressed: () async {
+                                    final next = Map.of(current)
+                                      ..remove(a.name);
+                                    for (final accel
+                                        in defaultKeybinds[a] ??
+                                            const <String>[]) {
+                                      final other =
+                                          PlayerShortcutsService.actionUsing(
+                                            accel,
+                                            next,
+                                            except: a,
+                                            includeAdvanced: settings
+                                                .advancedPlaybackToolsEnabled,
+                                          );
+                                      if (other == null) continue;
+                                      final move = await _confirmReassign(
+                                        ctx,
+                                        accelerator: accel,
+                                        from: other,
+                                        to: a,
+                                      );
+                                      if (!move || !ctx.mounted) return;
+                                      _unbind(next, other, accel);
+                                    }
+                                    current
+                                      ..clear()
+                                      ..addAll(next);
                                     settings.keybinds = current;
                                     setLocal(() {});
                                   },
@@ -168,6 +182,19 @@ Future<void> showKeybindsDialog({
       );
     },
   );
+}
+
+/// Takes [accelerator] away from [action] in [keybinds].
+void _unbind(
+  Map<String, List<String>> keybinds,
+  PlayerShortcutAction action,
+  String accelerator,
+) {
+  keybinds[action.name] = [
+    for (final bound
+        in keybinds[action.name] ?? defaultKeybinds[action] ?? const <String>[])
+      if (!PlayerShortcutsService.sameAccelerator(bound, accelerator)) bound,
+  ];
 }
 
 Future<bool> _confirmReassign(

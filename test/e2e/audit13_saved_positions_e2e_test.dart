@@ -9,6 +9,7 @@ import 'package:dacx/services/settings_service.dart';
 
 import '../support/audit13_report.dart';
 import '../support/temp_dir_cleanup.dart';
+import '../support/unreadable_file.dart';
 
 final report = Audit13Report(
   'saved-positions',
@@ -27,23 +28,6 @@ Future<void> _seedHistory() => FileResumePositionStore(_file.path).save({
   for (var i = 1; i <= 50; i++)
     '/m/$i.mp4': ResumeEntry(positionMs: i * _minute, lastAccessMs: i),
 });
-
-/// Makes every read of the file fail until the returned callback runs.
-void Function() _makeUnreadable() {
-  if (Platform.isWindows) {
-    // Another program's lock makes reads fail with a sharing violation.
-    final other = _file.openSync(mode: FileMode.append)
-      ..lockSync(FileLock.exclusive);
-    return () {
-      other.unlockSync();
-      other.closeSync();
-    };
-  }
-  void chmod(String mode) =>
-      expect(Process.runSync('chmod', [mode, _file.path]).exitCode, 0);
-  chmod('000');
-  return () => chmod('644');
-}
 
 Future<SettingsService> _settings() async {
   SharedPreferences.setMockInitialValues({
@@ -71,7 +55,7 @@ void main() {
   test('M4.1 M4.3 a failed read keeps the history and the new entry', () async {
     await _seedHistory();
     final settings = await _settings();
-    final restore = _makeUnreadable();
+    final restore = makeUnreadable(_file);
     settings.saveResumePosition('/m/new.mp4', 7 * _minute);
     await settings.flushPendingWrites();
     restore();
@@ -94,7 +78,7 @@ void main() {
       await _seedHistory();
       final settings = await _settings();
       expect(settings.resumePositionFor('/m/3.mp4'), 3 * _minute);
-      final restore = _makeUnreadable();
+      final restore = makeUnreadable(_file);
       await settings.flushPendingWrites();
       restore();
       expect(_onDisk().length, 50);
@@ -131,7 +115,7 @@ void main() {
   test('M4.6 positions come back once the file is readable', () async {
     await _seedHistory();
     final settings = await _settings();
-    final restore = _makeUnreadable();
+    final restore = makeUnreadable(_file);
     expect(settings.resumePositionFor('/m/3.mp4'), isNull);
     restore();
     expect(settings.resumePositionFor('/m/3.mp4'), 3 * _minute);
@@ -141,7 +125,7 @@ void main() {
   test('M4.7 the exit flush ends while the file stays unreadable', () async {
     await _seedHistory();
     final settings = await _settings();
-    final restore = _makeUnreadable();
+    final restore = makeUnreadable(_file);
     settings.saveResumePosition('/m/new.mp4', _minute);
     final clock = Stopwatch()..start();
     await settings.flushPendingWrites();

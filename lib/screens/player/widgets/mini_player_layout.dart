@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../l10n/app_localizations.dart';
 import '../../../widgets/compact_exit_button.dart';
+import '../../../widgets/seek_slider.dart';
 
 const Duration miniOverlayIdleDelay = Duration(seconds: 2);
 const Duration _overlayFadeDuration = Duration(milliseconds: 180);
@@ -19,6 +21,7 @@ class MiniPlayerLayout extends StatefulWidget {
     required this.hasMedia,
     required this.isPlaying,
     required this.position,
+    this.livePosition,
     required this.duration,
     required this.canGoPrevious,
     required this.canGoNext,
@@ -29,6 +32,7 @@ class MiniPlayerLayout extends StatefulWidget {
     required this.onSeekStart,
     required this.onSeekChange,
     required this.onSeekEnd,
+    this.onSeekCancel,
     required this.onDragWindow,
     this.revealRequests,
     this.onHiddenWithFocus,
@@ -40,6 +44,9 @@ class MiniPlayerLayout extends StatefulWidget {
   final bool hasMedia;
   final bool isPlaying;
   final Duration position;
+
+  /// See [SeekDragSlider.livePosition].
+  final ValueListenable<Duration>? livePosition;
   final Duration duration;
   final bool canGoPrevious;
   final bool canGoNext;
@@ -50,6 +57,7 @@ class MiniPlayerLayout extends StatefulWidget {
   final VoidCallback onSeekStart;
   final ValueChanged<double> onSeekChange;
   final ValueChanged<double> onSeekEnd;
+  final VoidCallback? onSeekCancel;
   final VoidCallback onDragWindow;
   final Listenable? revealRequests;
   final VoidCallback? onHiddenWithFocus;
@@ -113,6 +121,8 @@ class _MiniPlayerLayoutState extends State<MiniPlayerLayout> {
   }
 
   void _controlPointerUp() {
+    // A pointer pressed here is still reported after the layout is gone.
+    if (!mounted) return;
     if (_pointersDown > 0) _pointersDown--;
     _scheduleHide();
   }
@@ -349,14 +359,16 @@ class _MiniPlayerLayoutState extends State<MiniPlayerLayout> {
                 ),
                 child: Semantics(
                   label: l10n.semanticsSeekBar,
-                  child: Slider(
-                    key: const Key('mini-player-seek'),
-                    min: 0,
+                  child: SeekDragSlider(
+                    sliderKey: const Key('mini-player-seek'),
                     max: canSeek ? maxMs : 1,
                     value: value,
-                    onChangeStart: canSeek ? (_) => widget.onSeekStart() : null,
-                    onChanged: canSeek ? widget.onSeekChange : null,
-                    onChangeEnd: canSeek ? widget.onSeekEnd : null,
+                    enabled: canSeek,
+                    onSeekStart: widget.onSeekStart,
+                    onSeekChange: widget.onSeekChange,
+                    onSeekEnd: widget.onSeekEnd,
+                    onSeekCancel: widget.onSeekCancel,
+                    livePosition: widget.livePosition,
                   ),
                 ),
               ),

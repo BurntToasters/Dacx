@@ -10,6 +10,11 @@ abstract final class PreferencesRecovery {
 
   static bool isDecodeError(Object e) {
     if (e is FormatException) return true;
+    // Dart reports invalid UTF-8 as a file error without an OS error. A locked
+    // or unreadable file always carries one, and its settings are still good.
+    if (e is FileSystemException) {
+      return e.osError == null && e.message.startsWith('Failed to decode');
+    }
     final text = e.toString();
     return text.contains('FormatException');
   }

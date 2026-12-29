@@ -120,6 +120,8 @@ final class MediaSessionBridge {
       }
       if let durMs = intValue(args["durationMs"]), durMs > 0 {
         info[MPMediaItemPropertyPlaybackDuration] = Double(durMs) / 1000.0
+      } else if replace {
+        info.removeValue(forKey: MPMediaItemPropertyPlaybackDuration)
       }
       if let posMs = intValue(args["positionMs"]) {
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = Double(posMs) / 1000.0

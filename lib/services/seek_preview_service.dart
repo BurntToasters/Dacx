@@ -6,16 +6,24 @@ import 'package:media_kit/media_kit.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import '../playback/seek_preview_utils.dart';
+import 'hardware_acceleration_service.dart';
+import 'media_reference_guard.dart';
 
 /// Generates thumbnail previews for the seek bar by running a hidden,
 /// muted secondary [Player] that we seek to the requested timestamp and
 /// screenshot on demand.
 class SeekPreviewService {
   SeekPreviewService({
+    this.hwDec = _automatic,
     @visibleForTesting this._captureForTesting,
     @visibleForTesting this._ensureForTesting,
     @visibleForTesting this._openForTesting,
   });
+
+  static String _automatic() => 'auto';
+
+  /// The current hardware decoding setting.
+  final String Function() hwDec;
 
   final Future<Uint8List?> Function(int key)? _captureForTesting;
   final Future<void> Function()? _ensureForTesting;
@@ -41,6 +49,7 @@ class SeekPreviewService {
   static const int _thumbWidth = 320;
 
   Player? _player;
+  MediaReferenceGuard? _references;
   // ignore: unused_field
   VideoController? _controller; // Keep alive
   String? _loadedPath;
@@ -67,6 +76,9 @@ class SeekPreviewService {
   /// Serializes every seek/screenshot pair so foreground and prefetch work
   /// never drive the hidden player at the same time.
   Future<void> _workTail = Future<void>.value();
+
+  @visibleForTesting
+  Player? get playerForTesting => _player;
 
   bool get enabled => _enabled;
   bool get isReady => _player != null && _loadedPath != null;
@@ -112,6 +124,8 @@ class SeekPreviewService {
     final p = _player;
     if (p == null) return;
     try {
+      await _references?.prepare(normalized);
+      if (_disposed || generation != _sourceGeneration || _player != p) return;
       await p.open(Media(normalized), play: false);
       if (_disposed || generation != _sourceGeneration) return;
       try {
@@ -136,9 +150,19 @@ class SeekPreviewService {
   Future<void> _ensurePlayer() async {
     if (_player != null) return;
     final player = Player();
-    final controller = VideoController(player);
+    final controller = VideoController(
+      player,
+      // A Mac without accelerated OpenGL stops the app if this is on.
+      configuration: VideoControllerConfiguration(
+        enableHardwareAcceleration:
+            HardwareAccelerationService.shouldEnableHardwareAcceleration(
+              hwDec(),
+            ),
+      ),
+    );
     _player = player;
     _controller = controller;
+    _references = MediaReferenceGuard(player);
     try {
       await player.setVolume(0);
     } catch (e) {
@@ -173,7 +197,7 @@ class SeekPreviewService {
     await trySet('vd-lavc-fast', 'yes');
     await trySet('vf', 'scale=$_thumbWidth:-2');
     await trySet('cache', 'no');
-    await trySet('hwdec', 'auto-safe');
+    await trySet('hwdec', hwDec() == 'no' ? 'no' : 'auto-safe');
     if (_disposed || _player != player) return;
     _tuned = true;
   }
@@ -432,6 +456,7 @@ class SeekPreviewService {
     final p = _player;
     _controller = null;
     _player = null;
+    _references = null;
     _loadedPath = null;
     _tuned = false;
     if (p != null) {

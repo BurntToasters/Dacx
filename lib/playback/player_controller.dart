@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:media_kit/media_kit.dart';
 import 'package:path/path.dart' as p;
 
@@ -44,7 +45,46 @@ class PlayerController {
   PlayableSource? currentSource;
   String? get currentFile => currentSource?.value;
 
-  Duration position = Duration.zero;
+  /// The position that the seek bar draws. It changes in steps too small to
+  /// see, so only the bar listens to it. Everything else shows whole seconds.
+  final ValueNotifier<Duration> seekBarPosition = ValueNotifier(Duration.zero);
+
+  /// The widest seek bar has about this many pixels.
+  static const int _seekBarSteps = 2000;
+
+  Duration _position = Duration.zero;
+  Duration get position => _position;
+  set position(Duration value) {
+    _relativeSeekTarget = null;
+    _position = value;
+    seekBarPosition.value = value;
+  }
+
+  /// Where the last relative seek went, until the engine reports it.
+  Duration? _relativeSeekTarget;
+  DateTime _relativeSeekAt = DateTime(0);
+
+  /// Clears a target that the engine never reports.
+  static const Duration _relativeSeekTimeout = Duration(seconds: 1);
+
+  /// The target of a seek by [offset], or null while the duration is unknown.
+  /// A held key repeats faster than the engine seeks, so a seek that is still
+  /// under way counts as done.
+  Duration? relativeSeekTarget(Duration offset) {
+    final now = DateTime.now();
+    final pending = now.difference(_relativeSeekAt).abs() < _relativeSeekTimeout
+        ? _relativeSeekTarget
+        : null;
+    final target = clampSeekTarget(
+      position: pending ?? _position,
+      offset: offset,
+      duration: duration,
+    );
+    _relativeSeekTarget = target;
+    _relativeSeekAt = now;
+    return target;
+  }
+
   Duration duration = Duration.zero;
   bool isPlaying = false;
   double volume = 100.0;
@@ -75,11 +115,19 @@ class PlayerController {
   /// Coalesces high-frequency position ticks before UI rebuild.
   PositionUiUpdate onPosition(Duration pos) {
     if (isSeeking) return PositionUiUpdate.skip;
+    final target = _relativeSeekTarget;
+    if (target != null && (pos - target).abs() < const Duration(seconds: 1)) {
+      _relativeSeekTarget = null;
+    }
     final dMs = (pos.inMilliseconds - position.inMilliseconds).abs();
     final shouldRender =
         dMs >= positionNotifyThresholdMs ||
         (pos.inSeconds != position.inSeconds);
-    position = pos;
+    _position = pos;
+    final moved = (pos - seekBarPosition.value).abs();
+    if (shouldRender || moved * _seekBarSteps >= duration) {
+      seekBarPosition.value = pos;
+    }
     return shouldRender ? PositionUiUpdate.notify : PositionUiUpdate.silent;
   }
 
@@ -131,6 +179,7 @@ class PlayerController {
     position = Duration.zero;
     duration = Duration.zero;
     isBuffering = false;
+    isSeeking = false;
   }
 
   void clearSourceOnLoadFailure() {

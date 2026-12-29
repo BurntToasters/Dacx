@@ -695,6 +695,8 @@ Covered in `test/e2e/audit9_updater_e2e_test.dart`.
 
 The light and dark themes come from one builder. Expected values are built in
 the test with the previous per-brightness logic and compared field by field.
+Since 1.1.1-beta.2 the canvas and popup menu colors are opaque with blur on
+(`audit13_menu_opacity.failures.md`).
 
 - M30.1 For blur off and blur on, the light `ThemeData` must equal the
   previously produced one (colors, scaffold and canvas colors, divider, popup

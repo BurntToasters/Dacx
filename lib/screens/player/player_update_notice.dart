@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -47,6 +49,10 @@ class PlayerUpdateNotice {
     final marker = UpdatePendingMarker.readAndClear();
     if (!context.mounted) return;
     final actualVersion = await UpdateService.currentVersionFromPlatform();
+    unawaited(
+      SelfUpdateService(debugLog: debugLog)
+          .removeInstalledUpdates(actualVersion),
+    );
     final decision = UpdateLaunchPolicy.decide(
       marker: marker,
       nowEpochMs: DateTime.now().millisecondsSinceEpoch,

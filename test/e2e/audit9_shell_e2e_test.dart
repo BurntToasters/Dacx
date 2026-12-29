@@ -223,14 +223,12 @@ class _LegacyInputs {
     required this.blurEnabled,
     required this.blurStrength,
     required this.blurUiOpacity,
-    required this.popupAlpha,
   });
 
   final Color seed;
   final bool blurEnabled;
   final double blurStrength;
   final double blurUiOpacity;
-  final double popupAlpha;
 }
 
 _LegacyInputs _legacyInputs(SettingsService s, {required bool blurEnabled}) {
@@ -240,13 +238,11 @@ _LegacyInputs _legacyInputs(SettingsService s, {required bool blurEnabled}) {
   final blurUiOpacity = blurEnabled
       ? lerpDouble(0.22, 0.82, Curves.easeOut.transform(opacitySliderT))!
       : 1.0;
-  final popupAlpha = blurEnabled ? (blurUiOpacity + 0.12).clamp(0.0, 1.0) : 1.0;
   return _LegacyInputs(
     seed: s.accentColor.color,
     blurEnabled: blurEnabled,
     blurStrength: s.windowBlurStrength,
     blurUiOpacity: blurUiOpacity,
-    popupAlpha: popupAlpha,
   );
 }
 
@@ -267,10 +263,10 @@ ThemeData _legacyLight(_LegacyInputs inputs) {
     scaffoldBackgroundColor: inputs.blurEnabled
         ? Colors.transparent
         : lightVisuals.windowBottomColor,
-    canvasColor: lightVisuals.panelTopColor,
+    canvasColor: lightVisuals.panelTopColor.withValues(alpha: 1),
     dividerColor: lightVisuals.dividerColor,
     popupMenuTheme: PopupMenuThemeData(
-      color: lightVisuals.panelTopColor.withValues(alpha: inputs.popupAlpha),
+      color: lightVisuals.panelTopColor.withValues(alpha: 1),
       surfaceTintColor: Colors.transparent,
       elevation: inputs.blurEnabled
           ? (4.0 * (1.0 - inputs.blurStrength)).clamp(1.0, 4.0)
@@ -313,10 +309,10 @@ ThemeData _legacyDark(_LegacyInputs inputs) {
     scaffoldBackgroundColor: inputs.blurEnabled
         ? Colors.transparent
         : darkVisuals.windowBottomColor,
-    canvasColor: darkVisuals.panelTopColor,
+    canvasColor: darkVisuals.panelTopColor.withValues(alpha: 1),
     dividerColor: darkVisuals.dividerColor,
     popupMenuTheme: PopupMenuThemeData(
-      color: darkVisuals.panelTopColor.withValues(alpha: inputs.popupAlpha),
+      color: darkVisuals.panelTopColor.withValues(alpha: 1),
       surfaceTintColor: Colors.transparent,
       elevation: inputs.blurEnabled
           ? (4.0 * (1.0 - inputs.blurStrength)).clamp(1.0, 4.0)

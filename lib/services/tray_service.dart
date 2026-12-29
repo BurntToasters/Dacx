@@ -9,6 +9,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../l10n/app_localizations.dart';
 import '../l10n/app_localizations_en.dart';
+import 'linux_tray_host.dart';
 import 'player_remote.dart';
 
 enum TrayAction { playPause, next, previous, show, quit }
@@ -404,7 +405,8 @@ class TrayService {
       await init(labels: _labels);
     }
     try {
-      if (!_initialized) {
+      if (!_initialized ||
+          (Platform.isLinux && !await LinuxTrayHost.showsIcon())) {
         await windowManager.minimize();
         return false;
       }

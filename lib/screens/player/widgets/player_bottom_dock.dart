@@ -28,6 +28,7 @@ class PlayerBottomDock extends StatelessWidget {
     required this.onSeekStart,
     required this.onSeekChange,
     required this.onSeekEnd,
+    this.onSeekCancel,
     required this.onPlayPause,
     required this.onStop,
     required this.onOpenFile,
@@ -57,6 +58,7 @@ class PlayerBottomDock extends StatelessWidget {
   final VoidCallback onSeekStart;
   final ValueChanged<double> onSeekChange;
   final ValueChanged<double> onSeekEnd;
+  final VoidCallback? onSeekCancel;
   final VoidCallback onPlayPause;
   final VoidCallback onStop;
   final VoidCallback onOpenFile;
@@ -158,6 +160,8 @@ class PlayerBottomDock extends StatelessWidget {
                                 onSeekStart: onSeekStart,
                                 onSeekChange: onSeekChange,
                                 onSeekEnd: onSeekEnd,
+                                onSeekCancel: onSeekCancel,
+                                livePosition: player.seekBarPosition,
                               ),
                             ),
                             SeekDurationLabel(

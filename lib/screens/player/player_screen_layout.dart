@@ -62,6 +62,7 @@ extension _PlayerScreenLayout on _PlayerScreenState {
             hasMedia: _currentFile != null,
             isPlaying: _player.isPlaying,
             position: _player.position,
+            livePosition: _player.seekBarPosition,
             duration: _player.duration,
             canGoPrevious: PlaylistAdvancePolicy.canGoPrevious(
               queueLength: _playlist.length,
@@ -80,6 +81,7 @@ extension _PlayerScreenLayout on _PlayerScreenState {
             onSeekStart: _transport.onSeekStart,
             onSeekChange: _transport.onSeekChange,
             onSeekEnd: _transport.onSeekEnd,
+            onSeekCancel: _transport.onSeekCancel,
             onDragWindow: _window.startWindowDrag,
           );
         },
@@ -111,7 +113,10 @@ extension _PlayerScreenLayout on _PlayerScreenState {
                 onPointerDown: _window.pointerDownInChrome,
                 onPointerUp: _window.pointerUpInChrome,
                 onHiddenWithFocus: _restoreFocusAfterHide,
-                child: CustomTitleBar(title: _windowTitle()),
+                child: CustomTitleBar(
+                  title: _windowTitle(),
+                  onLeaveFullscreen: _window.exitFullscreen,
+                ),
               ),
             ),
             Positioned(
@@ -147,6 +152,7 @@ extension _PlayerScreenLayout on _PlayerScreenState {
       onSeekStart: _transport.onSeekStart,
       onSeekChange: _transport.onSeekChange,
       onSeekEnd: _transport.onSeekEnd,
+      onSeekCancel: _transport.onSeekCancel,
       onPlayPause: _transport.onControlPlayPause,
       onStop: () async {
         _log('control_stop_pressed', category: DebugLogCategory.ui);

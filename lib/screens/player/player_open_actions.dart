@@ -361,12 +361,13 @@ class PlayerOpenActions {
     if (!isMounted()) return;
     if (playlist().isEmpty) {
       unawaited(sourceLoad.stopPlaybackAndResetUi());
-    } else if (currentRemoved) {
+    } else if (currentRemoved && hasCurrentFile()) {
       final next = playlist().current;
       if (next != null) {
         unawaited(
           sourceLoad.loadSource(
             next,
+            forcePlay: sourceLoad.keepsPlaying,
             syncPlaylist: false,
             origin: SourceOrigin.queue,
           ),
@@ -385,8 +386,11 @@ class PlayerOpenActions {
       await sourceLoad.stopPlaybackAndResetUi();
       return;
     }
+    // After Stop the queue only loses the item; nothing starts by itself.
+    if (!hasCurrentFile()) return;
     await sourceLoad.loadSource(
       next,
+      forcePlay: sourceLoad.keepsPlaying,
       syncPlaylist: false,
       origin: SourceOrigin.queue,
     );

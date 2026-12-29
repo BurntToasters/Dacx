@@ -179,11 +179,7 @@ class PlayerTransportController {
   }
 
   void seekRelative(Duration offset) {
-    final target = PlayerController.clampSeekTarget(
-      position: player.position,
-      offset: offset,
-      duration: player.duration,
-    );
+    final target = player.relativeSeekTarget(offset);
     if (target == null) return;
     unawaited(
       playerService.seek(target).catchError((Object e) {
@@ -202,13 +198,19 @@ class PlayerTransportController {
 
   void onSeekStart() => player.isSeeking = true;
 
+  /// The seek bar was removed during a drag, so no [onSeekEnd] follows.
+  void onSeekCancel() => player.isSeeking = false;
+
   void onSeekChange(double value) {
+    // The drag started in a file that is no longer loaded.
+    if (!player.isSeeking) return;
     update(() {
       player.position = Duration(milliseconds: value.toInt());
     });
   }
 
   void onSeekEnd(double value) {
+    if (!player.isSeeking) return;
     player.isSeeking = false;
     unawaited(
       playerService.seek(Duration(milliseconds: value.toInt())).catchError((
