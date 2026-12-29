@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 import 'package:path/path.dart' as p;
 import 'package:window_manager/window_manager.dart';
@@ -167,7 +168,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
     player: _player,
     osdEnabled: () => _settings.osdEnabled,
     isMounted: () => mounted,
-    update: setState,
+    update: _applyPlayerUpdate,
     osdMessageProbe: widget.osdMessageProbe,
   );
   late final MediaSessionCoordinator _media;
@@ -181,7 +182,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
     log: _log,
     isMounted: () => mounted,
     isDisposed: () => _isDisposed,
-    update: setState,
+    update: _applyPlayerUpdate,
     l10n: () => AppLocalizations.of(context),
     showOsd: _showOsdMessage,
     showMessage: (message) => showAppSnackBar(context, message),
@@ -211,7 +212,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
     log: _log,
     isMounted: () => mounted,
     isDisposed: () => _isDisposed,
-    update: setState,
+    update: _applyPlayerUpdate,
     l10n: () => AppLocalizations.of(context),
     showOsd: _showOsdMessage,
   );
@@ -228,7 +229,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
     log: _log,
     hasCurrentFile: () => _currentFile != null,
     isMounted: () => mounted,
-    update: setState,
+    update: _applyPlayerUpdate,
   );
   late final PlayerOpenActions _open = PlayerOpenActions(
     settings: _settings,
@@ -350,7 +351,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
     isMounted: () => mounted,
     isDisposed: () => _isDisposed,
     isHeadlessMedia: () => _headlessMedia,
-    update: setState,
+    update: _applyPlayerUpdate,
     l10n: () => AppLocalizations.of(context),
     showOsd: _showOsdMessage,
     showMessage: (message) => showAppSnackBar(context, message),
@@ -361,7 +362,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
     isActive: () => mounted && !_isDisposed,
     debugLogEnabled: () => widget.debugLog.isEnabled,
     log: _log,
-    update: setState,
+    update: _applyPlayerUpdate,
     settings: _settings,
     player: _player,
     advancedPlayback: _advancedPlayback,
@@ -375,7 +376,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
   );
   late final PlayerSeeding _seeding = PlayerSeeding(
     isActive: () => mounted && !_isDisposed,
-    update: setState,
+    update: _applyPlayerUpdate,
     player: _player,
     playlist: _playlist,
     sourceLoad: _sourceLoad,
@@ -478,7 +479,7 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
       log: _log,
       isMounted: () => mounted,
       isDisposed: () => _isDisposed,
-      update: setState,
+      update: _applyPlayerUpdate,
       onStop: () => _sourceLoad.stopPlaybackAndResetUi(),
       onAdvancePlaylist: (delta) => _sourceLoad.advancePlaylist(delta),
       onSetShuffle: (on) => _transport.setShuffle(on),
@@ -751,6 +752,11 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
   }
 
   @override
+  void onWindowBlur() {
+    _shortcuts.rememberFocus();
+  }
+
+  @override
   void onWindowFocus() {
     _shortcuts.restoreFocus(refocusNativeWindow: false);
   }
@@ -847,18 +853,41 @@ class _PlayerScreenState extends State<PlayerScreen> with WindowListener {
     );
   }
 
-  /// Sets the native title after the frame, only when the text changed.
+  void _applyPlayerUpdate(VoidCallback fn) {
+    setState(fn);
+    if (_isDisposed || !mounted) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      return;
+    }
+    _remote.sync();
+    _syncWindowTitle();
+  }
+
+  /// Sets the native title only when the text changed. During a build the
+  /// write waits until the frame is done.
   void _syncWindowTitle() {
-    if (_windowTitleSyncPending || _windowTitle() == _lastWindowTitle) return;
-    _windowTitleSyncPending = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _windowTitleSyncPending = false;
-      if (_isDisposed || !mounted) return;
-      final title = _windowTitle();
-      if (title == _lastWindowTitle) return;
-      _lastWindowTitle = title;
-      unawaited(_setWindowTitle(title));
-    });
+    if (_isDisposed || !mounted) return;
+    if (_windowTitle() == _lastWindowTitle) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      if (_windowTitleSyncPending) return;
+      _windowTitleSyncPending = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _windowTitleSyncPending = false;
+        _applyWindowTitle();
+      });
+      return;
+    }
+    _applyWindowTitle();
+  }
+
+  void _applyWindowTitle() {
+    if (_isDisposed || !mounted) return;
+    final title = _windowTitle();
+    if (title == _lastWindowTitle) return;
+    _lastWindowTitle = title;
+    unawaited(_setWindowTitle(title));
   }
 
   Future<void> _setWindowTitle(String title) async {

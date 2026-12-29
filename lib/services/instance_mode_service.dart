@@ -44,6 +44,9 @@ class InstanceModeService {
   /// Native → Flutter: request recent paths to rebuild Open Recent submenu.
   static const getRecentFilesMethod = 'getRecentFiles';
 
+  /// Flutter → Native: recent files list changed; rebuild Open Recent.
+  static const recentFilesChangedMethod = 'recentFilesChanged';
+
   static String? _cachedFlagDir;
   static String? _flagDirOverride;
 

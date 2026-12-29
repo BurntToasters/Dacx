@@ -110,9 +110,11 @@ class PlaylistService extends ChangeNotifier {
 
   void setShuffle(bool value) {
     if (_shuffle == value) return;
-    _shuffle = value;
-    _rebuildShuffleOrder();
-    notifyListeners();
+    runInternalMutation(() {
+      _shuffle = value;
+      _rebuildShuffleOrder();
+      notifyListeners();
+    });
   }
 
   /// Replaces the queue and starts at [startIndex] (default 0).

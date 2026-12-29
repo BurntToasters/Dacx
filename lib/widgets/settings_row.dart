@@ -43,7 +43,22 @@ class SettingsRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final stacked = constraints.maxWidth + 32 < _stackBelowWidth;
+            final scale = MediaQuery.textScalerOf(context).scale(1);
+            final stacked =
+                constraints.maxWidth + 32 < _stackBelowWidth ||
+                (scale > 1 &&
+                    constraints.maxWidth + 32 < _stackBelowWidth * scale);
+            final controlMaxWidth = constraints.maxWidth > 16
+                ? constraints.maxWidth - 16
+                : 0.0;
+            Widget scaledControl(Alignment alignment) {
+              return FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: alignment,
+                child: control,
+              );
+            }
+
             if (stacked) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -51,7 +66,10 @@ class SettingsRow extends StatelessWidget {
                 children: [
                   texts,
                   const SizedBox(height: 8),
-                  Align(alignment: Alignment.centerLeft, child: control),
+                  SizedBox(
+                    width: constraints.maxWidth,
+                    child: scaledControl(Alignment.centerLeft),
+                  ),
                 ],
               );
             }
@@ -60,7 +78,10 @@ class SettingsRow extends StatelessWidget {
               children: [
                 Expanded(child: texts),
                 const SizedBox(width: 16),
-                control,
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: controlMaxWidth),
+                  child: scaledControl(Alignment.centerRight),
+                ),
               ],
             );
           },

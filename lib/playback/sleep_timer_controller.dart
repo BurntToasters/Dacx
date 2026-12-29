@@ -51,6 +51,11 @@ class SleepTimerController extends ChangeNotifier {
     _fireTimer = Timer(duration, _handleFire);
     _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (_disposed || _endsAt == null) return;
+      // Timers stand still while the computer sleeps, the clock does not.
+      if (remaining == Duration.zero) {
+        _handleFire();
+        return;
+      }
       notifyListeners();
     });
     notifyListeners();
@@ -70,6 +75,7 @@ class SleepTimerController extends ChangeNotifier {
   }
 
   void _handleFire() {
+    _fireTimer?.cancel();
     _fireTimer = null;
     _tickTimer?.cancel();
     _tickTimer = null;

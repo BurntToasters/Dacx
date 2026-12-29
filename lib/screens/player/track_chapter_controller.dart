@@ -250,7 +250,11 @@ class TrackChapterController {
       player.currentTrackSelection?.subtitle.id,
     );
     if (!_selectionContextCurrent(generation)) return;
-    if (player.subtitlesVisible && current != 'no') {
+    // The engine may have chosen again for this file, so its answer goes first.
+    final shown = current == null || current == 'auto'
+        ? player.subtitlesVisible
+        : current != 'no';
+    if (shown) {
       _rememberSubtitle(current);
       final ok = await playerService.setSubtitleTrack(SubtitleTrack.no());
       if (!ok) return;
@@ -271,7 +275,7 @@ class TrackChapterController {
     }
   }
 
-  AudioTrackPickerRequest? audioPickerRequest() {
+  Future<AudioTrackPickerRequest?> audioPickerRequest() async {
     final tracks = player.currentTracks;
     if (tracks == null || isDisposed()) return null;
     final generation = playback.loadGeneration;
@@ -279,11 +283,12 @@ class TrackChapterController {
     final list = List<AudioTrack>.unmodifiable(
       tracks.audio.where((t) => t.id != 'auto' && t.id != 'no'),
     );
-    return (
-      tracks: list,
-      currentId: player.currentTrackSelection?.audio.id,
-      loadGeneration: generation,
+    final current = await _activeTrackId(
+      'aid',
+      player.currentTrackSelection?.audio.id,
     );
+    if (!_selectionContextCurrent(generation)) return null;
+    return (tracks: list, currentId: current, loadGeneration: generation);
   }
 
   Future<void> selectAudioTrackFromPicker(
@@ -302,7 +307,7 @@ class TrackChapterController {
     }
   }
 
-  SubtitleTrackPickerRequest? subtitlePickerRequest() {
+  Future<SubtitleTrackPickerRequest?> subtitlePickerRequest() async {
     final tracks = player.currentTracks;
     if (tracks == null || isDisposed()) return null;
     final generation = playback.loadGeneration;
@@ -311,11 +316,12 @@ class TrackChapterController {
       SubtitleTrack.no(),
       ...tracks.subtitle.where((t) => t.id != 'auto' && t.id != 'no'),
     ]);
-    return (
-      tracks: list,
-      currentId: player.currentTrackSelection?.subtitle.id,
-      loadGeneration: generation,
+    final current = await _activeTrackId(
+      'sid',
+      player.currentTrackSelection?.subtitle.id,
     );
+    if (!_selectionContextCurrent(generation)) return null;
+    return (tracks: list, currentId: current, loadGeneration: generation);
   }
 
   Future<void> selectSubtitleTrackFromPicker(

@@ -389,9 +389,19 @@ class TrayService {
     }
   }
 
+  static const _fullscreenWaitLimit = Duration(seconds: 5);
+  static const _fullscreenPoll = Duration(milliseconds: 50);
+
   Future<void> showWindow() async {
     if (!isSupported) return;
     try {
+      if (Platform.isMacOS && await windowManager.isMinimized()) {
+        await windowManager.restore();
+      }
+      // Coming back from the tray is a normal window, not fullscreen.
+      if (Platform.isMacOS && await windowManager.isFullScreen()) {
+        await _leaveMacFullscreenForTray();
+      }
       await windowManager.show();
       await windowManager.focus();
     } catch (e) {
@@ -410,11 +420,45 @@ class TrayService {
         await windowManager.minimize();
         return false;
       }
+      // Hiding a fullscreen window leaves an empty black space.
+      if (Platform.isMacOS && !await _leaveMacFullscreenForTray()) {
+        await windowManager.minimize();
+        return false;
+      }
       await windowManager.hide();
       return true;
     } catch (e) {
       if (kDebugMode) debugPrint('Dacx: tray hideToTray failed: $e');
       return false;
+    }
+  }
+
+  /// Leaves fullscreen and waits until macOS finished. The wait is bounded.
+  /// A leave request during the enter animation is ignored, so it is retried.
+  /// `isFullScreen()` can clear before the leave animation ends; hide only
+  /// after the leave-fullscreen event.
+  Future<bool> _leaveMacFullscreenForTray() async {
+    final waiter = _MacLeaveFullScreenWait();
+    windowManager.addListener(waiter);
+    try {
+      if (!await windowManager.isFullScreen()) return true;
+      final deadline = DateTime.now().add(_fullscreenWaitLimit);
+      var lastRequest = DateTime.fromMillisecondsSinceEpoch(0);
+      const retryEvery = Duration(milliseconds: 1500);
+      while (!waiter.left) {
+        if (!DateTime.now().isBefore(deadline)) return false;
+        if (DateTime.now().difference(lastRequest) >= retryEvery) {
+          await windowManager.setFullScreen(false);
+          lastRequest = DateTime.now();
+        }
+        await Future.any<void>([
+          waiter.done.future,
+          Future<void>.delayed(_fullscreenPoll),
+        ]);
+      }
+      return true;
+    } finally {
+      windowManager.removeListener(waiter);
     }
   }
 
@@ -434,5 +478,16 @@ class TrayService {
     } catch (e) {
       if (kDebugMode) debugPrint('Dacx: tray dispose failed: $e');
     }
+  }
+}
+
+class _MacLeaveFullScreenWait with WindowListener {
+  final Completer<void> done = Completer<void>();
+
+  bool get left => done.isCompleted;
+
+  @override
+  void onWindowLeaveFullScreen() {
+    if (!done.isCompleted) done.complete();
   }
 }

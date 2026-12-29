@@ -69,6 +69,8 @@ extension _SourceQueueIntake on SourceLoadCoordinator {
     final media = <PlayableSource>[];
     var inaccessible = 0;
     var appendedAfterLoad = false;
+    var sawFolder = false;
+    var folderTruncated = 0;
     final local = paths
         .where((path) => !PlayableSource.isSupportedUrl(path))
         .toList(growable: false);
@@ -88,8 +90,10 @@ extension _SourceQueueIntake on SourceLoadCoordinator {
       }
       try {
         if (folders.contains(path)) {
+          sawFolder = true;
           final outcome = await scanFolder(path);
-          if (outcome == null) continue;
+          if (outcome == null) return;
+          folderTruncated += outcome.result.truncated;
           final scanned = outcome.result.paths
               .map(PlayableSource.file)
               .toList(growable: false);
@@ -133,13 +137,18 @@ extension _SourceQueueIntake on SourceLoadCoordinator {
     }
     if (media.isEmpty) {
       if (!appendedAfterLoad && isMounted()) {
-        showMessage(l10n().snackPlaylistEmptyOrInvalid);
+        if (sawFolder) {
+          showMessage(l10n().snackNoSupportedMediaInFolder);
+        } else if (inaccessible == 0) {
+          showMessage(l10n().snackPlaylistEmptyOrInvalid);
+        }
       }
+      _reportFolderTruncation(folderTruncated);
       return;
     }
     switch (DropFilePolicy.action(validPathCount: media.length)) {
       case DropFileAction.none:
-        return;
+        break;
       case DropFileAction.loadSingle:
         final only = media.first;
         if (only.isFile) {
@@ -150,6 +159,14 @@ extension _SourceQueueIntake on SourceLoadCoordinator {
       case DropFileAction.enqueuePlayNow:
         enqueueSources(media, playNow: true, origin: origin);
     }
+    _reportFolderTruncation(folderTruncated);
+  }
+
+  void _reportFolderTruncation(int truncated) {
+    if (truncated <= 0 || !isMounted()) return;
+    showMessage(
+      l10n().snackQueueTruncated(PlaylistService.maxQueueItems, truncated),
+    );
   }
 
   void enqueue(

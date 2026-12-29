@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
 import 'package:window_manager/window_manager.dart';
@@ -438,10 +439,19 @@ class MediaSessionCoordinator {
   }
 
   void _deferSetting(void Function() apply) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    void run() {
       if (!isMounted() || isDisposed()) return;
       apply();
-    });
+    }
+
+    // Volume and mode must apply while the window is hidden, when no frame
+    // is drawn. Never write them during build or layout.
+    if (SchedulerBinding.instance.schedulerPhase !=
+        SchedulerPhase.persistentCallbacks) {
+      run();
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => run());
   }
 
   void onCommand(MediaSessionCommand cmd) {

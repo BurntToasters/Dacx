@@ -49,6 +49,7 @@ class PlayerOpenActions {
   final Future<bool?> Function() confirmClearQueue;
   final void Function() clearJumpList;
   final void Function() clearStoredErrors;
+  bool _openingUrl = false;
 
   Future<void> openFile() async {
     log('file_picker_open_requested');
@@ -197,18 +198,24 @@ class PlayerOpenActions {
   }
 
   Future<void> openUrl() async {
-    final strings = l10n();
-    final url = await promptForUrl();
-    if (!isMounted()) return;
-    final trimmed = url?.trim() ?? '';
-    if (trimmed.isEmpty) return;
-    if (!PlayableSource.isSupportedUrl(trimmed)) {
-      if (isMounted()) {
-        showMessage(strings.snackInvalidStreamUrl);
+    if (_openingUrl) return;
+    _openingUrl = true;
+    try {
+      final strings = l10n();
+      final url = await promptForUrl();
+      if (!isMounted()) return;
+      final trimmed = url?.trim() ?? '';
+      if (trimmed.isEmpty) return;
+      if (!PlayableSource.isSupportedUrl(trimmed)) {
+        if (isMounted()) {
+          showMessage(strings.snackInvalidStreamUrl);
+        }
+        return;
       }
-      return;
+      await sourceLoad.loadSource(PlayableSource.url(trimmed));
+    } finally {
+      _openingUrl = false;
     }
-    await sourceLoad.loadSource(PlayableSource.url(trimmed));
   }
 
   Future<void> openPlaylistPicker({bool playNow = true}) async {
@@ -294,6 +301,10 @@ class PlayerOpenActions {
     log('recent_file_open_requested', detailsBuilder: () => {'path': path});
     final source = PlayableSource.fromStored(path);
     if (source == null) return;
+    if (_isLoadedSource(source)) {
+      unawaited(_resumeLoadedIfNeeded());
+      return;
+    }
     if (source.isUrl) {
       unawaited(sourceLoad.loadSource(source, origin: SourceOrigin.recents));
     } else {
@@ -332,12 +343,47 @@ class PlayerOpenActions {
     );
     final source = PlayableSource.fromStored(lastPath);
     if (source == null) return;
+    if (_isLoadedSource(source)) {
+      await _resumeLoadedIfNeeded();
+      return;
+    }
     if (source.isUrl) {
       await sourceLoad.loadSource(source, origin: SourceOrigin.recents);
     } else {
       await sourceLoad.openRequestedFileRequest(
         OpenFileRequest(path: source.value),
         origin: SourceOrigin.recents,
+      );
+    }
+  }
+
+  bool _isLoadedSource(PlayableSource source) {
+    final current = sourceLoad.player.currentSource;
+    return current != null && current.value == source.value;
+  }
+
+  /// Auto-play on: resume a paused file, or start an ended one from the start.
+  /// A playing file, or the same file still opening, is left alone.
+  Future<void> _resumeLoadedIfNeeded() async {
+    final player = sourceLoad.player;
+    if (player.fileOpenInProgress || sourceLoad.playback.loadQueue.isBusy) {
+      return;
+    }
+    if (player.isPlaying || !settings.autoPlay) return;
+    final duration = player.duration;
+    final atEnd =
+        duration.inMilliseconds > 0 &&
+        player.position.inMilliseconds >= duration.inMilliseconds - 500;
+    try {
+      if (atEnd) {
+        await sourceLoad.playerService.seek(Duration.zero);
+      }
+      await sourceLoad.playerService.play();
+    } catch (e) {
+      log(
+        'reopen_loaded_play_failed',
+        message: e.toString(),
+        severity: DebugSeverity.warn,
       );
     }
   }

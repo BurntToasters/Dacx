@@ -1,3 +1,4 @@
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../playback/playlist_advance_policy.dart';
@@ -88,6 +89,11 @@ class PlayerRemoteBinding {
     final current = remote();
     if (current == null || _commands == null) return;
     if (_snapshot() == current.value) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) => sync());
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => sync());
+      return;
+    }
+    sync();
   }
 }

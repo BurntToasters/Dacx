@@ -22,15 +22,17 @@ bool ForwardToRunningInstance(const std::vector<std::string>& file_paths);
 // it. The mutex is held until StopInstanceHandoff() or process exit.
 bool AcquireSingletonMutex();
 
+// Serves the open-file pipe. Only the process that owns the singleton mutex
+// may call this.
 void StartOpenFilePipe();
 
 // Call once quitting is certain. Stops the open-file pipe, then releases the
 // singleton mutex, so a launch from now on starts its own window. Idempotent.
+// Safe in a process that never started the pipe.
 void StopInstanceHandoff();
 
-// Starts the named-pipe server that receives file paths from secondary
-// instances. Forwarded paths are dispatched to Flutter via the
-// "run.rosie.dacx/open_file" channels registered on |messenger|.
+// Registers the "run.rosie.dacx/open_file" method and event channels on
+// |messenger|. Does not start the named-pipe server.
 void StartOpenFileServer(flutter::BinaryMessenger* messenger);
 
 }  // namespace dacx

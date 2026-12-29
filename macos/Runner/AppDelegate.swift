@@ -144,6 +144,9 @@ class AppDelegate: FlutterAppDelegate {
         let inhibit = (call.arguments as? Bool) ?? false
         self.setIdleInhibit(inhibit, for: windowId)
         result(true)
+      case "recentFilesChanged":
+        self.refreshOpenRecentMenu()
+        result(true)
       default:
         result(FlutterMethodNotImplemented)
       }
@@ -193,9 +196,11 @@ class AppDelegate: FlutterAppDelegate {
     // Prefer the key/main window's sink; fall back to any active sink, else queue.
     if let preferred = preferredActiveSink() {
       preferred(payload)
+      bringMainWindowForwardIfShown()
       return
     }
     pendingOpenFiles.append(payload)
+    bringMainWindowForwardIfShown()
   }
 
   private func securityScopedBookmark(for url: URL) -> String? {
@@ -247,6 +252,19 @@ class AppDelegate: FlutterAppDelegate {
     releaseIdleAssertionIfUnused()
   }
 
+  /// Shows a window Flutter has already presented. Cold start stays hidden
+  /// until lib/main.dart shows it.
+  private func bringMainWindowForwardIfShown() {
+    let window = (mainFlutterWindow as? MainFlutterWindow)
+        ?? NSApp.windows.first(where: { $0 is MainFlutterWindow }) as? MainFlutterWindow
+    guard let window, window.hasBeenShownOnce else { return }
+    if window.isMiniaturized {
+      window.deminiaturize(nil)
+    }
+    window.makeKeyAndOrderFront(nil)
+    NSApp.activate()
+  }
+
   override func application(_ application: NSApplication, open urls: [URL]) {
     super.application(application, open: urls)
     os_log("application(_:open urls:) received %d URL(s)", log: dacxLog, type: .info, urls.count)
@@ -289,7 +307,8 @@ class AppDelegate: FlutterAppDelegate {
   }
 
   override func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-    return true
+    // Hidden tray windows stay registered; a real close removes them.
+    return registrations.isEmpty
   }
 
   override func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {
@@ -411,6 +430,7 @@ class AppDelegate: FlutterAppDelegate {
   }
 
   private func invokeFlutterMethod(_ method: String, arguments: Any? = nil) {
+    bringMainWindowForwardIfShown()
     guard let channel = preferredWindowMethodChannel() else {
       os_log("%{public}@: no Flutter window channel ready",
              log: dacxLog, type: .error, method)

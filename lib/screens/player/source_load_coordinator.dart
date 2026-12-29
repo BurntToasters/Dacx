@@ -436,6 +436,10 @@ class SourceLoadCoordinator {
       );
       return;
     }
+    if (await PathProbe.directoryExists(trimmed)) {
+      applyDroppedPaths([trimmed], origin: origin);
+      return;
+    }
     if (await M3uPlaylist.isImportablePlaylist(trimmed)) {
       await importPlaylistFile(trimmed, playNow: true, origin: origin);
       return;
