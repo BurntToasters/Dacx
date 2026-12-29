@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../models/playable_source.dart';
+import '../services/path_probe.dart';
 import 'player_path_utils.dart';
 import 'playlist_sniff.dart';
 
@@ -23,7 +24,8 @@ abstract final class M3uPlaylist {
     if (isPlaylistPath(path)) return true;
     final ext = p.extension(path).toLowerCase().replaceFirst('.', '');
     if (ext != 'm3u8') return false;
-    return await PlaylistSniff.probeFile(path) == PlaylistKind.plain;
+    final head = await PathProbe.readHead(path, PlaylistSniff.headBytes);
+    return head != null && PlaylistSniff.isPlainM3u8Head(head);
   }
 
   /// Parses playlist [content]. Relative file entries resolve against [baseDir]
@@ -51,9 +53,9 @@ abstract final class M3uPlaylist {
   }
 
   /// UTF-16 when a UTF-16 BOM is present. Otherwise UTF-8 first (BOM
-  /// stripped), falling back to Latin-1 for the legacy
-  /// single-byte `.m3u` files many Windows tools still write. Latin-1 maps
-  /// every byte, so decoding never throws.
+  /// stripped), falling back to Windows-1252 for the legacy
+  /// single-byte `.m3u` files many Windows tools still write. Every byte
+  /// maps, so decoding never throws.
   static String decodeBytes(List<int> bytes) {
     if (bytes.length >= 2) {
       final littleEndian = bytes[0] == 0xFF && bytes[1] == 0xFE;
@@ -81,8 +83,44 @@ abstract final class M3uPlaylist {
     try {
       return utf8.decode(body);
     } on FormatException {
-      return latin1.decode(body);
+      return _decodeWindows1252(body);
     }
+  }
+
+  /// Windows-1252 for 0x80-0x9F; the five undefined bytes keep Latin-1.
+  static String _decodeWindows1252(List<int> bytes) {
+    const mapped = <int, int>{
+      0x80: 0x20AC,
+      0x82: 0x201A,
+      0x83: 0x0192,
+      0x84: 0x201E,
+      0x85: 0x2026,
+      0x86: 0x2020,
+      0x87: 0x2021,
+      0x88: 0x02C6,
+      0x89: 0x2030,
+      0x8A: 0x0160,
+      0x8B: 0x2039,
+      0x8C: 0x0152,
+      0x8E: 0x017D,
+      0x91: 0x2018,
+      0x92: 0x2019,
+      0x93: 0x201C,
+      0x94: 0x201D,
+      0x95: 0x2022,
+      0x96: 0x2013,
+      0x97: 0x2014,
+      0x98: 0x02DC,
+      0x99: 0x2122,
+      0x9A: 0x0161,
+      0x9B: 0x203A,
+      0x9C: 0x0153,
+      0x9E: 0x017E,
+      0x9F: 0x0178,
+    };
+    return String.fromCharCodes([
+      for (final byte in bytes) mapped[byte & 0xFF] ?? (byte & 0xFF),
+    ]);
   }
 
   /// Serializes [sources] as an `#EXTM3U` playlist (absolute paths / URLs).

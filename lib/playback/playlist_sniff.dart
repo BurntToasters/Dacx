@@ -14,10 +14,41 @@ abstract final class PlaylistSniff {
     final text = textOf(
       head.length > headBytes ? head.sublist(0, headBytes) : head,
     );
+    // HLS tags count even without #EXTM3U, so a bare stream list stays media.
+    if (text.contains('#ext-x-')) return PlaylistKind.hls;
     final hasHeader =
         text.startsWith('#extm3u') || text.startsWith('[playlist]');
     if (!hasHeader) return PlaylistKind.none;
-    return text.contains('#ext-x-') ? PlaylistKind.hls : PlaylistKind.plain;
+    return PlaylistKind.plain;
+  }
+
+  /// True when a `.m3u8` head is a plain file or URL list, not HLS or media.
+  static bool isPlainM3u8Head(List<int> head) {
+    if (head.isEmpty) return false;
+    final kind = kindOf(head);
+    if (kind == PlaylistKind.hls) return false;
+    if (kind == PlaylistKind.plain) return true;
+    return looksLikePlainList(head);
+  }
+
+  /// Headerless text with at least one path or URL line, and no binary bytes.
+  static bool looksLikePlainList(List<int> head) {
+    if (head.isEmpty) return false;
+    final text = _decode(
+      head.length > headBytes ? head.sublist(0, headBytes) : head,
+    );
+    if (text.contains('\u0000')) return false;
+    for (final unit in text.codeUnits) {
+      if (unit < 0x20 && unit != 0x09 && unit != 0x0A && unit != 0x0D) {
+        return false;
+      }
+    }
+    for (final rawLine in const LineSplitter().convert(text)) {
+      final line = rawLine.trim();
+      if (line.isEmpty || line.startsWith('#')) continue;
+      return true;
+    }
+    return false;
   }
 
   /// The head as lowercase text, without a byte order mark or leading space.

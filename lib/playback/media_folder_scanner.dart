@@ -4,6 +4,7 @@ import 'dart:isolate';
 import 'package:path/path.dart' as p;
 
 import 'player_path_utils.dart';
+import 'playlist_sniff.dart';
 
 class MediaFolderScanResult {
   const MediaFolderScanResult({
@@ -47,11 +48,13 @@ Future<MediaFolderScanResult> _scanImpl(String folderPath, int maxItems) async {
   await for (final entity in stream) {
     if (entity is! File) continue;
     final path = entity.path.trim();
+    if (_ignoredBelow(folderPath, path)) continue;
     final ext = p.extension(path).toLowerCase().replaceFirst('.', '');
     if (!PlayerPathUtils.isSupportedExtension(ext)) {
       skipped++;
       continue;
     }
+    if (ext == 'm3u8' && _plainPlaylistM3u8(path)) continue;
     supported++;
     if (limit == 0) continue;
     if (paths.length < limit) {
@@ -81,6 +84,48 @@ Future<MediaFolderScanResult> _scanImpl(String folderPath, int maxItems) async {
     skipped: skipped,
     truncated: truncated,
   );
+}
+
+/// Sidecars and trash under [root]; the opened folder itself is not tested.
+bool _ignoredBelow(String root, String path) {
+  if (p.basename(path).startsWith('._')) return true;
+  final relative = p.relative(path, from: root);
+  if (relative.startsWith('..')) return false;
+  final parts = p.split(relative);
+  for (var i = 0; i < parts.length - 1; i++) {
+    if (_trashDirName(parts[i])) return true;
+  }
+  return false;
+}
+
+bool _trashDirName(String name) {
+  final lower = name.toLowerCase();
+  return lower == '.trashes' ||
+      lower == '.trash' ||
+      lower == r'$recycle.bin' ||
+      lower.startsWith('.trash-');
+}
+
+/// Reads only the head, inside this isolate. Unreadable files stay queued.
+bool _plainPlaylistM3u8(String path) {
+  RandomAccessFile? file;
+  var plain = false;
+  try {
+    file = File(path).openSync();
+    final length = file.lengthSync();
+    final head = file.readSync(
+      length < PlaylistSniff.headBytes ? length : PlaylistSniff.headBytes,
+    );
+    plain = PlaylistSniff.isPlainM3u8Head(head);
+  } catch (_) {
+    plain = false;
+  }
+  try {
+    file?.closeSync();
+  } catch (_) {
+    // A failed close must not abort the folder scan.
+  }
+  return plain;
 }
 
 int _comparePaths(String a, String b) {
