@@ -49,7 +49,6 @@ jobs:
           npm run check:version
           npm run check:static
           npm run check:hygiene
-          npm run check:release-notes
           npm run test:scripts
 
       - name: Read pinned Flutter version from .fvmrc
@@ -103,6 +102,23 @@ jobs:
           name: coverage-lcov
           path: coverage/lcov.info
           if-no-files-found: error
+
+  # On its own, so that an empty section after a version bump does not hide the
+  # results of all other jobs.
+  release-notes:
+    name: Release notes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Check the changelog section of this version
+        run: node scripts/check-release-notes.cjs
 
   build-smoke:
     name: Build smoke (${{ matrix.os }})
@@ -182,6 +198,31 @@ jobs:
           CI: "true"
         run: npm run check:build-smoke
 
+      # CI build smoke is `fvm flutter build windows --debug`, which writes
+      # dacx.exe under build/windows/<arch>/runner/Debug/.
+      - name: Windows open-file handoff E2E
+        if: matrix.os == 'windows-latest'
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          EXE=""
+          for candidate in \
+            "build/windows/x64/runner/Debug/dacx.exe" \
+            "build/windows/arm64/runner/Debug/dacx.exe"; do
+            if [ -f "$candidate" ]; then
+              EXE="$candidate"
+              break
+            fi
+          done
+          if [ -z "$EXE" ]; then
+            echo "::error::dacx.exe was not produced by the Windows debug build."
+            exit 1
+          fi
+          powershell.exe -NoProfile -ExecutionPolicy Bypass \
+            -File scripts/windows-handoff.e2e.ps1 \
+            -Exe "$EXE" \
+            -Out "test-results/e2e/${{ matrix.os }}/windows-handoff.json"
+
       - name: Generate deterministic desktop E2E fixtures
         shell: bash
         run: |
@@ -207,27 +248,39 @@ jobs:
             TARGETS="$TARGETS windows_jump_list_e2e_test"
           elif [[ "$RUNNER_OS" == "Linux" ]]; then
             TARGETS="$TARGETS linux_tray_e2e_test"
+          elif [[ "$RUNNER_OS" == "macOS" ]]; then
+            TARGETS="$TARGETS macos_tray_e2e_test"
           fi
+          # Run every target even when one fails, so that one run shows it all.
+          FAILED=""
           for TARGET in $TARGETS; do
             E2E_LOG="test-results/e2e/${{ matrix.os }}/$TARGET.log"
+            RESULT=passed
             if [[ "${{ matrix.os }}" == "ubuntu-latest" ]]; then
               DISPLAY_RUN="xvfb-run -a"
               if [[ "$TARGET" == "linux_tray_e2e_test" ]]; then
                 # A session bus of its own, without a tray.
                 DISPLAY_RUN="dbus-run-session -- $DISPLAY_RUN"
               fi
-              $DISPLAY_RUN fvm flutter --ci test "integration_test/$TARGET.dart" -d linux 2>&1 | tee "$E2E_LOG"
+              $DISPLAY_RUN fvm flutter --ci test "integration_test/$TARGET.dart" -d linux 2>&1 | tee "$E2E_LOG" || RESULT=failed
             else
-              fvm flutter --ci test "integration_test/$TARGET.dart" -d "${{ matrix.os == 'windows-latest' && 'windows' || 'macos' }}" 2>&1 | tee "$E2E_LOG"
+              fvm flutter --ci test "integration_test/$TARGET.dart" -d "${{ matrix.os == 'windows-latest' && 'windows' || 'macos' }}" 2>&1 | tee "$E2E_LOG" || RESULT=failed
             fi
             # Flutter 3.47 --ci prints "🎉 N test(s) passed." on success and
             # "N tests passed, M failed." on failure; older SDKs print
             # "All tests passed!" and "+N -M:" counters.
-            grep -Eq 'All tests passed!?|[1-9][0-9]* tests? passed[.]' "$E2E_LOG"
-            if grep -Eq 'Some tests failed|Failed to load|[+][0-9]+ -[1-9][0-9]*:|[1-9][0-9]* failed[.]' "$E2E_LOG"; then
-              exit 1
+            if ! grep -Eq 'All tests passed!?|[1-9][0-9]* tests? passed[.]' "$E2E_LOG" ||
+              grep -Eq 'Some tests failed|Failed to load|[+][0-9]+ -[1-9][0-9]*:|[1-9][0-9]* failed[.]' "$E2E_LOG"; then
+              RESULT=failed
+            fi
+            if [ "$RESULT" = failed ]; then
+              FAILED="$FAILED $TARGET"
             fi
           done
+          if [ -n "$FAILED" ]; then
+            echo "::error::Desktop E2E failed:$FAILED"
+            exit 1
+          fi
 
       - name: Upload desktop E2E evidence
         if: always()
