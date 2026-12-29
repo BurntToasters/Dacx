@@ -23,10 +23,13 @@ Blocked too much:
 - M21.11 MKV files with ordered chapters play in the wrong order or length.
 - M21.12 Local HLS playlists with relative segments, keys and variants, or with web addresses, no longer play.
 - M21.13 HLS from the web no longer plays.
+- M21.16 A local HLS playlist is refused because of a web address in a tag that the engine never reads, such as ad or session data.
+- M21.17 A plain text file next to the media, such as `film.txt` or `film.nfo`, takes the access away.
 
 Other:
 
 - M21.14 A playlist that names itself keeps the check running forever.
+- M21.18 When a playlist is refused, the file before it keeps playing without any controls.
 - M21.15 A media_kit update changes its engine options, and the copy in Dacx drops the change.
 
 Known cost, accepted: cue sheets and mpv EDL files opened directly no longer

@@ -147,6 +147,10 @@ class PlayerService implements IPlayerService {
       throw ArgumentError.value(filePath, 'filePath', 'Unsafe network path');
     }
     try {
+      // Opening stops the old file anyway. Do it first: the check can take a
+      // moment, and a refused file must not leave the old one playing.
+      await player.stop();
+      if (_disposed) return;
       await _references.prepare(filePath);
       if (_disposed) return;
       await player.open(Media(filePath), play: play);

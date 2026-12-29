@@ -47,8 +47,16 @@ abstract final class MediaReferencePolicy {
     'thumb',
   };
 
-  /// Text that names other files by design. The engine never adds these.
-  static const _neverAdded = {'.m3u', '.m3u8', '.pls', '.cue', '.url'};
+  /// Playlists and plain text. The engine never adds these to other media.
+  static const _neverAdded = {
+    '.m3u',
+    '.m3u8',
+    '.pls',
+    '.cue',
+    '.url',
+    '.txt',
+    '.nfo',
+  };
 
   static Future<MediaReferences> inspect(String uri) async {
     if (PlayableSource.isSupportedUrl(uri)) return MediaReferences.web;
@@ -117,6 +125,12 @@ class _HlsCheck {
     r'URI\s*=\s*(?:"([^"]*)"?|([^,\s]*))',
     caseSensitive: false,
   );
+
+  /// Tags whose addresses the engine never opens. Any other tag counts, so
+  /// that a newer engine cannot read one that was not checked.
+  static final _unreadTag = RegExp(
+    r'^#(?!EXT)|^#EXT-X-(?:DATERANGE|SESSION-DATA|CONTENT-STEERING):',
+  );
   static final _scheme = RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]+:');
   static final _webScheme = RegExp(r'^https?:', caseSensitive: false);
 
@@ -154,6 +168,7 @@ class _HlsCheck {
         continue;
       }
       final tag = line.toUpperCase();
+      if (_unreadTag.hasMatch(tag)) continue;
       if (tag.startsWith('#EXT-X-STREAM-INF')) namesPlaylist = true;
       final isPlaylist =
           tag.startsWith('#EXT-X-MEDIA') ||

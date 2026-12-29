@@ -568,6 +568,7 @@ void main() {
       'M21.12',
       'M21.13',
       'M21.15',
+      'M21.18',
     ],
   );
   tearDownAll(referenceReport.write);
@@ -787,6 +788,21 @@ void main() {
         expect(original, contains('protocol_whitelist'));
         expect(options, original);
         referenceReport.pass('M21.15');
+
+        // M21.18: a refused playlist stops the file before it.
+        await service.open(media);
+        for (var i = 0; i < 50 && !service.player.state.playing; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        }
+        expect(service.player.state.playing, isTrue);
+        await expectLater(
+          service.open(write('refused.m3u8', hls(r'\\127.0.0.1\share\x.ts'))),
+          throwsArgumentError,
+        );
+        expect(service.player.state.playing, isFalse);
+        expect(await service.getProperty('idle-active'), 'yes');
+        expect(await guarded(media), 1);
+        referenceReport.pass('M21.18');
 
         // M21.9: the preview player follows the same rules.
         final preview = SeekPreviewService();

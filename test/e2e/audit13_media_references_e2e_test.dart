@@ -21,6 +21,8 @@ final report = Audit13Report(
     'M21.11',
     'M21.12',
     'M21.14',
+    'M21.16',
+    'M21.17',
   ],
 );
 
@@ -184,6 +186,43 @@ void main() {
       MediaReferences.none,
     );
     report.pass('M21.10');
+  });
+
+  test('M21.16 tags that the engine never reads do not count', () async {
+    for (final tag in [
+      '#EXT-X-DATERANGE:ID="ad",X-ASSET-URI="https://example.com/ad.m3u8"',
+      '#EXT-X-SESSION-DATA:DATA-ID="title",URI="https://example.com/t.json"',
+      '#EXT-X-CONTENT-STEERING:SERVER-URI="https://example.com/s"',
+      '# made from URI=https://example.com/a.m3u8',
+    ]) {
+      expect(
+        await inspect('film.m3u8', _hls('seg.ts', tags: '$tag\n')),
+        MediaReferences.local,
+        reason: tag,
+      );
+    }
+    for (final tag in ['KEY:METHOD=AES-128,', 'MAP:', 'NEW-TAG:', 'PART:']) {
+      expect(
+        await inspect(
+          'film.m3u8',
+          _hls('seg.ts', tags: '#EXT-X-${tag}URI="https://example.com/x"\n'),
+        ),
+        MediaReferences.unsafe,
+        reason: tag,
+      );
+    }
+    report.pass('M21.16');
+  });
+
+  test('M21.17 plain text next to the media does not count', () async {
+    final film = write('film.mkv', _matroska);
+    final list = write('list.m3u8', _hls('seg0.ts'));
+    write('film.txt', 'Title of the film\n');
+    write('film.nfo', 'Title of the film\n');
+    write('list.txt', "file 'seg0.ts'\n");
+    expect(await MediaReferencePolicy.inspect(film), MediaReferences.local);
+    expect(await MediaReferencePolicy.inspect(list), MediaReferences.local);
+    report.pass('M21.17');
   });
 
   test('M21.12 normal local playlists keep what they need', () async {
